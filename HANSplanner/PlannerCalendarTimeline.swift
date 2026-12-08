@@ -491,7 +491,7 @@ struct PlannerCalendarTimeline: View {
                         }
                 }
             }
-            ForEach(blocks) { block in
+            ForEach(blocks, id: \.id) { block in
                 let dragState = dragState(for: block, resource: resource, rowID: rowID)
                 let range = dragState.flatMap { range(for: block.event, drag: $0) }
                 let verticalDelta = dragState?.mode == .move ? dragState?.translationY ?? 0 : 0
@@ -509,7 +509,7 @@ struct PlannerCalendarTimeline: View {
                     }
                 }
             }
-            ForEach(blocks) { block in
+            ForEach(blocks, id: \.id) { block in
                 let dragState = dragState(for: block, resource: resource, rowID: rowID)
                 let dragRange = dragState.flatMap { range(for: block.event, drag: $0) }
                 let draggedBounds = dragRange.flatMap { axis.eventBounds(start: $0.start, end: $0.end) }
@@ -543,7 +543,7 @@ struct PlannerCalendarTimeline: View {
                     )
                 }
             }
-            ForEach(blocks) { block in
+            ForEach(blocks, id: \.id) { block in
                 if let dragState = dragState(for: block, resource: resource, rowID: rowID),
                    let message = dragState.validationMessage {
                     Text(message)
