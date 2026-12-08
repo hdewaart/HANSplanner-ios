@@ -500,6 +500,16 @@ private extension KeyedDecodingContainer {
         )
     }
 
+    func decodeCalendarEventID(forKey key: Key, isOperatorDuplicate: Bool) throws -> Int {
+        if isOperatorDuplicate,
+           let number = try? decode(Double.self, forKey: key),
+           number.isFinite,
+           let integer = Int(exactly: number.rounded(.towardZero)) {
+            return integer
+        }
+        return try decodeFlexibleInt(forKey: key)
+    }
+
     func decodeFlexibleIntIfPresent(forKey key: Key) throws -> Int? {
         guard contains(key), try !decodeNil(forKey: key) else {
             return nil
@@ -668,7 +678,11 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeFlexibleInt(forKey: .id)
+        eventType = try container.decodeFlexibleIntIfPresent(forKey: .eventType)
+        id = try container.decodeCalendarEventID(
+            forKey: .id,
+            isOperatorDuplicate: eventType == 0
+        )
         title = try container.decodeFlexibleStringIfPresent(forKey: .title)
         product = try container.decodeFlexibleStringIfPresent(forKey: .product)
         advertiser = try container.decodeFlexibleStringIfPresent(forKey: .advertiser)
@@ -682,7 +696,6 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         accountName = try container.decodeIfPresent(NamedRelation.self, forKey: .account)?.name
         descriptionText = try container.decodeFlexibleStringIfPresent(forKey: .descriptionText)
         instructions = try container.decodeFlexibleStringIfPresent(forKey: .instructions)
-        eventType = try container.decodeFlexibleIntIfPresent(forKey: .eventType)
         completed = try container.decodeFlexibleBoolIfPresent(forKey: .completed) ?? false
         maintenance = try container.decodeFlexibleBoolIfPresent(forKey: .maintenance) ?? false
         updatedAt = try container.decodeFlexibleStringIfPresent(forKey: .updatedAt)
@@ -698,9 +711,9 @@ struct PlannerCalendarEventsEnvelope: Decodable {
     }
 
     init(from decoder: Decoder) throws {
-        if let container = try? decoder.singleValueContainer(),
-           let events = try? container.decode([PlannerCalendarEvent].self) {
-            self.events = events
+        if (try? decoder.unkeyedContainer()) != nil {
+            let container = try decoder.singleValueContainer()
+            events = try container.decode([PlannerCalendarEvent].self)
             return
         }
 

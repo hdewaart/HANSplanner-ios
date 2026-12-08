@@ -114,6 +114,33 @@ final class PlannerProjectTests: XCTestCase {
         }
     }
 
+    func testCalendarFeedSkipsFractionalOperatorGridDuplicateIDs() throws {
+        let payload = """
+        [
+          {
+            "id": 91.4,
+            "title": "Studio booking",
+            "start": "2026-12-01T10:00:00Z",
+            "end": "2026-12-01T12:00:00Z",
+            "type": 0
+          },
+          {
+            "id": 92,
+            "title": "Employee shift",
+            "start": "2026-12-01T10:00:00Z",
+            "end": "2026-12-01T12:00:00Z",
+            "type": 1
+          }
+        ]
+        """.data(using: .utf8)!
+
+        let response = try JSONDecoder().decode(PlannerCalendarEventsEnvelope.self, from: payload)
+        let events = response.events.filter { $0.eventType != 0 }
+
+        XCTAssertEqual(events.map(\.id), [92])
+        XCTAssertEqual(events.first?.displayTitle, "Employee shift")
+    }
+
     func testCalendarEventDateRejectsMissingOffsetAndUnsupportedFractionPrecision() throws {
         let invalidEvents = [
             """
