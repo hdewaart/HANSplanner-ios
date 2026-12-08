@@ -9,5 +9,10 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(app.textFields["Email"].exists)
         XCTAssertTrue(app.secureTextFields["Password"].exists)
         XCTAssertTrue(app.buttons["Sign in"].exists)
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "HANSplanner login screen"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 }
