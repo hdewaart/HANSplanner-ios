@@ -1,0 +1,401 @@
+import SwiftUI
+
+struct ContactsView: View {
+    let session: PlannerSession
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var selectedCompanyID: Int?
+    @State private var search = ""
+    @State private var contacts: [PlannerContactSummary] = []
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+    @State private var isCreatingContact = false
+    @State private var refreshID = 0
+    @State private var conflictMessage = ""
+    @State private var showConflictAlert = false
+    private let api = PlannerAPI()
+
+    init(session: PlannerSession) {
+        self.session = session
+        _selectedCompanyID = State(
+            initialValue: session.activeCompany?.id ?? session.companies.first?.id
+        )
+    }
+
+    private var selectedCompany: PlannerCompany? {
+        session.companies.first { $0.id == selectedCompanyID }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading && contacts.isEmpty {
+                    ProgressView("Loading contacts…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorMessage, contacts.isEmpty {
+                    ContentUnavailableView {
+                        Label("Couldn’t load contacts", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(errorMessage)
+                    } actions: {
+                        Button("Try again") {
+                            Task { await loadContacts() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                } else if contacts.isEmpty && !isLoading {
+                    ContentUnavailableView.search(text: search)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(contacts) { contact in
+                                NavigationLink(value: contact.id) {
+                                    ContactRow(contact: contact)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if let errorMessage {
+                                Text(errorMessage)
+                                    .font(.footnote)
+                                    .foregroundStyle(.red)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    .refreshable { await loadContacts() }
+                }
+            }
+            .navigationTitle("Contacts")
+            .searchable(text: $search, prompt: "Search contacts")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isCreatingContact = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Create contact")
+                    .disabled(selectedCompanyID == nil)
+                }
+                if session.companies.count > 1 {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        companyPicker
+                    }
+                } else if let selectedCompany {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .navigationDestination(for: Int.self) { contactID in
+                ContactDetailsView(
+                    api: api,
+                    session: session,
+                    companyID: selectedCompanyID,
+                    contactID: contactID,
+                    onMutation: { refreshID += 1 }
+                )
+            }
+            .sheet(isPresented: $isCreatingContact) {
+                NavigationStack {
+                    ContactEditorView(
+                        api: api,
+                        session: session,
+                        companyID: selectedCompanyID,
+                        contact: nil,
+                        onSaved: { refreshID += 1 },
+                        onConflict: { message in
+                            conflictMessage = message
+                            showConflictAlert = true
+                        }
+                    )
+                }
+            }
+            .alert("Contact changed", isPresented: $showConflictAlert) {
+                Button("OK") {
+                    Task { await loadContacts() }
+                }
+            } message: {
+                Text(conflictMessage)
+            }
+            .task(id: "\(selectedCompanyID ?? 0):\(search):\(refreshID)") {
+                if !search.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+                guard !Task.isCancelled else { return }
+                await loadContacts()
+            }
+            .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+        }
+    }
+
+    private var companyPicker: some View {
+        Menu {
+            ForEach(session.companies) { company in
+                Button {
+                    selectedCompanyID = company.id
+                } label: {
+                    if selectedCompanyID == company.id {
+                        Label(company.name, systemImage: "checkmark")
+                    } else {
+                        Text(company.name)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "building.2")
+                .accessibilityLabel(selectedCompany?.name ?? "Select company")
+        }
+    }
+
+    @MainActor
+    private func loadContacts() async {
+        guard let selectedCompanyID else {
+            contacts = []
+            errorMessage = "Your account has no available company."
+            return
+        }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            let page = try await api.getContacts(
+                session: session,
+                companyID: selectedCompanyID,
+                search: search
+            )
+            contacts = page.data
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct ContactRow: View {
+    let contact: PlannerContactSummary
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(contact.name)
+                .font(.headline)
+                .foregroundStyle(.primary)
+            if let function = contact.function, !function.isEmpty {
+                Text(function)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            if let clientName = contact.clientName, !clientName.isEmpty {
+                Label(clientName, systemImage: "building.2")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            PlannerPalette.cardFill(for: colorScheme),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+    }
+}
+
+private struct ContactDetailsView: View {
+    let api: PlannerAPI
+    let session: PlannerSession
+    let companyID: Int?
+    let contactID: Int
+    let onMutation: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var contact: PlannerContactSummary?
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+    @State private var isEditing = false
+    @State private var showDeleteConfirmation = false
+    @State private var isDeleting = false
+    @State private var conflictMessage = ""
+    @State private var showConflictAlert = false
+
+    var body: some View {
+        Group {
+            if isLoading {
+                ProgressView("Loading contact…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let contact {
+                ScrollView {
+                    VStack(spacing: 12) {
+                    if let errorMessage {
+                            Text(errorMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                        PlannerDetailCard(title: "Contact") {
+                            detailRow("Function", value: contact.function)
+                            detailRow(
+                                "Status",
+                                value: contact.status.map { $0 == 1 ? "Active" : "Inactive" }
+                            )
+                            detailRow("Client", value: contact.clientName)
+                            detailRow("Email", value: contact.email)
+                            detailRow("Phone", value: contact.phone)
+                            detailRow("Fax", value: contact.fax)
+                            detailRow("Mobile", value: contact.mobile)
+                            detailRow("Private phone", value: contact.privatePhone)
+                        }
+                        if let remarks = contact.remarks, !remarks.isEmpty {
+                            PlannerDetailCard(title: "Remarks") {
+                                Text(remarks)
+                                    .font(.body)
+                                    .padding(.horizontal, 16)
+                                    .padding(.bottom, 14)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+                .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+            } else {
+                ContentUnavailableView {
+                    Label("Couldn’t load contact", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(errorMessage ?? "The contact could not be loaded.")
+                } actions: {
+                    Button("Try again") {
+                        Task { await loadContact() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .navigationTitle(contact?.name ?? "Contact")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if contact != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Edit contact", systemImage: "pencil") {
+                            isEditing = true
+                        }
+                        Button("Delete contact", systemImage: "trash", role: .destructive) {
+                            showDeleteConfirmation = true
+                        }
+                        .disabled(isDeleting)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .accessibilityLabel("Contact actions")
+                }
+            }
+        }
+        .sheet(isPresented: $isEditing) {
+            if let contact {
+                NavigationStack {
+                    ContactEditorView(
+                        api: api,
+                        session: session,
+                        companyID: companyID,
+                        contact: contact,
+                        onSaved: {
+                            onMutation()
+                            await loadContact()
+                        },
+                        onConflict: { message in
+                            conflictMessage = message
+                            showConflictAlert = true
+                        }
+                    )
+                }
+            }
+        }
+        .confirmationDialog(
+            "Delete this contact?",
+            isPresented: $showDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete contact", role: .destructive) {
+                Task { await deleteContact() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This contact will be removed from the active contact list.")
+        }
+        .alert("Contact changed", isPresented: $showConflictAlert) {
+            Button("OK") {
+                Task { await loadContact() }
+            }
+        } message: {
+            Text(conflictMessage)
+        }
+        .task(id: "\(companyID ?? 0):\(contactID)") {
+            await loadContact()
+        }
+    }
+
+    @ViewBuilder
+    private func detailRow(_ title: String, value: String?) -> some View {
+        if let value, !value.isEmpty {
+            PlannerDetailRow(label: title, value: value)
+        }
+    }
+
+    @MainActor
+    private func loadContact() async {
+        guard let companyID else {
+            isLoading = false
+            errorMessage = "Your account has no available company."
+            return
+        }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            contact = try await api.getContactDetails(
+                session: session,
+                companyID: companyID,
+                contactID: contactID
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func deleteContact() async {
+        guard let companyID, let contact else { return }
+        isDeleting = true
+        defer { isDeleting = false }
+        do {
+            try await api.deleteContact(
+                session: session,
+                companyID: companyID,
+                contactID: contact.id,
+                updatedAt: contact.updatedAt
+            )
+            onMutation()
+            dismiss()
+        } catch let error as PlannerAPIError {
+            if case let .conflict(message) = error {
+                conflictMessage = message
+                showConflictAlert = true
+            } else {
+                errorMessage = error.localizedDescription
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}

@@ -1,34 +1,45 @@
 import SwiftUI
 import UIKit
 
-private enum AppPalette {
-    static let primary = Color(red: 0.145, green: 0.388, blue: 0.922)
-    static let lightBackground = Color(red: 0.953, green: 0.957, blue: 0.965)
-    static let darkBackground = Color(red: 0.067, green: 0.094, blue: 0.153)
-    static let confirmed = Color(red: 0.004, green: 0.400, blue: 0.188)
-    static let unconfirmed = Color(red: 0.537, green: 0.294, blue: 0)
-}
-
 struct ContentView: View {
-    @State private var plannerSession: PlannerSession?
+    @StateObject private var authStore = AuthStore()
 
     var body: some View {
         Group {
-            if let plannerSession {
-                ProjectsView(session: plannerSession) {
-                    self.plannerSession = nil
+            if let session = authStore.session {
+                TabView {
+                    ProjectsView(session: session) {
+                        try authStore.signOut()
+                    }
+                    .tabItem {
+                        Label("Projects", systemImage: "folder")
+                    }
+
+                    ClientsView(session: session)
+                        .tabItem {
+                            Label("Clients", systemImage: "person.2")
+                        }
+
+                    ContactsView(session: session)
+                        .tabItem {
+                            Label("Contacts", systemImage: "person.crop.rectangle")
+                        }
                 }
             } else {
-                LoginView { plannerSession = $0 }
+                LoginView(startupError: authStore.loadError) { session in
+                    try authStore.save(session)
+                }
             }
         }
-        .tint(AppPalette.primary)
+        .tint(PlannerPalette.primary)
     }
 }
 
 private struct LoginView: View {
-    let onLogin: (PlannerSession) -> Void
+    let startupError: String?
+    let onLogin: (PlannerSession) throws -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var email = ""
     @State private var password = ""
     @State private var verificationCode = ""
@@ -42,30 +53,51 @@ private struct LoginView: View {
             GeometryReader { geometry in
                 ScrollView {
                     VStack(spacing: 16) {
+                        if let startupError {
+                            Text("Could not restore your saved sign-in: \(startupError)")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         Image(systemName: "calendar")
                             .font(.system(size: 42, weight: .medium))
-                            .foregroundStyle(AppPalette.primary)
+                            .foregroundStyle(PlannerPalette.primary)
                         Text("HANSplanner")
                             .font(.largeTitle.bold())
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                        TextField("Email", text: $email)
-                            .keyboardType(.emailAddress)
-                            .textContentType(.username)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .textFieldStyle(.roundedBorder)
-                            .accessibilityIdentifier("login.email")
+                        PlannerOutlinedTextField(
+                            title: "Email",
+                            text: $email,
+                            keyboardType: .emailAddress,
+                            capitalization: .never,
+                            autocorrectionDisabled: true,
+                            contentType: .username,
+                            accessibilityIdentifier: "login.email"
+                        )
                         SecureField("Password", text: $password)
                             .textContentType(.password)
-                            .textFieldStyle(.roundedBorder)
+                            .padding(.horizontal, 12)
+                            .frame(height: 56)
+                            .background(
+                                PlannerPalette.surface(for: colorScheme),
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
+                            }
                             .accessibilityIdentifier("login.password")
                         if needsTwoFactor {
-                            TextField("Verification code", text: $verificationCode)
-                                .keyboardType(.numberPad)
-                                .textContentType(.oneTimeCode)
-                                .textFieldStyle(.roundedBorder)
-                                .accessibilityIdentifier("login.verificationCode")
+                            PlannerOutlinedTextField(
+                                title: "Verification code",
+                                text: $verificationCode,
+                                keyboardType: .numberPad,
+                                capitalization: .never,
+                                contentType: .oneTimeCode,
+                                accessibilityIdentifier: "login.verificationCode"
+                            )
                         }
                         if let errorMessage {
                             Text(errorMessage)
@@ -90,9 +122,7 @@ private struct LoginView: View {
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .background {
-                    Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
-                }
+                .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
             }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -109,7 +139,7 @@ private struct LoginView: View {
                     password: password,
                     code: verificationCode.isEmpty ? nil : verificationCode
                 )
-                onLogin(session)
+                try onLogin(session)
             } catch let error as PlannerAPIError {
                 if case .twoFactorRequired = error {
                     needsTwoFactor = true
@@ -124,7 +154,7 @@ private struct LoginView: View {
 
 private struct ProjectsView: View {
     let session: PlannerSession
-    let onSignOut: () -> Void
+    let onSignOut: () throws -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedCompanyID: Int?
@@ -132,9 +162,13 @@ private struct ProjectsView: View {
     @State private var projects: [PlannerProject] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var isCreatingProject = false
+    @State private var refreshID = 0
+    @State private var conflictMessage = ""
+    @State private var showConflictAlert = false
     private let api = PlannerAPI()
 
-    init(session: PlannerSession, onSignOut: @escaping () -> Void) {
+    init(session: PlannerSession, onSignOut: @escaping () throws -> Void) {
         self.session = session
         self.onSignOut = onSignOut
         _selectedCompanyID = State(
@@ -167,7 +201,14 @@ private struct ProjectsView: View {
                     }
                 }
                 .padding(12)
-                .background(.background, in: RoundedRectangle(cornerRadius: 12))
+                .background(
+                    PlannerPalette.surface(for: colorScheme),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
+                }
 
                 if session.companies.count > 1 {
                     companyPicker
@@ -195,7 +236,10 @@ private struct ProjectsView: View {
                     ScrollView {
                         LazyVStack(spacing: 10) {
                             ForEach(projects) { project in
-                                ProjectCard(project: project)
+                                NavigationLink(value: project.id) {
+                                    ProjectCard(project: project)
+                                }
+                                .buttonStyle(.plain)
                             }
                             if let errorMessage {
                                 Text(errorMessage)
@@ -221,13 +265,57 @@ private struct ProjectsView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", action: onSignOut)
+                    Button {
+                        isCreatingProject = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Create project")
+                    .disabled(selectedCompanyID == nil)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") {
+                        do {
+                            try onSignOut()
+                        } catch {
+                            errorMessage = error.localizedDescription
+                        }
+                    }
                 }
             }
-            .background(
-                colorScheme == .dark ? AppPalette.darkBackground : AppPalette.lightBackground
-            )
-            .task(id: "\(selectedCompanyID ?? 0):\(search)") {
+            .navigationDestination(for: Int.self) { projectID in
+                ProjectDetailsView(
+                    api: api,
+                    session: session,
+                    companyID: selectedCompanyID,
+                    projectID: projectID,
+                    onMutation: { refreshID += 1 }
+                )
+            }
+            .sheet(isPresented: $isCreatingProject) {
+                NavigationStack {
+                    ProjectEditorView(
+                        api: api,
+                        session: session,
+                        companyID: selectedCompanyID,
+                        project: nil,
+                        onSaved: { _ in refreshID += 1 },
+                        onConflict: { message in
+                            conflictMessage = message
+                            showConflictAlert = true
+                        }
+                    )
+                }
+            }
+            .alert("Project changed", isPresented: $showConflictAlert) {
+                Button("OK") {
+                    Task { await loadProjects() }
+                }
+            } message: {
+                Text(conflictMessage)
+            }
+            .background(PlannerPalette.background(for: colorScheme))
+            .task(id: "\(selectedCompanyID ?? 0):\(search):\(refreshID)") {
                 if !search.isEmpty {
                     try? await Task.sleep(for: .milliseconds(300))
                 }
@@ -286,8 +374,14 @@ private struct ProjectsView: View {
 private struct ProjectCard: View {
     let project: PlannerProject
 
+    @Environment(\.colorScheme) private var colorScheme
+
     private var statusColor: Color {
-        project.isConfirmed ? AppPalette.confirmed : AppPalette.unconfirmed
+        project.isConfirmed ? PlannerPalette.confirmedFill : PlannerPalette.unconfirmedFill
+    }
+
+    private var statusTextColor: Color {
+        project.isConfirmed ? PlannerPalette.confirmedText : PlannerPalette.unconfirmedText
     }
 
     private var statusLabel: String {
@@ -305,8 +399,8 @@ private struct ProjectCard: View {
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
-                    .background(statusColor.opacity(0.14), in: Capsule())
-                    .foregroundStyle(statusColor)
+                    .background(statusColor, in: Capsule())
+                    .foregroundStyle(statusTextColor)
             }
             Text(project.product.map { "Project #\(project.projectNumber) · \($0)" } ?? "Project #\(project.projectNumber)")
                 .font(.body)
@@ -325,6 +419,9 @@ private struct ProjectCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16))
+        .background(
+            PlannerPalette.cardFill(for: colorScheme),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
     }
 }

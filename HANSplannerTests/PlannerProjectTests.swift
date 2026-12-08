@@ -1,6 +1,10 @@
 import XCTest
 @testable import HANSplanner
 
+private struct TestClientDetailsEnvelope: Decodable {
+    let data: PlannerClientDetails
+}
+
 final class PlannerProjectTests: XCTestCase {
     func testDecodesProjectListUsingLaravelFieldNames() throws {
         let json = """
@@ -54,4 +58,223 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(page.data.count, 1)
         XCTAssertNil(page.data[0].accountName)
     }
+
+    func testDecodesProjectDetailsWithLaravelRelationShapes() throws {
+        let json = """
+        {
+          "data": {
+            "id": 42,
+            "project_nr": 2026007,
+            "status": 1,
+            "rate_id": "8",
+            "fixed_price": "1250.00",
+            "account": [],
+            "agency": { "name": "Example agency" },
+            "production_company": null,
+            "account_id": "71",
+            "agency_id": 72,
+            "title": "Winter campaign",
+            "created": "2026-12-01T00:00:00.000000Z",
+            "due_date": "2026-12-31T00:00:00.000000Z",
+            "updated_at": "2026-12-01T12:34:56.000000Z"
+          }
+        }
+        """.data(using: .utf8)!
+        let project = try JSONDecoder().decode(
+            TestProjectDetailsEnvelope.self,
+            from: json
+        ).data
+
+        XCTAssertEqual(project.projectNumber, 2026007)
+        XCTAssertEqual(project.account?.name, nil)
+        XCTAssertEqual(project.agency?.name, "Example agency")
+        XCTAssertEqual(project.rateID, 8)
+        XCTAssertEqual(project.fixedPrice, "1250.00")
+        XCTAssertEqual(project.accountID, 71)
+        XCTAssertEqual(project.agencyID, 72)
+        XCTAssertEqual(project.productionCompanyID, nil)
+        XCTAssertEqual(project.updatedAt, "2026-12-01T12:34:56.000000Z")
+    }
+
+    func testDecodesRateListWithLaravelBooleanFormats() throws {
+        let json = """
+        [
+          { "id": "8", "name": "Standard", "selected": 1 },
+          { "id": 9, "name": "Reduced", "selected": "0" }
+        ]
+        """.data(using: .utf8)!
+
+        let rates = try JSONDecoder().decode([PlannerRate].self, from: json)
+
+        XCTAssertEqual(rates.map(\.id), [8, 9])
+        XCTAssertEqual(rates.map(\.isDefault), [true, false])
+    }
+
+    func testRecognizesConflictEnvelopeOnSuccessfulHTTPStatus() {
+        let api = PlannerAPI()
+
+        XCTAssertTrue(api.isConflict(
+            statusCode: 200,
+            payload: ["status": "conflict", "message": "Changed elsewhere"]
+        ))
+        XCTAssertEqual(
+            api.formatBackendMessage("Changed elsewhere<br>Reload the record."),
+            "Changed elsewhere\nReload the record."
+        )
+    }
+
+    func testVersionedMutationKeepsTheOriginalTimestampUnchanged() throws {
+        let api = PlannerAPI()
+        let snapshot = "2026-12-01T10:20:30.123456Z"
+
+        let payload = try api.versionedMutationPayload(
+            ["name": "Changed"],
+            updatedAt: snapshot,
+            recordName: "client"
+        )
+
+        XCTAssertEqual(payload["updated_at"] as? String, snapshot)
+        XCTAssertThrowsError(try api.versionedMutationPayload(
+            [:],
+            updatedAt: nil,
+            recordName: "client"
+        ))
+    }
+
+    func testDecodesClientsAndClientContactsUsingLaravelFieldNames() throws {
+        let json = """
+        {
+          "data": [
+            {
+              "id": 71,
+              "name": "Example client",
+              "relation_nr": "4207",
+              "updated_at": "2026-12-01T10:20:30.000000Z",
+              "address": "Main Street 1",
+              "pcode": "1000 AA",
+              "city": "Amsterdam",
+              "country_code": "NL",
+              "phone_nr1": "+31 20 1234567",
+              "email": "office@example.test",
+              "enabled": 1
+            }
+          ],
+          "current_page": 1,
+          "last_page": 2
+        }
+        """.data(using: .utf8)!
+
+        let page = try JSONDecoder().decode(PlannerClientPage.self, from: json)
+
+        XCTAssertEqual(page.lastPage, 2)
+        XCTAssertEqual(page.data[0].relationNumber, 4207)
+        XCTAssertEqual(page.data[0].city, "Amsterdam")
+
+        let detailsJSON = """
+        {
+          "data": {
+            "id": 71,
+            "name": "Example client",
+            "relation_nr": 4207,
+            "country_code": "NL",
+            "updated_at": "2026-12-01T10:20:30.000000Z",
+            "contacts": [
+              {
+                "id": 91,
+                "display_name": "Alex Example",
+                "function": "Producer",
+                "email": "alex@example.test",
+                "phone_nr": "+31 20 7654321",
+                "mobile_nr": "+31 6 12345678"
+              }
+            ]
+          }
+        }
+        """.data(using: .utf8)!
+        let details = try JSONDecoder().decode(
+            TestClientDetailsEnvelope.self,
+            from: detailsJSON
+        ).data
+
+        XCTAssertEqual(details.contacts.first?.name, "Alex Example")
+        XCTAssertEqual(details.contacts.first?.mobile, "+31 6 12345678")
+        XCTAssertEqual(details.updatedAt, "2026-12-01T10:20:30.000000Z")
+
+        let contactsJSON = """
+        {
+          "data": [
+            {
+              "id": 91,
+              "first_name": "Alex",
+              "last_name": "Example",
+              "display_name": "Alex Example",
+              "relation_id": 71,
+              "enabled": 1,
+              "updated_at": "2026-12-01T10:20:30.000000Z",
+              "function": "Producer",
+              "email": "alex@example.test",
+              "phone_nr": "+31 20 7654321",
+              "mobile_nr": "+31 6 12345678",
+              "relation": { "name": "Example client" }
+            }
+          ],
+          "current_page": 1,
+          "last_page": 1
+        }
+        """.data(using: .utf8)!
+        let contactPage = try JSONDecoder().decode(PlannerContactPage.self, from: contactsJSON)
+        XCTAssertEqual(contactPage.data.first?.clientName, "Example client")
+        XCTAssertEqual(contactPage.data.first?.firstName, "Alex")
+        XCTAssertEqual(contactPage.data.first?.lastName, "Example")
+        XCTAssertEqual(contactPage.data.first?.relationID, 71)
+        XCTAssertEqual(contactPage.data.first?.updatedAt, "2026-12-01T10:20:30.000000Z")
+    }
+
+    func testDecodesCountryListForClientEditor() throws {
+        let json = """
+        {
+          "data": [
+            {
+              "code": "NL",
+              "name": "Netherlands",
+              "currency_code": "EUR",
+              "symbol": "€"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let countries = try JSONDecoder().decode(TestCountriesEnvelope.self, from: json).data
+
+        XCTAssertEqual(countries.first?.id, "NL")
+        XCTAssertEqual(countries.first?.name, "Netherlands")
+        XCTAssertEqual(countries.first?.currencyCode, "EUR")
+        XCTAssertEqual(countries.first?.currencySymbol, "€")
+    }
+
+    func testPlannerSessionCanBePersistedAsCodableData() throws {
+        let company = PlannerCompany(id: 7, name: "Example", shortName: "EX")
+        let session = PlannerSession(
+            token: "session-token",
+            tokenType: "Bearer",
+            companies: [company],
+            activeCompany: company
+        )
+
+        let restored = try JSONDecoder().decode(
+            PlannerSession.self,
+            from: JSONEncoder().encode(session)
+        )
+
+        XCTAssertEqual(restored.token, "session-token")
+        XCTAssertEqual(restored.activeCompany, company)
+    }
+}
+
+private struct TestProjectDetailsEnvelope: Decodable {
+    let data: PlannerProjectDetails
+}
+
+private struct TestCountriesEnvelope: Decodable {
+    let data: [PlannerCountry]
 }

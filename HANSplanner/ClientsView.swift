@@ -1,0 +1,479 @@
+import SwiftUI
+
+struct ClientsView: View {
+    let session: PlannerSession
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var selectedCompanyID: Int?
+    @State private var search = ""
+    @State private var clients: [PlannerClient] = []
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+    @State private var isCreatingClient = false
+    @State private var refreshID = 0
+    @State private var conflictMessage = ""
+    @State private var showConflictAlert = false
+    private let api = PlannerAPI()
+
+    init(session: PlannerSession) {
+        self.session = session
+        _selectedCompanyID = State(
+            initialValue: session.activeCompany?.id ?? session.companies.first?.id
+        )
+    }
+
+    private var selectedCompany: PlannerCompany? {
+        session.companies.first { $0.id == selectedCompanyID }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading && clients.isEmpty {
+                    ProgressView("Loading clients…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorMessage, clients.isEmpty {
+                    ContentUnavailableView {
+                        Label("Couldn’t load clients", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(errorMessage)
+                    } actions: {
+                        Button("Try again") {
+                            Task { await loadClients() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                } else if clients.isEmpty && !isLoading {
+                    ContentUnavailableView.search(text: search)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(clients) { client in
+                                NavigationLink(value: client.id) {
+                                    ClientRow(client: client)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if let errorMessage {
+                                Text(errorMessage)
+                                    .font(.footnote)
+                                    .foregroundStyle(.red)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    .refreshable { await loadClients() }
+                }
+            }
+            .navigationTitle("Clients")
+            .searchable(text: $search, prompt: "Search clients")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isCreatingClient = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Create client")
+                    .disabled(selectedCompanyID == nil)
+                }
+                if session.companies.count > 1 {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        companyPicker
+                    }
+                } else if let selectedCompany {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .navigationDestination(for: Int.self) { clientID in
+                ClientDetailsView(
+                    api: api,
+                    session: session,
+                    companyID: selectedCompanyID,
+                    clientID: clientID,
+                    onMutation: { refreshID += 1 }
+                )
+            }
+            .sheet(isPresented: $isCreatingClient) {
+                NavigationStack {
+                    ClientEditorView(
+                        api: api,
+                        session: session,
+                        companyID: selectedCompanyID,
+                        client: nil,
+                        onSaved: { refreshID += 1 },
+                        onConflict: { message in
+                            conflictMessage = message
+                            showConflictAlert = true
+                        }
+                    )
+                }
+            }
+            .alert("Client changed", isPresented: $showConflictAlert) {
+                Button("OK") {
+                    Task { await loadClients() }
+                }
+            } message: {
+                Text(conflictMessage)
+            }
+            .task(id: "\(selectedCompanyID ?? 0):\(search):\(refreshID)") {
+                if !search.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+                guard !Task.isCancelled else { return }
+                await loadClients()
+            }
+            .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+        }
+    }
+
+    private var companyPicker: some View {
+        Menu {
+            ForEach(session.companies) { company in
+                Button {
+                    selectedCompanyID = company.id
+                } label: {
+                    if selectedCompanyID == company.id {
+                        Label(company.name, systemImage: "checkmark")
+                    } else {
+                        Text(company.name)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "building.2")
+                .accessibilityLabel(selectedCompany?.name ?? "Select company")
+        }
+    }
+
+    @MainActor
+    private func loadClients() async {
+        guard let selectedCompanyID else {
+            clients = []
+            errorMessage = "Your account has no available company."
+            return
+        }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            let page = try await api.getClients(
+                session: session,
+                companyID: selectedCompanyID,
+                search: search
+            )
+            clients = page.data
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct ClientRow: View {
+    let client: PlannerClient
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(client.name)
+                .font(.headline)
+                .foregroundStyle(.primary)
+            HStack(spacing: 6) {
+                if let number = client.relationNumber {
+                    Text("Client #\(number)")
+                }
+                if let city = client.city, !city.isEmpty {
+                    if client.relationNumber != nil {
+                        Text("·")
+                    }
+                    Text(city)
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            if let phone = client.phone, !phone.isEmpty {
+                Label(phone, systemImage: "phone")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            PlannerPalette.cardFill(for: colorScheme),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+    }
+
+}
+
+private struct ClientDetailsView: View {
+    let api: PlannerAPI
+    let session: PlannerSession
+    let companyID: Int?
+    let clientID: Int
+    let onMutation: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var client: PlannerClientDetails?
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+    @State private var isEditing = false
+    @State private var showDeleteConfirmation = false
+    @State private var isDeleting = false
+    @State private var conflictMessage = ""
+    @State private var showConflictAlert = false
+
+    var body: some View {
+        Group {
+            if isLoading {
+                ProgressView("Loading client…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let client {
+                details(client)
+            } else {
+                ContentUnavailableView {
+                    Label("Couldn’t load client", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(errorMessage ?? "The client could not be loaded.")
+                } actions: {
+                    Button("Try again") {
+                        Task { await loadClient() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .navigationTitle(client?.name ?? "Client")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if client != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Edit client", systemImage: "pencil") {
+                            isEditing = true
+                        }
+                        Button("Delete client", systemImage: "trash", role: .destructive) {
+                            showDeleteConfirmation = true
+                        }
+                        .disabled(isDeleting)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .accessibilityLabel("Client actions")
+                }
+            }
+        }
+        .sheet(isPresented: $isEditing) {
+            if let client {
+                NavigationStack {
+                    ClientEditorView(
+                        api: api,
+                        session: session,
+                        companyID: companyID,
+                        client: client,
+                        onSaved: {
+                            onMutation()
+                            await loadClient()
+                        },
+                        onConflict: { message in
+                            conflictMessage = message
+                            showConflictAlert = true
+                        }
+                    )
+                }
+            }
+        }
+        .confirmationDialog(
+            "Delete this client?",
+            isPresented: $showDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete client", role: .destructive) {
+                Task { await deleteClient() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The client and its contacts will be removed from the active lists.")
+        }
+        .alert("Client changed", isPresented: $showConflictAlert) {
+            Button("OK") {
+                Task { await loadClient() }
+            }
+        } message: {
+            Text(conflictMessage)
+        }
+        .task(id: "\(companyID ?? 0):\(clientID)") {
+            await loadClient()
+        }
+    }
+
+    @ViewBuilder
+    private func details(_ client: PlannerClientDetails) -> some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                PlannerDetailCard(title: "Contact") {
+                    detailRow("Client number", value: client.relationNumber.map(String.init))
+                    detailRow(
+                        "Status",
+                        value: client.enabled.map { $0 == 1 ? "Active" : "Inactive" }
+                    )
+                    detailRow("Internal account", value: client.internalAccount ? "Yes" : "No")
+                    detailRow("Email", value: client.email)
+                    detailRow("Phone", value: client.phone)
+                    detailRow("Other phone", value: client.secondPhone)
+                    detailRow("Website", value: client.website)
+                    detailRow("Rate", value: client.rateID.map { "Rate #\($0)" })
+                    detailRow("Alternate currency", value: client.alternateCurrencyCode)
+                }
+                PlannerDetailCard(title: "Address") {
+                    detailRow("Address", value: [client.address, client.addressExt]
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+                    detailRow("City", value: [client.postalCode, client.city]
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "))
+                    detailRow("Country", value: client.countryCode)
+                }
+                if client.postAddress != nil
+                    || client.postPostalCode != nil
+                    || client.postCity != nil
+                    || client.postCountryCode != nil {
+                    PlannerDetailCard(title: "Postal address") {
+                        detailRow("Address", value: client.postAddress)
+                        detailRow("City", value: [client.postPostalCode, client.postCity]
+                            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " "))
+                        detailRow("Country", value: client.postCountryCode)
+                    }
+                }
+                PlannerDetailCard(title: "Invoice details") {
+                    detailRow("Attention", value: client.invoiceAttention)
+                    detailRow("Invoice email", value: client.invoiceEmail)
+                    detailRow("IBAN", value: client.iban)
+                    detailRow("Tax number", value: client.taxNumber)
+                }
+                if let remarks = client.remarks, !remarks.isEmpty {
+                    PlannerDetailCard(title: "Remarks") {
+                        Text(remarks)
+                            .font(.body)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 14)
+                            .textSelection(.enabled)
+                    }
+                }
+                PlannerDetailCard(title: "Contacts") {
+                    if client.contacts.isEmpty {
+                        Text("No contacts")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 14)
+                    } else {
+                        ForEach(client.contacts) { contact in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(contact.name)
+                                    .font(.system(.body, weight: .semibold))
+                                if let function = contact.function, !function.isEmpty {
+                                    Text(function)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let email = contact.email, !email.isEmpty {
+                                    Label(email, systemImage: "envelope")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let phone = contact.phone, !phone.isEmpty {
+                                    Label(phone, systemImage: "phone")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let mobile = contact.mobile, !mobile.isEmpty {
+                                    Label(mobile, systemImage: "iphone")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 12)
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private func detailRow(_ title: String, value: String?) -> some View {
+        if let value, !value.isEmpty {
+            PlannerDetailRow(label: title, value: value)
+        }
+    }
+
+    @MainActor
+    private func loadClient() async {
+        guard let companyID else {
+            isLoading = false
+            errorMessage = "Your account has no available company."
+            return
+        }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            client = try await api.getClientDetails(
+                session: session,
+                companyID: companyID,
+                clientID: clientID
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func deleteClient() async {
+        guard let companyID, let client else { return }
+        isDeleting = true
+        defer { isDeleting = false }
+        do {
+            try await api.deleteClient(
+                session: session,
+                companyID: companyID,
+                clientID: client.id,
+                updatedAt: client.updatedAt
+            )
+            onMutation()
+            dismiss()
+        } catch let error as PlannerAPIError {
+            if case let .conflict(message) = error {
+                conflictMessage = message
+                showConflictAlert = true
+            } else {
+                errorMessage = error.localizedDescription
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}

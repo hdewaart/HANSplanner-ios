@@ -1,0 +1,217 @@
+import SwiftUI
+
+struct ProjectDetailsView: View {
+    let api: PlannerAPI
+    let session: PlannerSession
+    let companyID: Int?
+    let projectID: Int
+    let onMutation: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var project: PlannerProjectDetails?
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+    @State private var isEditing = false
+    @State private var showDeleteConfirmation = false
+    @State private var isDeleting = false
+    @State private var conflictMessage = ""
+    @State private var showConflictAlert = false
+
+    var body: some View {
+        Group {
+            if isLoading {
+                ProgressView("Loading project…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let project {
+                details(project)
+            } else {
+                ContentUnavailableView {
+                    Label("Couldn’t load project", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(errorMessage ?? "The project could not be loaded.")
+                } actions: {
+                    Button("Try again") {
+                        Task { await loadProject() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .navigationTitle(project?.title ?? "Project #\(project?.projectNumber ?? projectID)")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if project != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Edit project", systemImage: "pencil") {
+                            isEditing = true
+                        }
+                        Button("Delete project", systemImage: "trash", role: .destructive) {
+                            showDeleteConfirmation = true
+                        }
+                        .disabled(isDeleting)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .accessibilityLabel("Project actions")
+                }
+            }
+        }
+        .sheet(isPresented: $isEditing) {
+            if let project {
+                NavigationStack {
+                    ProjectEditorView(
+                        api: api,
+                        session: session,
+                        companyID: companyID,
+                        project: project,
+                        onSaved: { _ in
+                            onMutation()
+                            await loadProject()
+                        },
+                        onConflict: { message in
+                            conflictMessage = message
+                            showConflictAlert = true
+                        }
+                    )
+                }
+            }
+        }
+        .confirmationDialog(
+            "Delete this project?",
+            isPresented: $showDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete project", role: .destructive) {
+                Task { await deleteProject() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This project will be removed from the active project list.")
+        }
+        .alert("Project changed", isPresented: $showConflictAlert) {
+            Button("OK") {
+                Task { await loadProject() }
+            }
+        } message: {
+            Text(conflictMessage)
+        }
+        .task(id: "\(companyID ?? 0):\(projectID)") {
+            await loadProject()
+        }
+    }
+
+    @ViewBuilder
+    private func details(_ project: PlannerProjectDetails) -> some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                PlannerDetailCard(title: "Project") {
+                    detailRow("Project number", value: String(project.projectNumber))
+                    detailRow("Title", value: project.title)
+                    detailRow("Product", value: project.product)
+                    detailRow("Advertiser", value: project.advertiser)
+                    detailRow("Created", value: project.created)
+                    detailRow("Due date", value: project.dueDate)
+                    detailRow("Status", value: project.status.map {
+                        $0 == 1 ? "Confirmed" : "Unconfirmed"
+                    })
+                    detailRow("Created by", value: project.createdBy)
+                }
+                PlannerDetailCard(title: "Client and production") {
+                    detailRow("Account", value: project.account?.name)
+                    detailRow("Agency", value: project.agency?.name)
+                    detailRow("Production company", value: project.productionCompany?.name)
+                }
+                if let fixedPrice = project.fixedPrice, !fixedPrice.isEmpty {
+                    PlannerDetailCard(title: "Pricing") {
+                        detailRow("Fixed price", value: fixedPrice)
+                    }
+                }
+                if let description = project.description, !description.isEmpty {
+                    PlannerDetailCard(title: "Description") {
+                        Text(description)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 14)
+                            .textSelection(.enabled)
+                    }
+                }
+                if let instructions = project.instructions, !instructions.isEmpty {
+                    PlannerDetailCard(title: "Instructions") {
+                        Text(instructions)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 14)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private func detailRow(_ title: String, value: String?) -> some View {
+        if let value, !value.isEmpty {
+            PlannerDetailRow(label: title, value: value)
+        }
+    }
+
+    @MainActor
+    private func loadProject() async {
+        guard let companyID else {
+            isLoading = false
+            errorMessage = "Your account has no available company."
+            return
+        }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            project = try await api.getProjectDetails(
+                session: session,
+                companyID: companyID,
+                projectID: projectID
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func deleteProject() async {
+        guard let companyID, let project else { return }
+        isDeleting = true
+        defer { isDeleting = false }
+        do {
+            try await api.deleteProject(
+                session: session,
+                companyID: companyID,
+                projectID: project.id,
+                updatedAt: project.updatedAt
+            )
+            onMutation()
+            dismiss()
+        } catch let error as PlannerAPIError {
+            if case let .conflict(message) = error {
+                conflictMessage = message
+                showConflictAlert = true
+            } else {
+                errorMessage = error.localizedDescription
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
