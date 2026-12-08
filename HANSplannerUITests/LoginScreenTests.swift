@@ -13,7 +13,7 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(passwordField.isHittable)
         XCTAssertTrue(signInButton.isHittable)
 
-        attachScreenshot(of: app, named: "HANSplanner login screen")
+        attachScreenshot(named: "HANSplanner login screen")
     }
 
     func testDemoLoginOpensProjectsWhenSecretsAreConfigured() throws {
@@ -55,11 +55,11 @@ final class LoginScreenTests: XCTestCase {
         }
 
         XCTAssertTrue(projectsSearch.waitForExistence(timeout: 45))
-        attachScreenshot(of: app, named: "HANSplanner Projects screen")
+        attachScreenshot(named: "HANSplanner Projects screen")
     }
 
-    private func attachScreenshot(of app: XCUIApplication, named name: String) {
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
+    private func attachScreenshot(named name: String) {
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = name
         screenshot.lifetime = .keepAlways
         add(screenshot)
