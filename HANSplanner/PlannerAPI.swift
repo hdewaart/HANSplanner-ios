@@ -1221,9 +1221,11 @@ struct PlannerAPI {
         companyID: Int,
         event: PlannerCalendarEvent,
         start: Date,
-        end: Date
+        end: Date,
+        resourceID: Int? = nil,
+        assignedResources: String? = nil
     ) async throws {
-        guard let resourceID = event.resourceID else {
+        guard let resourceID = resourceID ?? event.resourceID else {
             throw PlannerAPIError.requestFailed("This Calendar item has no resource assignment; reload before changing it.")
         }
 
@@ -1232,7 +1234,9 @@ struct PlannerAPI {
             "booked_end": Self.apiDateString(end),
             "type": event.eventType ?? 0,
             "resource_id": resourceID,
-            "resources": event.assignedResources.flatMap { $0.isEmpty ? nil : $0 } ?? String(resourceID),
+            "resources": assignedResources
+                ?? event.assignedResources.flatMap { $0.isEmpty ? nil : $0 }
+                ?? String(resourceID),
             "leadtime": Self.apiDurationString(event.leadTimeMinutes),
             "bumpertime": Self.apiDurationString(event.bumperTimeMinutes),
             "cleanuptime": Self.apiDurationString(event.cleanupTimeMinutes)

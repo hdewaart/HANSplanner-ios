@@ -361,6 +361,63 @@ final class PlannerProjectTests: XCTestCase {
         )
     }
 
+    func testCalendarTimelineResourceMovesRespectCategoriesAndPreserveAssignments() {
+        XCTAssertTrue(plannerCalendarCanMoveEvent(
+            eventType: 2,
+            sourceCategory: 0,
+            targetCategory: 2
+        ))
+        XCTAssertTrue(plannerCalendarCanMoveEvent(
+            eventType: 1,
+            sourceCategory: 0,
+            targetCategory: 0
+        ))
+        XCTAssertFalse(plannerCalendarCanMoveEvent(
+            eventType: 1,
+            sourceCategory: 0,
+            targetCategory: 1
+        ))
+        XCTAssertFalse(plannerCalendarCanMoveEvent(
+            eventType: 1,
+            sourceCategory: 1,
+            targetCategory: 1
+        ))
+        XCTAssertTrue(plannerCalendarCanMoveEvent(
+            eventType: 3,
+            sourceCategory: 1,
+            targetCategory: 1
+        ))
+        XCTAssertTrue(plannerCalendarCanMoveEvent(
+            eventType: 5,
+            sourceCategory: 2,
+            targetCategory: 2
+        ))
+        XCTAssertFalse(plannerCalendarCanMoveEvent(
+            eventType: 5,
+            sourceCategory: 2,
+            targetCategory: 0
+        ))
+
+        XCTAssertEqual(
+            plannerCalendarMovedResources(
+                resources: "10, 11",
+                resourceID: 10,
+                sourceResourceID: 10,
+                targetResourceID: 20
+            ),
+            "11,20"
+        )
+        XCTAssertEqual(
+            plannerCalendarMovedResources(
+                resources: nil,
+                resourceID: 10,
+                sourceResourceID: nil,
+                targetResourceID: 20
+            ),
+            "20"
+        )
+    }
+
     func testCalendarTimelineUsesCompactHeightsForAgendaEmployeeAndEquipment() {
         XCTAssertEqual(plannerCalendarEventHeight(for: 1), 44)
         XCTAssertEqual(plannerCalendarEventHeight(for: 2), 20)

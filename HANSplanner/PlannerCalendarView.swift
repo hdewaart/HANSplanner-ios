@@ -8,7 +8,7 @@ enum PlannerCalendarPeriod: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
 
-    func range(containing date: Date) -> PlannerCalendarDateRange {
+    fileprivate func range(containing date: Date) -> PlannerCalendarDateRange {
         var calendar = Calendar.current
         calendar.firstWeekday = 2
         let day = calendar.startOfDay(for: date)
@@ -286,8 +286,14 @@ struct PlannerCalendarView: View {
                         locale: locale,
                         isSaving: isSavingCalendarEvent,
                         onEventSelected: { navigationPath.append($0.id) },
-                        onEventTimeChange: { event, start, end in
-                            await saveCalendarEvent(event, start: start, end: end)
+                        onEventTimeChange: { event, start, end, resourceID, assignedResources in
+                            await saveCalendarEvent(
+                                event,
+                                start: start,
+                                end: end,
+                                resourceID: resourceID,
+                                assignedResources: assignedResources
+                            )
                         }
                     )
                 }
@@ -373,7 +379,9 @@ struct PlannerCalendarView: View {
     private func saveCalendarEvent(
         _ event: PlannerCalendarEvent,
         start: Date,
-        end: Date
+        end: Date,
+        resourceID: Int?,
+        assignedResources: String?
     ) async {
         guard !isSavingCalendarEvent else { return }
         guard let companyID = selectedCompanyID else {
@@ -389,7 +397,9 @@ struct PlannerCalendarView: View {
                 companyID: companyID,
                 event: event,
                 start: start,
-                end: end
+                end: end,
+                resourceID: resourceID,
+                assignedResources: assignedResources
             )
             await loadCalendar()
         } catch {

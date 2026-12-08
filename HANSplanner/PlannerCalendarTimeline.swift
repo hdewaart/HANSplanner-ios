@@ -9,10 +9,54 @@ func plannerCalendarEventHeight(for eventType: Int?) -> CGFloat {
     }
 }
 
-enum PlannerCalendarTimelineDragMode {
+enum PlannerCalendarTimelineDragMode: Equatable {
     case move
     case resizeStart
     case resizeEnd
+}
+
+func plannerCalendarCanMoveEvent(
+    eventType: Int?,
+    sourceCategory: Int?,
+    targetCategory: Int?
+) -> Bool {
+    if eventType == 2 { return true }
+    guard let sourceCategory, let targetCategory else { return false }
+    let expectedCategory: Int
+    switch eventType {
+    case 1:
+        expectedCategory = 0
+    case 3:
+        expectedCategory = 1
+    case 5:
+        expectedCategory = 2
+    default:
+        return sourceCategory == targetCategory
+    }
+    return sourceCategory == expectedCategory && targetCategory == expectedCategory
+}
+
+func plannerCalendarMovedResources(
+    resources: String?,
+    resourceID: Int?,
+    sourceResourceID: Int?,
+    targetResourceID: Int
+) -> String {
+    var resourceIDs = (resources ?? "")
+        .split(separator: ",")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+    if resourceIDs.isEmpty, let resourceID {
+        resourceIDs.append(String(resourceID))
+    }
+    if let oldResourceID = sourceResourceID ?? resourceID {
+        resourceIDs.removeAll { $0 == String(oldResourceID) }
+    }
+    let targetID = String(targetResourceID)
+    if !resourceIDs.contains(targetID) {
+        resourceIDs.append(targetID)
+    }
+    return resourceIDs.joined(separator: ",")
 }
 
 func plannerCalendarTimelineChangedRange(
@@ -133,6 +177,13 @@ private struct PlannerCalendarTimelineRow: Identifiable {
     let content: Content
 }
 
+private struct PlannerCalendarTimelineRowFrame {
+    let rowID: String
+    let resource: PlannerCalendarResource?
+    let minY: CGFloat
+    let maxY: CGFloat
+}
+
 private struct PlannerCalendarTimelineBlock: Identifiable {
     let event: PlannerCalendarEvent
     let x: CGFloat
@@ -161,8 +212,18 @@ private struct PlannerCalendarTimelineExtensionBand: Identifiable {
 
 private struct PlannerCalendarTimelineDragState {
     let eventID: Int
+    let sourceResourceID: Int?
+    let rowID: String
     let mode: PlannerCalendarTimelineDragMode
     let translationX: CGFloat
+    let translationY: CGFloat
+    let targetResourceID: Int?
+    let validationMessage: String?
+}
+
+private struct PlannerCalendarTimelineDropTarget {
+    let resource: PlannerCalendarResource?
+    let validationMessage: String?
 }
 
 struct PlannerCalendarTimeline: View {
@@ -174,7 +235,7 @@ struct PlannerCalendarTimeline: View {
     let locale: Locale
     let isSaving: Bool
     let onEventSelected: (PlannerCalendarEvent) -> Void
-    let onEventTimeChange: (PlannerCalendarEvent, Date, Date) async -> Void
+    let onEventTimeChange: (PlannerCalendarEvent, Date, Date, Int?, String?) async -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var activeDrag: PlannerCalendarTimelineDragState?
@@ -249,6 +310,40 @@ struct PlannerCalendarTimeline: View {
             )
         }
         return result
+    }
+
+    private var rowFrames: [PlannerCalendarTimelineRowFrame] {
+        var top = headerHeight
+        var frames: [PlannerCalendarTimelineRowFrame] = []
+        for row in rows {
+            switch row.content {
+            case .group:
+                top += 30
+            case let .resource(resource, rowEvents):
+                let bottom = top + rowHeight(for: rowEvents)
+                frames.append(
+                    PlannerCalendarTimelineRowFrame(
+                        rowID: row.id,
+                        resource: resource,
+                        minY: top,
+                        maxY: bottom
+                    )
+                )
+                top = bottom
+            case let .unassigned(rowEvents):
+                let bottom = top + rowHeight(for: rowEvents)
+                frames.append(
+                    PlannerCalendarTimelineRowFrame(
+                        rowID: row.id,
+                        resource: nil,
+                        minY: top,
+                        maxY: bottom
+                    )
+                )
+                top = bottom
+            }
+        }
+        return frames
     }
 
     var body: some View {
@@ -351,18 +446,31 @@ struct PlannerCalendarTimeline: View {
             let operatorBookings = period == .day && resource.category == 1
                 ? events.filter { $0.bookedOperatorID == resource.id && ($0.eventType ?? -1) != 0 }
                 : []
-            timelineLane(rowEvents: rowEvents, operatorBookings: operatorBookings)
+            timelineLane(
+                rowEvents: rowEvents,
+                operatorBookings: operatorBookings,
+                resource: resource,
+                rowID: row.id
+            )
         case let .unassigned(rowEvents):
-            timelineLane(rowEvents: rowEvents, operatorBookings: [])
+            timelineLane(
+                rowEvents: rowEvents,
+                operatorBookings: [],
+                resource: nil,
+                rowID: row.id
+            )
         }
     }
 
     private func timelineLane(
         rowEvents: [PlannerCalendarEvent],
-        operatorBookings: [PlannerCalendarEvent]
+        operatorBookings: [PlannerCalendarEvent],
+        resource: PlannerCalendarResource?,
+        rowID: String
     ) -> some View {
         let blocks = timelineBlocks(for: rowEvents)
         let height = rowHeight(for: rowEvents)
+        let isDraggingFromRow = activeDrag?.rowID == rowID
         return ZStack(alignment: .topLeading) {
             HStack(spacing: 0) {
                 ForEach(0..<axis.columnCount, id: \.self) { index in
@@ -384,7 +492,9 @@ struct PlannerCalendarTimeline: View {
                 }
             }
             ForEach(blocks) { block in
-                let range = activeRange(for: block)
+                let dragState = dragState(for: block, resource: resource, rowID: rowID)
+                let range = dragState.flatMap { range(for: block.event, drag: $0) }
+                let verticalDelta = dragState?.mode == .move ? dragState?.translationY ?? 0 : 0
                 ForEach(
                     extensionBands(
                         for: block.event,
@@ -395,22 +505,13 @@ struct PlannerCalendarTimeline: View {
                     if let bounds = axis.eventBounds(start: band.start, end: band.end) {
                         extensionBandView(band, event: block.event)
                             .frame(width: bounds.width, height: block.height)
-                            .offset(x: bounds.x, y: block.y)
+                            .offset(x: bounds.x, y: block.y + verticalDelta)
                     }
                 }
             }
             ForEach(blocks) { block in
-                let dragState = activeDrag.flatMap { $0.eventID == block.event.id ? $0 : nil }
-                let dragRange = dragState.flatMap {
-                    plannerCalendarTimelineChangedRange(
-                        period: period,
-                        start: block.event.start,
-                        end: block.event.end,
-                        mode: $0.mode,
-                        deltaX: $0.translationX,
-                        columnWidth: axis.columnWidth
-                    )
-                }
+                let dragState = dragState(for: block, resource: resource, rowID: rowID)
+                let dragRange = dragState.flatMap { range(for: block.event, drag: $0) }
                 let draggedBounds = dragRange.flatMap { axis.eventBounds(start: $0.start, end: $0.end) }
                 if let dragRange {
                     if let draggedBounds {
@@ -420,7 +521,10 @@ struct PlannerCalendarTimeline: View {
                             width: draggedBounds.width,
                             isDragging: true,
                             start: dragRange.start,
-                            end: dragRange.end
+                            end: dragRange.end,
+                            translationY: dragState?.mode == .move ? dragState?.translationY ?? 0 : 0,
+                            resource: resource,
+                            rowID: rowID
                         )
                     } else {
                         EmptyView()
@@ -432,8 +536,24 @@ struct PlannerCalendarTimeline: View {
                         width: block.width,
                         isDragging: false,
                         start: block.event.start,
-                        end: block.event.end
+                        end: block.event.end,
+                        translationY: 0,
+                        resource: resource,
+                        rowID: rowID
                     )
+                }
+            }
+            ForEach(blocks) { block in
+                if let dragState = dragState(for: block, resource: resource, rowID: rowID),
+                   let message = dragState.validationMessage {
+                    Text(message)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.red, in: RoundedRectangle(cornerRadius: 8))
+                        .offset(x: block.x, y: max(0, block.y - 32))
+                        .zIndex(2)
                 }
             }
             ForEach(operatorBookings) { booking in
@@ -455,10 +575,10 @@ struct PlannerCalendarTimeline: View {
             }
         }
         .frame(width: axis.contentWidth, height: height, alignment: .topLeading)
-        .clipped()
         .overlay(alignment: .bottom) {
             PlannerPalette.outline(for: colorScheme).opacity(0.6).frame(height: 1)
         }
+        .zIndex(isDraggingFromRow ? 2 : 0)
     }
 
     private func positionedEventBlock(
@@ -467,7 +587,10 @@ struct PlannerCalendarTimeline: View {
         width: CGFloat,
         isDragging: Bool,
         start: Date,
-        end: Date
+        end: Date,
+        translationY: CGFloat,
+        resource: PlannerCalendarResource?,
+        rowID: String
     ) -> some View {
         Button {
             onEventSelected(block.event)
@@ -491,27 +614,47 @@ struct PlannerCalendarTimeline: View {
                     .padding(.vertical, 4)
             }
         }
-        .offset(x: x, y: block.y)
-        .highPriorityGesture(eventDragGesture(for: block))
+        .offset(x: x, y: block.y + translationY)
+        .zIndex(isDragging ? 1 : 0)
+        .highPriorityGesture(eventDragGesture(for: block, resource: resource, rowID: rowID))
     }
 
-    private func eventDragGesture(for block: PlannerCalendarTimelineBlock) -> some Gesture {
+    private func eventDragGesture(
+        for block: PlannerCalendarTimelineBlock,
+        resource: PlannerCalendarResource?,
+        rowID: String
+    ) -> some Gesture {
         LongPressGesture(minimumDuration: 0.35)
             .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
             .onChanged { value in
                 guard !isSaving else { return }
                 guard case let .second(true, drag?) = value else { return }
-                let existingState = activeDrag.flatMap {
-                    $0.eventID == block.event.id ? $0 : nil
-                }
+                let existingState = dragState(for: block, resource: resource, rowID: rowID)
                 let mode = existingState?.mode ?? dragMode(
                     startX: drag.startLocation.x,
                     width: block.width
                 )
+                let target = mode == .move
+                    ? dropTarget(
+                        for: block,
+                        sourceResource: resource,
+                        sourceRowID: rowID,
+                        startY: drag.startLocation.y,
+                        translationY: drag.translation.height
+                    )
+                    : PlannerCalendarTimelineDropTarget(
+                        resource: resource,
+                        validationMessage: nil
+                    )
                 activeDrag = PlannerCalendarTimelineDragState(
                     eventID: block.event.id,
+                    sourceResourceID: resource?.id,
+                    rowID: rowID,
                     mode: mode,
-                    translationX: drag.translation.width
+                    translationX: drag.translation.width,
+                    translationY: mode == .move ? drag.translation.height : 0,
+                    targetResourceID: target.resource?.id,
+                    validationMessage: target.validationMessage
                 )
             }
             .onEnded { value in
@@ -520,7 +663,7 @@ struct PlannerCalendarTimeline: View {
                     activeDrag = nil
                     return
                 }
-                let state = activeDrag.flatMap { $0.eventID == block.event.id ? $0 : nil }
+                let state = dragState(for: block, resource: resource, rowID: rowID)
                 let mode = state?.mode ?? dragMode(startX: drag.startLocation.x, width: block.width)
                 guard let range = plannerCalendarTimelineChangedRange(
                     period: period,
@@ -533,20 +676,132 @@ struct PlannerCalendarTimeline: View {
                     activeDrag = nil
                     return
                 }
-                guard range.start != block.event.start || range.end != block.event.end else {
+                let target = mode == .move
+                    ? dropTarget(
+                        for: block,
+                        sourceResource: resource,
+                        sourceRowID: rowID,
+                        startY: drag.startLocation.y,
+                        translationY: drag.translation.height
+                    )
+                    : PlannerCalendarTimelineDropTarget(
+                        resource: resource,
+                        validationMessage: nil
+                    )
+                guard target.validationMessage == nil else {
+                    activeDrag = nil
+                    return
+                }
+                let targetResourceID = target.resource?.id
+                let resourceChanged = targetResourceID != nil && targetResourceID != resource?.id
+                guard range.start != block.event.start ||
+                        range.end != block.event.end ||
+                        resourceChanged else {
                     activeDrag = nil
                     return
                 }
                 activeDrag = PlannerCalendarTimelineDragState(
                     eventID: block.event.id,
+                    sourceResourceID: resource?.id,
+                    rowID: rowID,
                     mode: mode,
-                    translationX: drag.translation.width
+                    translationX: drag.translation.width,
+                    translationY: mode == .move ? drag.translation.height : 0,
+                    targetResourceID: targetResourceID,
+                    validationMessage: nil
                 )
+                let newResourceID = resourceChanged
+                    ? (state?.targetResourceID ?? targetResourceID)
+                    : (block.event.resourceID ?? resource?.id)
+                let newResources = resourceChanged ? newResourceID.map {
+                    plannerCalendarMovedResources(
+                        resources: block.event.assignedResources,
+                        resourceID: block.event.resourceID,
+                        sourceResourceID: resource?.id,
+                        targetResourceID: $0
+                    )
+                } : nil
                 Task {
-                    await onEventTimeChange(block.event, range.start, range.end)
+                    await onEventTimeChange(
+                        block.event,
+                        range.start,
+                        range.end,
+                        newResourceID,
+                        newResources
+                    )
                     activeDrag = nil
                 }
             }
+    }
+
+    private func dropTarget(
+        for block: PlannerCalendarTimelineBlock,
+        sourceResource: PlannerCalendarResource?,
+        sourceRowID: String,
+        startY: CGFloat,
+        translationY: CGFloat
+    ) -> PlannerCalendarTimelineDropTarget {
+        guard let sourceFrame = rowFrames.first(where: { $0.rowID == sourceRowID }) else {
+            return PlannerCalendarTimelineDropTarget(
+                resource: nil,
+                validationMessage: "Drop the event on a resource row."
+            )
+        }
+        let timelineY = sourceFrame.minY + block.y + startY + translationY
+        guard let targetFrame = rowFrames.first(where: {
+            timelineY >= $0.minY && timelineY < $0.maxY
+        }) else {
+            return PlannerCalendarTimelineDropTarget(
+                resource: nil,
+                validationMessage: "Drop the event on a resource row."
+            )
+        }
+        guard let targetResource = targetFrame.resource else {
+            return PlannerCalendarTimelineDropTarget(
+                resource: nil,
+                validationMessage: targetFrame.rowID == sourceRowID
+                    ? nil
+                    : "Drop the event on a resource row."
+            )
+        }
+        if targetResource.id == sourceResource?.id {
+            return PlannerCalendarTimelineDropTarget(
+                resource: targetResource,
+                validationMessage: nil
+            )
+        }
+        let sourceCategory = sourceResource?.category ?? block.event.resourceCategory
+        guard plannerCalendarCanMoveEvent(
+            eventType: block.event.eventType,
+            sourceCategory: sourceCategory,
+            targetCategory: targetResource.category
+        ) else {
+            let message = block.event.eventType == 5 && targetResource.category != 2
+                ? "Equipment to non-equipment resource not allowed."
+                : "Calendar items can only be moved to resources of the same type."
+            return PlannerCalendarTimelineDropTarget(
+                resource: targetResource,
+                validationMessage: message
+            )
+        }
+        return PlannerCalendarTimelineDropTarget(
+            resource: targetResource,
+            validationMessage: nil
+        )
+    }
+
+    private func dragState(
+        for block: PlannerCalendarTimelineBlock,
+        resource: PlannerCalendarResource?,
+        rowID: String
+    ) -> PlannerCalendarTimelineDragState? {
+        guard let activeDrag,
+              activeDrag.eventID == block.event.id,
+              activeDrag.sourceResourceID == resource?.id,
+              activeDrag.rowID == rowID else {
+            return nil
+        }
+        return activeDrag
     }
 
     private func dragMode(startX: CGFloat, width: CGFloat) -> PlannerCalendarTimelineDragMode {
@@ -560,14 +815,14 @@ struct PlannerCalendarTimeline: View {
         return .move
     }
 
-    private func activeRange(
-        for block: PlannerCalendarTimelineBlock
+    private func range(
+        for event: PlannerCalendarEvent,
+        drag: PlannerCalendarTimelineDragState
     ) -> (start: Date, end: Date)? {
-        guard let drag = activeDrag, drag.eventID == block.event.id else { return nil }
         return plannerCalendarTimelineChangedRange(
             period: period,
-            start: block.event.start,
-            end: block.event.end,
+            start: event.start,
+            end: event.end,
             mode: drag.mode,
             deltaX: drag.translationX,
             columnWidth: axis.columnWidth
