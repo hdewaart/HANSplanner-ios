@@ -166,6 +166,32 @@ struct PlannerCalendarTimelineAxis {
     }
 }
 
+func plannerCalendarTimelineInitialPosition(
+    period: PlannerCalendarPeriod,
+    start: Date,
+    end: Date,
+    anchor: Date,
+    defaultStartMinutes: Int
+) -> (column: Int, fraction: CGFloat) {
+    let axis = PlannerCalendarTimelineAxis(period: period, start: start, end: end)
+    let position: Double
+    if period == .day {
+        let startMinutes = min(max(defaultStartMinutes, 0), 24 * 60 - 1)
+        position = Double(startMinutes) / 60
+    } else {
+        let calendar = Calendar.current
+        let startOfRange = calendar.startOfDay(for: start)
+        let anchorDay = calendar.startOfDay(for: anchor)
+        let dayOffset = calendar.dateComponents([.day], from: startOfRange, to: anchorDay).day ?? 0
+        position = Double(dayOffset)
+    }
+
+    let lastColumnPosition = Double(max(0, axis.columnCount - 1)) + 0.999
+    let boundedPosition = min(max(position, 0), lastColumnPosition)
+    let column = min(axis.columnCount - 1, Int(boundedPosition))
+    return (column, CGFloat(boundedPosition - Double(column)))
+}
+
 private struct PlannerCalendarTimelineRow: Identifiable {
     enum Content {
         case group(String)
@@ -242,6 +268,8 @@ struct PlannerCalendarTimeline: View {
     let period: PlannerCalendarPeriod
     let start: Date
     let end: Date
+    let initialScrollDate: Date
+    let defaultStartMinutes: Int
     let locale: Locale
     let isSaving: Bool
     let onEventSelected: (PlannerCalendarEvent) -> Void
@@ -249,6 +277,7 @@ struct PlannerCalendarTimeline: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var activeDrag: PlannerCalendarTimelineDragState?
+    @State private var hasAppliedInitialScroll = false
 
     private let resourceColumnWidth: CGFloat = 120
     private let headerHeight: CGFloat = 44
@@ -264,6 +293,21 @@ struct PlannerCalendarTimeline: View {
 
     private var axis: PlannerCalendarTimelineAxis {
         PlannerCalendarTimelineAxis(period: period, start: start, end: end)
+    }
+
+    private var initialScrollPosition: (column: Int, fraction: CGFloat) {
+        plannerCalendarTimelineInitialPosition(
+            period: period,
+            start: start,
+            end: end,
+            anchor: initialScrollDate,
+            defaultStartMinutes: defaultStartMinutes
+        )
+    }
+
+    private var initialScrollKey: String {
+        let dayStart = period == .day ? defaultStartMinutes : -1
+        return "\(period.rawValue)-\(start.timeIntervalSince1970)-\(initialScrollDate.timeIntervalSince1970)-\(dayStart)"
     }
 
     private var rows: [PlannerCalendarTimelineRow] {
@@ -371,18 +415,32 @@ struct PlannerCalendarTimeline: View {
                 }
             }
 
-            ScrollView(.horizontal) {
-                VStack(spacing: 0) {
-                    timelineHeader
-                    ForEach(rows) { row in
-                        timelineRow(for: row)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    VStack(spacing: 0) {
+                        timelineHeader
+                        ForEach(rows) { row in
+                            timelineRow(for: row)
+                        }
                     }
+                    .frame(width: axis.contentWidth, alignment: .leading)
                 }
-                .frame(width: axis.contentWidth, alignment: .leading)
+                .scrollIndicators(.visible)
+                .onAppear {
+                    guard !hasAppliedInitialScroll else { return }
+                    scrollToInitialPosition(using: proxy)
+                }
+                .onChange(of: initialScrollKey) { _, _ in
+                    scrollToInitialPosition(using: proxy)
+                }
             }
-            .scrollIndicators(.visible)
         }
         .background(PlannerPalette.background(for: colorScheme))
+    }
+
+    private func scrollToInitialPosition(using proxy: ScrollViewProxy) {
+        proxy.scrollTo(initialScrollPosition.column, anchor: .leading)
+        hasAppliedInitialScroll = true
     }
 
     private var timelineHeader: some View {
@@ -406,6 +464,12 @@ struct PlannerCalendarTimeline: View {
                     Rectangle()
                         .fill(PlannerPalette.outline(for: colorScheme).opacity(0.5))
                         .frame(width: 1)
+                }
+                .overlay(alignment: .leading) {
+                    Color.clear
+                        .frame(width: 1, height: 1)
+                        .offset(x: initialScrollPosition.fraction * axis.columnWidth)
+                        .id(index)
                 }
             }
         }

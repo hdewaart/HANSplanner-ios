@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContactsView: View {
     let session: PlannerSession
+    private let embeddedInNavigationStack: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedCompanyID: Int?
@@ -15,8 +16,9 @@ struct ContactsView: View {
     @State private var showConflictAlert = false
     private let api = PlannerAPI()
 
-    init(session: PlannerSession) {
+    init(session: PlannerSession, embeddedInNavigationStack: Bool = false) {
         self.session = session
+        self.embeddedInNavigationStack = embeddedInNavigationStack
         _selectedCompanyID = State(
             initialValue: session.activeCompany?.id ?? session.companies.first?.id
         )
@@ -27,113 +29,121 @@ struct ContactsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if isLoading && contacts.isEmpty {
-                    ProgressView("Loading contacts…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let errorMessage, contacts.isEmpty {
-                    ContentUnavailableView {
-                        Label("Couldn’t load contacts", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(errorMessage)
-                    } actions: {
-                        Button("Try again") {
-                            Task { await loadContacts() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                } else if contacts.isEmpty && !isLoading {
-                    ContentUnavailableView.search(text: search)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 10) {
-                            ForEach(contacts) { contact in
-                                NavigationLink(value: contact.id) {
-                                    ContactRow(contact: contact)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            if let errorMessage {
-                                Text(errorMessage)
-                                    .font(.footnote)
-                                    .foregroundStyle(.red)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    .refreshable { await loadContacts() }
-                }
+        if embeddedInNavigationStack {
+            screen
+        } else {
+            NavigationStack {
+                screen
             }
-            .navigationTitle("Contacts")
-            .searchable(text: $search, prompt: "Search contacts")
-            .toolbar {
+        }
+    }
+
+    private var screen: some View {
+        Group {
+            if isLoading && contacts.isEmpty {
+                ProgressView("Loading contacts…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let errorMessage, contacts.isEmpty {
+                ContentUnavailableView {
+                    Label("Couldn’t load contacts", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(errorMessage)
+                } actions: {
+                    Button("Try again") {
+                        Task { await loadContacts() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            } else if contacts.isEmpty && !isLoading {
+                ContentUnavailableView.search(text: search)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(contacts) { contact in
+                            NavigationLink(value: contact.id) {
+                                ContactRow(contact: contact)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .refreshable { await loadContacts() }
+            }
+        }
+        .navigationTitle("Contacts")
+        .searchable(text: $search, prompt: "Search contacts")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isCreatingContact = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Create contact")
+                .disabled(selectedCompanyID == nil)
+            }
+            if session.companies.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        isCreatingContact = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Create contact")
-                    .disabled(selectedCompanyID == nil)
+                    companyPicker
                 }
-                if session.companies.count > 1 {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        companyPicker
-                    }
-                } else if let selectedCompany {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        HStack(spacing: 6) {
-                            PlannerCompanyLogo(company: selectedCompany)
-                            Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+            } else if let selectedCompany {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 6) {
+                        PlannerCompanyLogo(company: selectedCompany)
+                        Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
             }
-            .navigationDestination(for: Int.self) { contactID in
-                ContactDetailsView(
+        }
+        .navigationDestination(for: Int.self) { contactID in
+            ContactDetailsView(
+                api: api,
+                session: session,
+                companyID: selectedCompanyID,
+                contactID: contactID,
+                onMutation: { refreshID += 1 }
+            )
+        }
+        .sheet(isPresented: $isCreatingContact) {
+            NavigationStack {
+                ContactEditorView(
                     api: api,
                     session: session,
                     companyID: selectedCompanyID,
-                    contactID: contactID,
-                    onMutation: { refreshID += 1 }
+                    contact: nil,
+                    onSaved: { refreshID += 1 },
+                    onConflict: { message in
+                        conflictMessage = message
+                        showConflictAlert = true
+                    }
                 )
             }
-            .sheet(isPresented: $isCreatingContact) {
-                NavigationStack {
-                    ContactEditorView(
-                        api: api,
-                        session: session,
-                        companyID: selectedCompanyID,
-                        contact: nil,
-                        onSaved: { refreshID += 1 },
-                        onConflict: { message in
-                            conflictMessage = message
-                            showConflictAlert = true
-                        }
-                    )
-                }
-            }
-            .alert("Contact changed", isPresented: $showConflictAlert) {
-                Button("OK") {
-                    Task { await loadContacts() }
-                }
-            } message: {
-                Text(conflictMessage)
-            }
-            .task(id: "\(selectedCompanyID ?? 0):\(search):\(refreshID)") {
-                if !search.isEmpty {
-                    try? await Task.sleep(for: .milliseconds(300))
-                }
-                guard !Task.isCancelled else { return }
-                await loadContacts()
-            }
-            .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
         }
+        .alert("Contact changed", isPresented: $showConflictAlert) {
+            Button("OK") {
+                Task { await loadContacts() }
+            }
+        } message: {
+            Text(conflictMessage)
+        }
+        .task(id: "\(selectedCompanyID ?? 0):\(search):\(refreshID)") {
+            if !search.isEmpty {
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            guard !Task.isCancelled else { return }
+            await loadContacts()
+        }
+        .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
     }
 
     private var companyPicker: some View {

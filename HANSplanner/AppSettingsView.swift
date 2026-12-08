@@ -1,0 +1,141 @@
+import SwiftUI
+
+struct AppSettingsView: View {
+    let session: PlannerSession
+    @Binding var appearanceMode: String
+    @Binding var defaultCalendarPeriod: String
+    @Binding var defaultCalendarStartMinutes: Int
+    @Binding var hiddenResourceIDsRaw: String
+    @Binding var showDeletedEvents: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var resources: [PlannerCalendarResource] = []
+    @State private var isLoadingResources = false
+    @State private var resourcesError: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Appearance") {
+                    Picker("Theme", selection: $appearanceMode) {
+                        Text("System").tag("system")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("Calendar") {
+                    Picker("Default view", selection: $defaultCalendarPeriod) {
+                        Text("Day").tag(PlannerCalendarPeriod.day.rawValue)
+                        Text("Week").tag(PlannerCalendarPeriod.week.rawValue)
+                        Text("Month").tag(PlannerCalendarPeriod.month.rawValue)
+                    }
+
+                    DatePicker(
+                        "Calendar start time",
+                        selection: calendarStartTime,
+                        displayedComponents: .hourAndMinute
+                    )
+                    Text("Choose the first visible time when Day view opens.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+
+                    Toggle("Show deleted events", isOn: $showDeletedEvents)
+                }
+
+                Section("Hidden resources") {
+                    if isLoadingResources {
+                        ProgressView("Loading resources…")
+                    } else if let resourcesError {
+                        Text(resourcesError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                        Button("Try again") {
+                            Task { await loadResources() }
+                        }
+                    } else if resources.isEmpty {
+                        Text("No resources available.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(resources) { resource in
+                            Toggle(
+                                resource.name,
+                                isOn: Binding(
+                                    get: { hiddenResourceIDs.contains(resource.id) },
+                                    set: { setResourceHidden(resource.id, hidden: $0) }
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(PlannerPalette.background(for: colorScheme))
+            .navigationTitle("Settings")
+            .task(id: session.activeCompany?.id ?? session.companies.first?.id) {
+                await loadResources()
+            }
+        }
+    }
+
+    private var hiddenResourceIDs: Set<Int> {
+        Set(
+            hiddenResourceIDsRaw
+                .split(separator: ",")
+                .compactMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        )
+    }
+
+    private var calendarStartTime: Binding<Date> {
+        Binding(
+            get: {
+                var components = DateComponents()
+                components.year = 2000
+                components.month = 1
+                components.day = 1
+                components.hour = defaultCalendarStartMinutes / 60
+                components.minute = defaultCalendarStartMinutes % 60
+                return Calendar.current.date(from: components) ?? Date()
+            },
+            set: { date in
+                let components = Calendar.current.dateComponents([.hour, .minute], from: date)
+                guard let hour = components.hour, let minute = components.minute else { return }
+                defaultCalendarStartMinutes = hour * 60 + minute
+            }
+        )
+    }
+
+    private func setResourceHidden(_ resourceID: Int, hidden: Bool) {
+        var ids = hiddenResourceIDs
+        if hidden {
+            ids.insert(resourceID)
+        } else {
+            ids.remove(resourceID)
+        }
+        hiddenResourceIDsRaw = ids.sorted().map(String.init).joined(separator: ",")
+    }
+
+    @MainActor
+    private func loadResources() async {
+        guard let companyID = session.activeCompany?.id ?? session.companies.first?.id else {
+            resources = []
+            resourcesError = nil
+            return
+        }
+
+        isLoadingResources = true
+        resourcesError = nil
+        defer { isLoadingResources = false }
+        do {
+            resources = try await PlannerAPI().getCalendarResources(
+                session: session,
+                companyID: companyID
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            resourcesError = error.localizedDescription
+        }
+    }
+}

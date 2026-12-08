@@ -1130,6 +1130,10 @@ private struct MessageEnvelope: Decodable {
     let message: String
 }
 
+private struct PlannerEventValidationEnvelope: Decodable {
+    let status: String
+}
+
 private struct ContactMutationEnvelope: Decodable {
     let status: String
     let message: String
@@ -1214,6 +1218,91 @@ struct PlannerAPI {
         request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
         let envelope: PlannerCalendarEventsEnvelope = try await perform(request)
         return envelope.events.filter { $0.eventType != 0 }
+    }
+
+    func saveCalendarAgendaEvent(
+        session: PlannerSession,
+        companyID: Int,
+        event: PlannerCalendarEvent?,
+        title: String,
+        description: String,
+        start: Date,
+        end: Date,
+        resourceIDs: [Int]
+    ) async throws {
+        if let event, event.eventType != 2 {
+            throw PlannerAPIError.requestFailed("Only agenda events can be edited here.")
+        }
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw PlannerAPIError.requestFailed("Enter a title for the Calendar agenda event.")
+        }
+
+        var selectedResourceIDs: [Int] = []
+        for resourceID in resourceIDs where resourceID > 0 {
+            if !selectedResourceIDs.contains(resourceID) {
+                selectedResourceIDs.append(resourceID)
+            }
+        }
+        guard let resourceID = selectedResourceIDs.first else {
+            throw PlannerAPIError.requestFailed("Select at least one Calendar resource.")
+        }
+
+        let payload: [String: Any] = [
+            "title": title,
+            "description": description,
+            "type": 2,
+            "resource_id": resourceID,
+            "resources": selectedResourceIDs.map(String.init).joined(separator: ","),
+            "booked_start": Self.apiDateString(start),
+            "booked_end": Self.apiDateString(end)
+        ]
+        let requestPayload = try event.map {
+            try versionedMutationPayload(
+                payload,
+                updatedAt: $0.updatedAt,
+                recordName: "Calendar agenda event"
+            )
+        } ?? payload
+        let body = try JSONSerialization.data(withJSONObject: requestPayload)
+
+        var validationRequest = URLRequest(
+            url: try makeURL(path: "api/v1/planner/events/\(event?.id ?? 0)/validate")
+        )
+        validationRequest.httpMethod = "POST"
+        validationRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        validationRequest.setValue(
+            "application/json; charset=utf-8",
+            forHTTPHeaderField: "Content-Type"
+        )
+        validationRequest.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        validationRequest.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        validationRequest.httpBody = body
+        let validation: PlannerEventValidationEnvelope = try await perform(validationRequest)
+        guard validation.status == "success" else {
+            throw PlannerAPIError.requestFailed("The agenda event could not be validated.")
+        }
+
+        var saveRequest = URLRequest(
+            url: try makeURL(
+                path: event.map { "api/v1/planner/events/\($0.id)" } ?? "api/v1/planner/events"
+            )
+        )
+        saveRequest.httpMethod = event == nil ? "POST" : "PUT"
+        saveRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        saveRequest.setValue(
+            "application/json; charset=utf-8",
+            forHTTPHeaderField: "Content-Type"
+        )
+        saveRequest.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        saveRequest.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        saveRequest.httpBody = body
+        let _: MessageEnvelope = try await perform(saveRequest)
     }
 
     func updateCalendarEvent(

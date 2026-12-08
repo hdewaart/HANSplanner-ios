@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ClientsView: View {
     let session: PlannerSession
+    private let embeddedInNavigationStack: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var selectedCompanyID: Int?
@@ -15,8 +16,9 @@ struct ClientsView: View {
     @State private var showConflictAlert = false
     private let api = PlannerAPI()
 
-    init(session: PlannerSession) {
+    init(session: PlannerSession, embeddedInNavigationStack: Bool = false) {
         self.session = session
+        self.embeddedInNavigationStack = embeddedInNavigationStack
         _selectedCompanyID = State(
             initialValue: session.activeCompany?.id ?? session.companies.first?.id
         )
@@ -27,113 +29,121 @@ struct ClientsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if isLoading && clients.isEmpty {
-                    ProgressView("Loading clients…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let errorMessage, clients.isEmpty {
-                    ContentUnavailableView {
-                        Label("Couldn’t load clients", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(errorMessage)
-                    } actions: {
-                        Button("Try again") {
-                            Task { await loadClients() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                } else if clients.isEmpty && !isLoading {
-                    ContentUnavailableView.search(text: search)
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 10) {
-                            ForEach(clients) { client in
-                                NavigationLink(value: client.id) {
-                                    ClientRow(client: client)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            if let errorMessage {
-                                Text(errorMessage)
-                                    .font(.footnote)
-                                    .foregroundStyle(.red)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    .refreshable { await loadClients() }
-                }
+        if embeddedInNavigationStack {
+            screen
+        } else {
+            NavigationStack {
+                screen
             }
-            .navigationTitle("Clients")
-            .searchable(text: $search, prompt: "Search clients")
-            .toolbar {
+        }
+    }
+
+    private var screen: some View {
+        Group {
+            if isLoading && clients.isEmpty {
+                ProgressView("Loading clients…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let errorMessage, clients.isEmpty {
+                ContentUnavailableView {
+                    Label("Couldn’t load clients", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(errorMessage)
+                } actions: {
+                    Button("Try again") {
+                        Task { await loadClients() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            } else if clients.isEmpty && !isLoading {
+                ContentUnavailableView.search(text: search)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(clients) { client in
+                            NavigationLink(value: client.id) {
+                                ClientRow(client: client)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .refreshable { await loadClients() }
+            }
+        }
+        .navigationTitle("Clients")
+        .searchable(text: $search, prompt: "Search clients")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isCreatingClient = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Create client")
+                .disabled(selectedCompanyID == nil)
+            }
+            if session.companies.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        isCreatingClient = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Create client")
-                    .disabled(selectedCompanyID == nil)
+                    companyPicker
                 }
-                if session.companies.count > 1 {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        companyPicker
-                    }
-                } else if let selectedCompany {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        HStack(spacing: 6) {
-                            PlannerCompanyLogo(company: selectedCompany)
-                            Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+            } else if let selectedCompany {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 6) {
+                        PlannerCompanyLogo(company: selectedCompany)
+                        Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
             }
-            .navigationDestination(for: Int.self) { clientID in
-                ClientDetailsView(
+        }
+        .navigationDestination(for: Int.self) { clientID in
+            ClientDetailsView(
+                api: api,
+                session: session,
+                companyID: selectedCompanyID,
+                clientID: clientID,
+                onMutation: { refreshID += 1 }
+            )
+        }
+        .sheet(isPresented: $isCreatingClient) {
+            NavigationStack {
+                ClientEditorView(
                     api: api,
                     session: session,
                     companyID: selectedCompanyID,
-                    clientID: clientID,
-                    onMutation: { refreshID += 1 }
+                    client: nil,
+                    onSaved: { refreshID += 1 },
+                    onConflict: { message in
+                        conflictMessage = message
+                        showConflictAlert = true
+                    }
                 )
             }
-            .sheet(isPresented: $isCreatingClient) {
-                NavigationStack {
-                    ClientEditorView(
-                        api: api,
-                        session: session,
-                        companyID: selectedCompanyID,
-                        client: nil,
-                        onSaved: { refreshID += 1 },
-                        onConflict: { message in
-                            conflictMessage = message
-                            showConflictAlert = true
-                        }
-                    )
-                }
-            }
-            .alert("Client changed", isPresented: $showConflictAlert) {
-                Button("OK") {
-                    Task { await loadClients() }
-                }
-            } message: {
-                Text(conflictMessage)
-            }
-            .task(id: "\(selectedCompanyID ?? 0):\(search):\(refreshID)") {
-                if !search.isEmpty {
-                    try? await Task.sleep(for: .milliseconds(300))
-                }
-                guard !Task.isCancelled else { return }
-                await loadClients()
-            }
-            .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
         }
+        .alert("Client changed", isPresented: $showConflictAlert) {
+            Button("OK") {
+                Task { await loadClients() }
+            }
+        } message: {
+            Text(conflictMessage)
+        }
+        .task(id: "\(selectedCompanyID ?? 0):\(search):\(refreshID)") {
+            if !search.isEmpty {
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            guard !Task.isCancelled else { return }
+            await loadClients()
+        }
+        .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
     }
 
     private var companyPicker: some View {

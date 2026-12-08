@@ -3,6 +3,18 @@ import UIKit
 
 struct ContentView: View {
     @StateObject private var authStore: AuthStore
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("appearanceMode") private var appearanceMode = "system"
+    @AppStorage("biometricUnlockEnabled") private var biometricUnlockEnabled = false
+    @AppStorage("defaultCalendarPeriod") private var defaultCalendarPeriod =
+        PlannerCalendarPeriod.week.rawValue
+    @AppStorage("defaultCalendarStartMinutes") private var defaultCalendarStartMinutes = 8 * 60
+    @AppStorage("hiddenCalendarResourceIDs") private var hiddenCalendarResourceIDsRaw = ""
+    @AppStorage("showDeletedCalendarEvents") private var showDeletedCalendarEvents = false
+    @State private var biometricUnlocked = false
+    @State private var hasRequestedBiometricThisForeground = false
+    @State private var isAuthenticatingBiometric = false
+    @State private var biometricUnlockError: String?
 
     init() {
         let resetSession = ProcessInfo.processInfo.arguments.contains("--uitesting-reset-session")
@@ -12,36 +24,144 @@ struct ContentView: View {
     var body: some View {
         Group {
             if let session = authStore.session {
-                TabView {
-                    PlannerCalendarView(session: session)
+                if biometricUnlockEnabled && !biometricUnlocked {
+                    BiometricLockView(
+                        error: biometricUnlockError,
+                        isAuthenticating: isAuthenticatingBiometric,
+                        onUnlock: requestBiometricUnlock,
+                        onSignOut: signOutFromBiometricLock
+                    )
+                } else {
+                    TabView {
+                        PlannerCalendarView(
+                            session: session,
+                            defaultPeriod: PlannerCalendarPeriod(rawValue: defaultCalendarPeriod) ?? .week,
+                            defaultStartMinutes: defaultCalendarStartMinutes,
+                            hiddenResourceIDs: hiddenCalendarResourceIDs,
+                            showDeletedEvents: showDeletedCalendarEvents
+                        )
                         .tabItem {
                             Label("Calendar", systemImage: "calendar")
                         }
 
-                    ProjectsView(session: session) {
-                        try authStore.signOut()
-                    }
-                    .tabItem {
-                        Label("Projects", systemImage: "folder")
-                    }
-
-                    ClientsView(session: session)
+                        ProjectsView(session: session) {
+                            try authStore.signOut()
+                        }
                         .tabItem {
-                            Label("Clients", systemImage: "person.2")
+                            Label("Projects", systemImage: "folder")
                         }
 
-                    ContactsView(session: session)
+                        RelationsView(session: session)
+                            .tabItem {
+                                Label("Relations", systemImage: "person.2")
+                            }
+
+                        AppSettingsView(
+                            session: session,
+                            appearanceMode: $appearanceMode,
+                            defaultCalendarPeriod: $defaultCalendarPeriod,
+                            defaultCalendarStartMinutes: $defaultCalendarStartMinutes,
+                            hiddenResourceIDsRaw: $hiddenCalendarResourceIDsRaw,
+                            showDeletedEvents: $showDeletedCalendarEvents
+                        )
                         .tabItem {
-                            Label("Contacts", systemImage: "person.crop.rectangle")
+                            Label("Settings", systemImage: "gearshape")
                         }
+
+                        AccountView(session: session) {
+                            try authStore.signOut()
+                        }
+                        .tabItem {
+                            Label("Account", systemImage: "person.crop.circle")
+                        }
+                    }
                 }
             } else {
                 LoginView(startupError: authStore.loadError) { session in
                     try authStore.save(session)
+                    biometricUnlocked = true
                 }
             }
         }
         .tint(PlannerPalette.primary)
+        .preferredColorScheme(preferredColorScheme)
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .background && biometricUnlockEnabled {
+                biometricUnlocked = false
+                hasRequestedBiometricThisForeground = false
+                biometricUnlockError = nil
+            } else if phase == .active {
+                requestAutomaticBiometricUnlock()
+            }
+        }
+        .onChange(of: biometricUnlockEnabled) { _, _ in
+            biometricUnlocked = true
+            hasRequestedBiometricThisForeground = false
+            biometricUnlockError = nil
+        }
+    }
+
+    private var preferredColorScheme: ColorScheme? {
+        switch appearanceMode {
+        case "light":
+            return .light
+        case "dark":
+            return .dark
+        default:
+            return nil
+        }
+    }
+
+    private var hiddenCalendarResourceIDs: Set<Int> {
+        Set(
+            hiddenCalendarResourceIDsRaw
+                .split(separator: ",")
+                .compactMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        )
+    }
+
+    private func requestAutomaticBiometricUnlock() {
+        guard authStore.session != nil,
+              biometricUnlockEnabled,
+              !biometricUnlocked,
+              !hasRequestedBiometricThisForeground,
+              !isAuthenticatingBiometric else {
+            return
+        }
+        hasRequestedBiometricThisForeground = true
+        Task { await authenticateForBiometricUnlock() }
+    }
+
+    private func requestBiometricUnlock() {
+        guard !isAuthenticatingBiometric else { return }
+        hasRequestedBiometricThisForeground = true
+        Task { await authenticateForBiometricUnlock() }
+    }
+
+    @MainActor
+    private func authenticateForBiometricUnlock() async {
+        guard !isAuthenticatingBiometric else { return }
+        isAuthenticatingBiometric = true
+        biometricUnlockError = nil
+        defer { isAuthenticatingBiometric = false }
+        do {
+            try await BiometricAuthenticator.authenticate(reason: "Unlock HANSplanner.")
+            biometricUnlocked = true
+            biometricUnlockError = nil
+        } catch {
+            biometricUnlockError = error.localizedDescription
+        }
+    }
+
+    private func signOutFromBiometricLock() {
+        do {
+            try authStore.signOut()
+            biometricUnlockEnabled = false
+            biometricUnlocked = true
+            biometricUnlockError = nil
+        } catch {
+            biometricUnlockError = error.localizedDescription
+        }
     }
 }
 

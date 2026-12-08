@@ -278,6 +278,38 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(monthAxis.contentWidth, 2_480)
     }
 
+    func testCalendarTimelineInitialPositionUsesConfiguredDayStartAndWeekAnchor() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let weekStart = try XCTUnwrap(
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: 7))
+        )
+        let nextDay = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: weekStart))
+        let dayEnd = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: nextDay))
+        let weekEnd = try XCTUnwrap(calendar.date(byAdding: .day, value: 7, to: weekStart))
+        let dayAnchor = nextDay.addingTimeInterval(10.5 * 3_600)
+        let dayPosition = plannerCalendarTimelineInitialPosition(
+            period: .day,
+            start: nextDay,
+            end: dayEnd,
+            anchor: dayAnchor,
+            defaultStartMinutes: 8 * 60 + 30
+        )
+        let weekAnchor = try XCTUnwrap(calendar.date(byAdding: .day, value: 2, to: weekStart))
+        let weekPosition = plannerCalendarTimelineInitialPosition(
+            period: .week,
+            start: weekStart,
+            end: weekEnd,
+            anchor: weekAnchor,
+            defaultStartMinutes: 10 * 60
+        )
+
+        XCTAssertEqual(dayPosition.column, 8)
+        XCTAssertEqual(dayPosition.fraction, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(weekPosition.column, 2)
+        XCTAssertEqual(weekPosition.fraction, 0, accuracy: 0.0001)
+    }
+
     func testCalendarTimelineAxisClipsEventsToVisiblePeriod() throws {
         let payload = """
         {

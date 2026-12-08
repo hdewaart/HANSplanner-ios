@@ -1,0 +1,231 @@
+import SwiftUI
+
+struct PlannerAgendaEditorView: View {
+    let resources: [PlannerCalendarResource]
+    let event: PlannerCalendarEvent?
+    let onSave: (String, String, Date, Date, [Int]) async throws -> Void
+    let onConflict: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var descriptionText = ""
+    @State private var start: Date
+    @State private var end: Date
+    @State private var selectedResourceIDs: [Int]
+    @State private var validationMessage: String?
+    @State private var saveError: String?
+    @State private var isSaving = false
+
+    init(
+        resources: [PlannerCalendarResource],
+        event: PlannerCalendarEvent?,
+        selectedDate: Date,
+        defaultStartMinutes: Int,
+        onSave: @escaping (String, String, Date, Date, [Int]) async throws -> Void,
+        onConflict: @escaping (String) -> Void
+    ) {
+        self.resources = resources
+        self.event = event
+        self.onSave = onSave
+        self.onConflict = onConflict
+        let calendar = Calendar.current
+        let startMinutes = min(max(defaultStartMinutes, 0), 24 * 60 - 1)
+        let dayStart = calendar.startOfDay(for: selectedDate)
+        let defaultStart = calendar.date(
+            byAdding: .minute,
+            value: startMinutes,
+            to: dayStart
+        ) ?? selectedDate
+        let initialStart = event?.start ?? defaultStart
+        _title = State(initialValue: event?.title ?? "")
+        _descriptionText = State(initialValue: event?.descriptionText ?? "")
+        _start = State(initialValue: initialStart)
+        _end = State(
+            initialValue: event?.end
+                ?? calendar.date(byAdding: .hour, value: 1, to: initialStart)
+                ?? initialStart.addingTimeInterval(3_600)
+        )
+        var initialResourceIDs = (event?.assignedResources ?? "")
+            .split(separator: ",")
+            .compactMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            .reduce(into: [Int]()) { ids, id in
+                if !ids.contains(id) { ids.append(id) }
+            }
+        if let primaryResourceID = event?.resourceID,
+           !initialResourceIDs.contains(primaryResourceID) {
+            initialResourceIDs.insert(primaryResourceID, at: 0)
+        }
+        if initialResourceIDs.isEmpty, let firstResourceID = resources.first?.id {
+            initialResourceIDs = [firstResourceID]
+        }
+        _selectedResourceIDs = State(initialValue: initialResourceIDs)
+    }
+
+    var body: some View {
+        Form {
+            Section("Details") {
+                TextField("Title", text: $title)
+                    .textInputAutocapitalization(.sentences)
+                    .onChange(of: title) { _, value in
+                        if value.count > 100 {
+                            title = String(value.prefix(100))
+                        }
+                    }
+                TextField("Description", text: $descriptionText, axis: .vertical)
+                    .lineLimit(3...6)
+                    .onChange(of: descriptionText) { _, value in
+                        if value.count > 100 {
+                            descriptionText = String(value.prefix(100))
+                        }
+                    }
+            }
+
+            Section("Schedule") {
+                DatePicker("Start", selection: $start)
+                DatePicker("End", selection: $end)
+            }
+
+            Section("Resources") {
+                if resources.isEmpty && event == nil {
+                    Text("No editable resources are available.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(resources) { resource in
+                        Toggle(
+                            resource.name,
+                            isOn: Binding(
+                                get: { selectedResourceIDs.contains(resource.id) },
+                                set: { setResourceSelected(resource.id, selected: $0) }
+                            )
+                        )
+                    }
+                    ForEach(
+                        selectedResourceIDs.filter { id in
+                            !resources.contains { $0.id == id }
+                        },
+                        id: \.self
+                    ) { resourceID in
+                        Toggle(
+                            "Unavailable resource \(resourceID)",
+                            isOn: Binding(
+                                get: { selectedResourceIDs.contains(resourceID) },
+                                set: { setResourceSelected(resourceID, selected: $0) }
+                            )
+                        )
+                    }
+                    if selectedResourceIDs.isEmpty {
+                        Text("Select at least one resource.")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+
+            if let validationMessage {
+                Section {
+                    Text(validationMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+
+            if let saveError {
+                Section {
+                    Text(saveError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .disabled(isSaving)
+        .navigationTitle(event == nil ? "New agenda event" : "Edit agenda event")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") {
+                    dismiss()
+                }
+                .disabled(isSaving)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button {
+                    save()
+                } label: {
+                    if isSaving {
+                        ProgressView()
+                    } else {
+                        Text("Save")
+                    }
+                }
+                .disabled(
+                    isSaving
+                        || (resources.isEmpty && (event == nil || selectedResourceIDs.isEmpty))
+                )
+                .accessibilityIdentifier("calendar.agenda.save")
+            }
+        }
+        .interactiveDismissDisabled(isSaving)
+    }
+
+    private func setResourceSelected(_ resourceID: Int, selected: Bool) {
+        if selected {
+            if !selectedResourceIDs.contains(resourceID) {
+                selectedResourceIDs.append(resourceID)
+            }
+        } else {
+            selectedResourceIDs.removeAll { $0 == resourceID }
+        }
+    }
+
+    private func save() {
+        guard !isSaving else { return }
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            validationMessage = "Enter a title."
+            return
+        }
+        guard !selectedResourceIDs.isEmpty else {
+            validationMessage = "Select at least one resource."
+            return
+        }
+        let calendar = Calendar.current
+        guard calendar.component(.minute, from: start) % 15 == 0,
+              calendar.component(.minute, from: end) % 15 == 0 else {
+            validationMessage = "Start and end times must be on a 15-minute boundary."
+            return
+        }
+        guard end > start else {
+            validationMessage = "End time must be after start time."
+            return
+        }
+        guard end.timeIntervalSince(start) <= 24 * 60 * 60 else {
+            validationMessage = "Agenda events cannot be longer than 24 hours."
+            return
+        }
+
+        validationMessage = nil
+        saveError = nil
+        isSaving = true
+        Task {
+            defer { isSaving = false }
+            do {
+                try await onSave(
+                    title.trimmingCharacters(in: .whitespacesAndNewlines),
+                    descriptionText.trimmingCharacters(in: .whitespacesAndNewlines),
+                    start,
+                    end,
+                    selectedResourceIDs
+                )
+                dismiss()
+            } catch let error as PlannerAPIError {
+                if case let .conflict(message) = error {
+                    onConflict(message)
+                    dismiss()
+                } else {
+                    saveError = error.localizedDescription
+                }
+            } catch {
+                saveError = error.localizedDescription
+            }
+        }
+    }
+}

@@ -65,6 +65,10 @@ private struct PlannerCalendarDateRange {
 
 struct PlannerCalendarView: View {
     let session: PlannerSession
+    let defaultPeriod: PlannerCalendarPeriod
+    let defaultStartMinutes: Int
+    let hiddenResourceIDs: Set<Int>
+    let showDeletedEvents: Bool
 
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
@@ -78,12 +82,26 @@ struct PlannerCalendarView: View {
     @State private var resourceError: String?
     @State private var calendarMutationError: String?
     @State private var isSavingCalendarEvent = false
+    @State private var isPresentingAgendaEditor = false
+    @State private var agendaEventToEdit: PlannerCalendarEvent?
+    @State private var pendingAgendaConflict: String?
     @State private var navigationPath = NavigationPath()
 
     private let api = PlannerAPI()
 
-    init(session: PlannerSession) {
+    init(
+        session: PlannerSession,
+        defaultPeriod: PlannerCalendarPeriod = .week,
+        defaultStartMinutes: Int = 8 * 60,
+        hiddenResourceIDs: Set<Int> = [],
+        showDeletedEvents: Bool = false
+    ) {
         self.session = session
+        self.defaultPeriod = defaultPeriod
+        self.defaultStartMinutes = defaultStartMinutes
+        self.hiddenResourceIDs = hiddenResourceIDs
+        self.showDeletedEvents = showDeletedEvents
+        _period = State(initialValue: defaultPeriod)
         _selectedCompanyID = State(
             initialValue: session.activeCompany?.id ?? session.companies.first?.id
         )
@@ -98,7 +116,31 @@ struct PlannerCalendarView: View {
     }
 
     private var loadKey: String {
-        "\(selectedCompanyID ?? -1)-\(period.rawValue)-\(selectedRange.start.timeIntervalSince1970)"
+        "\(selectedCompanyID ?? -1)-\(period.rawValue)-\(selectedRange.start.timeIntervalSince1970)-deleted:\(showDeletedEvents)"
+    }
+
+    private var visibleResources: [PlannerCalendarResource] {
+        resources.filter { !hiddenResourceIDs.contains($0.id) }
+    }
+
+    private var visibleEvents: [PlannerCalendarEvent] {
+        let hiddenNames = Set(
+            resources
+                .filter { hiddenResourceIDs.contains($0.id) }
+                .map(\.name)
+        )
+        return events.filter { event in
+            let assignedIDs = event.assignedResourceIDs
+            if !assignedIDs.isEmpty && assignedIDs.isSubset(of: hiddenResourceIDs) {
+                return false
+            }
+            if assignedIDs.isEmpty,
+               let resourceName = event.resourceName,
+               hiddenNames.contains(resourceName) {
+                return false
+            }
+            return true
+        }
     }
 
     var body: some View {
@@ -137,10 +179,24 @@ struct PlannerCalendarView: View {
                         }
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        agendaEventToEdit = nil
+                        isPresentingAgendaEditor = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Create agenda event")
+                    .accessibilityIdentifier("calendar.createAgenda")
+                    .disabled(selectedCompanyID == nil || resources.isEmpty || isLoading)
+                }
             }
             .navigationDestination(for: Int.self) { eventID in
                 if let event = events.first(where: { $0.id == eventID }) {
-                    PlannerCalendarEventDetailsView(event: event)
+                    PlannerCalendarEventDetailsView(event: event) {
+                        agendaEventToEdit = event
+                        isPresentingAgendaEditor = true
+                    }
                 } else {
                     ContentUnavailableView(
                         "Event unavailable",
@@ -165,6 +221,42 @@ struct PlannerCalendarView: View {
             }
         } message: {
             Text(calendarMutationError ?? "")
+        }
+        .onChange(of: defaultPeriod) { _, newPeriod in
+            period = newPeriod
+        }
+        .sheet(
+            isPresented: $isPresentingAgendaEditor,
+            onDismiss: {
+                agendaEventToEdit = nil
+                guard let conflict = pendingAgendaConflict else { return }
+                pendingAgendaConflict = nil
+                Task {
+                    await loadCalendar()
+                    calendarMutationError = conflict
+                }
+            }
+        ) {
+            NavigationStack {
+                PlannerAgendaEditorView(
+                    resources: resources,
+                    event: agendaEventToEdit,
+                    selectedDate: selectedDate,
+                    defaultStartMinutes: defaultStartMinutes
+                ) { title, description, start, end, resourceIDs in
+                    try await saveAgendaEvent(
+                        event: agendaEventToEdit,
+                        title: title,
+                        description: description,
+                        start: start,
+                        end: end,
+                        resourceIDs: resourceIDs
+                    )
+                } onConflict: { message in
+                    pendingAgendaConflict = message
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
     }
 
@@ -262,6 +354,13 @@ struct PlannerCalendarView: View {
                         description: Text("There are no events in this period.")
                     )
                     .frame(minHeight: 220)
+                } else if visibleEvents.isEmpty {
+                    ContentUnavailableView(
+                        "No visible events",
+                        systemImage: "eye.slash",
+                        description: Text("All events belong to hidden resources. Change this in Settings.")
+                    )
+                    .frame(minHeight: 220)
                 } else {
                     if let errorMessage {
                         Text(errorMessage)
@@ -278,11 +377,13 @@ struct PlannerCalendarView: View {
                             .frame(maxWidth: .infinity)
                     }
                     PlannerCalendarTimeline(
-                        events: events,
-                        resources: resources,
+                        events: visibleEvents,
+                        resources: visibleResources,
                         period: period,
                         start: selectedRange.start,
                         end: selectedRange.end,
+                        initialScrollDate: selectedDate,
+                        defaultStartMinutes: defaultStartMinutes,
                         locale: locale,
                         isSaving: isSavingCalendarEvent,
                         onEventSelected: { navigationPath.append($0.id) },
@@ -348,7 +449,8 @@ struct PlannerCalendarView: View {
                 session: session,
                 companyID: companyID,
                 start: selectedRange.start,
-                end: selectedRange.end
+                end: selectedRange.end,
+                showDeletedEvents: showDeletedEvents
             )
             guard !Task.isCancelled else { return }
             events = fetchedEvents
@@ -407,10 +509,49 @@ struct PlannerCalendarView: View {
             calendarMutationError = error.localizedDescription
         }
     }
+
+    private func saveAgendaEvent(
+        event: PlannerCalendarEvent?,
+        title: String,
+        description: String,
+        start: Date,
+        end: Date,
+        resourceIDs: [Int]
+    ) async throws {
+        guard let companyID = selectedCompanyID else {
+            throw PlannerAPIError.requestFailed("Select a company before saving an agenda event.")
+        }
+
+        isSavingCalendarEvent = true
+        defer { isSavingCalendarEvent = false }
+        do {
+            try await api.saveCalendarAgendaEvent(
+                session: session,
+                companyID: companyID,
+                event: event,
+                title: title,
+                description: description,
+                start: start,
+                end: end,
+                resourceIDs: resourceIDs
+            )
+        } catch let error as PlannerAPIError {
+            if case .conflict = error {
+                throw error
+            }
+            await loadCalendar()
+            throw error
+        } catch {
+            await loadCalendar()
+            throw error
+        }
+        await loadCalendar()
+    }
 }
 
 private struct PlannerCalendarEventDetailsView: View {
     let event: PlannerCalendarEvent
+    let onEdit: () -> Void
 
     @Environment(\.locale) private var locale
 
@@ -444,6 +585,14 @@ private struct PlannerCalendarEventDetailsView: View {
         }
         .navigationTitle(event.detailsTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if event.eventType == 2 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Edit", action: onEdit)
+                        .accessibilityIdentifier("calendar.agenda.edit")
+                }
+            }
+        }
     }
 
     private func dateTime(_ date: Date) -> String {
