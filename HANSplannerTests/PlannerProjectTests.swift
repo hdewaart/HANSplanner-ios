@@ -8,7 +8,7 @@ final class PlannerProjectTests: XCTestCase {
           "data": [
             {
               "id": 42,
-              "project_nr": 2026007,
+              "project_nr": "2026007",
               "created": "2026-12-01",
               "due_date": "2026-12-31",
               "product": "Studio booking",

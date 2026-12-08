@@ -36,6 +36,13 @@ struct PlannerProjectPage: Decodable {
         case currentPage = "current_page"
         case lastPage = "last_page"
     }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        data = try container.decode([PlannerProject].self, forKey: .data)
+        currentPage = try container.decodeFlexibleIntIfPresent(forKey: .currentPage) ?? 1
+        lastPage = try container.decodeFlexibleIntIfPresent(forKey: .lastPage) ?? 1
+    }
 }
 
 struct PlannerProject: Decodable, Identifiable {
@@ -66,17 +73,55 @@ struct PlannerProject: Decodable, Identifiable {
         case account
         case status
     }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        projectNumber = try container.decodeFlexibleInt(forKey: .projectNumber)
+        created = try container.decodeIfPresent(String.self, forKey: .created)
+        dueDate = try container.decodeIfPresent(String.self, forKey: .dueDate)
+        product = try container.decodeIfPresent(String.self, forKey: .product)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        account = try container.decodeIfPresent(Account.self, forKey: .account)
+        status = try container.decodeFlexibleIntIfPresent(forKey: .status)
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func decodeFlexibleInt(forKey key: Key) throws -> Int {
+        if let integer = try? decode(Int.self, forKey: key) {
+            return integer
+        }
+        if let string = try? decode(String.self, forKey: key),
+           let integer = Int(string) {
+            return integer
+        }
+        throw DecodingError.typeMismatch(
+            Int.self,
+            DecodingError.Context(
+                codingPath: codingPath + [key],
+                debugDescription: "Expected an integer or a numeric string."
+            )
+        )
+    }
+
+    func decodeFlexibleIntIfPresent(forKey key: Key) throws -> Int? {
+        guard contains(key), try !decodeNil(forKey: key) else {
+            return nil
+        }
+        return try decodeFlexibleInt(forKey: key)
+    }
 }
 
 enum PlannerAPIError: LocalizedError {
-    case invalidResponse
+    case invalidResponse(String)
     case requestFailed(String)
     case twoFactorRequired(String)
 
     var errorDescription: String? {
         switch self {
-        case .invalidResponse:
-            return "The server returned an unexpected response."
+        case let .invalidResponse(details):
+            return "Could not read the server response: \(details)"
         case let .requestFailed(message), let .twoFactorRequired(message):
             return message
         }
@@ -140,12 +185,12 @@ struct PlannerAPI {
             url: baseURL,
             resolvingAgainstBaseURL: false
         ) else {
-            throw PlannerAPIError.invalidResponse
+            throw PlannerAPIError.invalidResponse("The API URL is invalid.")
         }
         components.path += "/" + path
         components.queryItems = queryItems.isEmpty ? nil : queryItems
         guard let url = components.url else {
-            throw PlannerAPIError.invalidResponse
+            throw PlannerAPIError.invalidResponse("The API URL is invalid.")
         }
         return url
     }
@@ -153,7 +198,7 @@ struct PlannerAPI {
     private func perform<Response: Decodable>(_ request: URLRequest) async throws -> Response {
         let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse else {
-            throw PlannerAPIError.invalidResponse
+            throw PlannerAPIError.invalidResponse("The server response was not HTTP.")
         }
         guard (200..<300).contains(response.statusCode) else {
             let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -174,8 +219,26 @@ struct PlannerAPI {
         }
         do {
             return try JSONDecoder().decode(Response.self, from: data)
+        } catch let error as DecodingError {
+            throw PlannerAPIError.invalidResponse(describeDecodingError(error))
         } catch {
-            throw PlannerAPIError.invalidResponse
+            throw PlannerAPIError.invalidResponse(error.localizedDescription)
         }
+    }
+
+    private func describeDecodingError(_ error: DecodingError) -> String {
+        let context: DecodingError.Context
+        switch error {
+        case let .dataCorrupted(value),
+             let .keyNotFound(_, value),
+             let .typeMismatch(_, value),
+             let .valueNotFound(_, value):
+            context = value
+        @unknown default:
+            return error.localizedDescription
+        }
+        let path = context.codingPath.map(\.stringValue).joined(separator: ".")
+        let location = path.isEmpty ? "response" : path
+        return "\(location): \(context.debugDescription)"
     }
 }
