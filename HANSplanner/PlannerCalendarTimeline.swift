@@ -878,29 +878,44 @@ struct PlannerCalendarTimeline: View {
         resource: PlannerCalendarResource?,
         rowID: String
     ) -> [PlannerCalendarTimelineExtensionPlacement] {
-        blocks.flatMap { block in
+        var placements: [PlannerCalendarTimelineExtensionPlacement] = []
+        for block in blocks {
             let drag = dragState(for: block, resource: resource, rowID: rowID)
-            let range = drag.flatMap { range(for: block.event, drag: $0) }
-            let verticalDelta = drag?.mode == .move ? drag?.translationY ?? 0 : 0
-            return extensionBands(
+            let eventRange: (start: Date, end: Date)?
+            if let drag {
+                eventRange = range(for: block.event, drag: drag)
+            } else {
+                eventRange = nil
+            }
+            let verticalDelta: CGFloat
+            if let drag, drag.mode == .move {
+                verticalDelta = drag.translationY
+            } else {
+                verticalDelta = 0
+            }
+            let bands = extensionBands(
                 for: block.event,
-                start: range?.start ?? block.event.start,
-                end: range?.end ?? block.event.end
-            ).compactMap { band in
+                start: eventRange?.start ?? block.event.start,
+                end: eventRange?.end ?? block.event.end
+            )
+            for band in bands {
                 guard let bounds = axis.eventBounds(start: band.start, end: band.end) else {
-                    return nil
+                    continue
                 }
-                return PlannerCalendarTimelineExtensionPlacement(
-                    id: "\(block.id)-\(band.id)",
-                    band: band,
-                    event: block.event,
-                    x: bounds.x,
-                    y: block.y + verticalDelta,
-                    width: bounds.width,
-                    height: block.height
+                placements.append(
+                    PlannerCalendarTimelineExtensionPlacement(
+                        id: "\(block.id)-\(band.id)",
+                        band: band,
+                        event: block.event,
+                        x: bounds.x,
+                        y: block.y + verticalDelta,
+                        width: bounds.width,
+                        height: block.height
+                    )
                 )
             }
         }
+        return placements
     }
 
     private func extensionBandView(
