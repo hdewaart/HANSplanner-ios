@@ -557,6 +557,215 @@ private extension KeyedDecodingContainer {
     }
 }
 
+struct PlannerCalendarEvent: Decodable, Identifiable {
+    private struct ResourceSummary: Decodable {
+        let name: String?
+        let category: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case name
+            case category
+        }
+
+        init(from decoder: Decoder) throws {
+            if let container = try? decoder.container(keyedBy: CodingKeys.self) {
+                name = try container.decodeIfPresent(String.self, forKey: .name)
+                category = try container.decodeFlexibleIntIfPresent(forKey: .category)
+            } else if (try? decoder.unkeyedContainer()) != nil {
+                name = nil
+                category = nil
+            } else {
+                throw DecodingError.typeMismatch(
+                    ResourceSummary.self,
+                    DecodingError.Context(
+                        codingPath: decoder.codingPath,
+                        debugDescription: "Expected a resource object or array."
+                    )
+                )
+            }
+        }
+    }
+
+    private struct NamedRelation: Decodable {
+        let name: String?
+
+        enum CodingKeys: String, CodingKey {
+            case name
+        }
+
+        init(from decoder: Decoder) throws {
+            if let container = try? decoder.container(keyedBy: CodingKeys.self) {
+                name = try container.decodeIfPresent(String.self, forKey: .name)
+            } else if (try? decoder.unkeyedContainer()) != nil {
+                name = nil
+            } else {
+                throw DecodingError.typeMismatch(
+                    NamedRelation.self,
+                    DecodingError.Context(
+                        codingPath: decoder.codingPath,
+                        debugDescription: "Expected a relation object or array."
+                    )
+                )
+            }
+        }
+    }
+
+    let id: Int
+    let title: String?
+    let product: String?
+    let advertiser: String?
+    let bookingNumber: String?
+    let projectNumber: String?
+    let start: Date
+    let end: Date
+    let resourceName: String?
+    let resourceCategory: Int?
+    let accountName: String?
+    let descriptionText: String?
+    let instructions: String?
+    let eventType: Int?
+    let completed: Bool
+    let maintenance: Bool
+    let updatedAt: String?
+
+    var displayTitle: String {
+        [title, product, advertiser]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? "Calendar item"
+    }
+
+    var displayMetadata: [String] {
+        [
+            bookingNumber.map { "Booking #\($0)" },
+            projectNumber.map { "Project #\($0)" },
+            accountName,
+            resourceName
+        ]
+        .compactMap { $0 }
+        .filter { !$0.isEmpty }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case product
+        case advertiser
+        case bookingNumber = "book_nr"
+        case projectNumber = "project_nr"
+        case start
+        case end
+        case resource
+        case account
+        case descriptionText = "description"
+        case instructions
+        case eventType = "type"
+        case completed
+        case maintenance
+        case updatedAt = "updated_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        title = try container.decodeFlexibleStringIfPresent(forKey: .title)
+        product = try container.decodeFlexibleStringIfPresent(forKey: .product)
+        advertiser = try container.decodeFlexibleStringIfPresent(forKey: .advertiser)
+        bookingNumber = try container.decodeFlexibleStringIfPresent(forKey: .bookingNumber)
+        projectNumber = try container.decodeFlexibleStringIfPresent(forKey: .projectNumber)
+        start = try decodePlannerCalendarDate(container, forKey: .start)
+        end = try decodePlannerCalendarDate(container, forKey: .end)
+        let resource = try container.decodeIfPresent(ResourceSummary.self, forKey: .resource)
+        resourceName = resource?.name
+        resourceCategory = resource?.category
+        accountName = try container.decodeIfPresent(NamedRelation.self, forKey: .account)?.name
+        descriptionText = try container.decodeFlexibleStringIfPresent(forKey: .descriptionText)
+        instructions = try container.decodeFlexibleStringIfPresent(forKey: .instructions)
+        eventType = try container.decodeFlexibleIntIfPresent(forKey: .eventType)
+        completed = try container.decodeFlexibleBoolIfPresent(forKey: .completed) ?? false
+        maintenance = try container.decodeFlexibleBoolIfPresent(forKey: .maintenance) ?? false
+        updatedAt = try container.decodeFlexibleStringIfPresent(forKey: .updatedAt)
+    }
+}
+
+struct PlannerCalendarEventsEnvelope: Decodable {
+    let events: [PlannerCalendarEvent]
+
+    private enum CodingKeys: String, CodingKey {
+        case data
+        case events
+    }
+
+    init(from decoder: Decoder) throws {
+        if let container = try? decoder.singleValueContainer(),
+           let events = try? container.decode([PlannerCalendarEvent].self) {
+            self.events = events
+            return
+        }
+
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let events = try? container.decode([PlannerCalendarEvent].self, forKey: .data) {
+            self.events = events
+            return
+        }
+        if let events = try? container.decode([PlannerCalendarEvent].self, forKey: .events) {
+            self.events = events
+            return
+        }
+        if let nested = try? container.decode(Self.self, forKey: .data) {
+            self.events = nested.events
+            return
+        }
+        throw DecodingError.typeMismatch(
+            [PlannerCalendarEvent].self,
+            DecodingError.Context(
+                codingPath: decoder.codingPath,
+                debugDescription: "Expected a Calendar event array or data/events envelope."
+            )
+        )
+    }
+}
+
+private func decodePlannerCalendarDate<Key: CodingKey>(
+    _ container: KeyedDecodingContainer<Key>,
+    forKey key: Key
+) throws -> Date {
+    guard let value = try container.decodeFlexibleStringIfPresent(forKey: key) else {
+        throw DecodingError.valueNotFound(
+            Date.self,
+            DecodingError.Context(
+                codingPath: container.codingPath + [key],
+                debugDescription: "Expected an ISO-8601 date string."
+            )
+        )
+    }
+
+    let pattern = #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?(?:Z|[+-]\d{2}:\d{2})$"#
+    guard value.range(of: pattern, options: .regularExpression) != nil else {
+        throw DecodingError.dataCorruptedError(
+            forKey: key,
+            in: container,
+            debugDescription: "Expected an ISO-8601 datetime with milliseconds or seconds and an explicit offset."
+        )
+    }
+
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.isLenient = false
+    for format in ["yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX"] {
+        formatter.dateFormat = format
+        if let date = formatter.date(from: value) {
+            return date
+        }
+    }
+
+    throw DecodingError.dataCorruptedError(
+        forKey: key,
+        in: container,
+        debugDescription: "Expected an ISO-8601 date string."
+    )
+}
+
 enum PlannerAPIError: LocalizedError {
     case invalidResponse(String)
     case requestFailed(String)
@@ -638,6 +847,37 @@ struct PlannerAPI {
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return try await perform(request)
+    }
+
+    func getCalendarEvents(
+        session: PlannerSession,
+        companyID: Int,
+        start: Date,
+        end: Date,
+        showDeletedEvents: Bool = false
+    ) async throws -> [PlannerCalendarEvent] {
+        var request = URLRequest(
+            url: try makeURL(
+                path: "api/v1/planner/events",
+                queryItems: [
+                    URLQueryItem(name: "start", value: Self.apiDateString(start)),
+                    URLQueryItem(name: "end", value: Self.apiDateString(end)),
+                    URLQueryItem(
+                        name: "show_deleted_events",
+                        value: showDeletedEvents ? "true" : "false"
+                    )
+                ]
+            )
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        let envelope: PlannerCalendarEventsEnvelope = try await perform(request)
+        return envelope.events.filter { $0.eventType != 0 }
     }
 
     func getProjects(
@@ -1018,6 +1258,15 @@ struct PlannerAPI {
             throw PlannerAPIError.invalidResponse("The API URL is invalid.")
         }
         return url
+    }
+
+    static func apiDateString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
+        return formatter.string(from: date)
     }
 
     private func perform<Response: Decodable>(_ request: URLRequest) async throws -> Response {

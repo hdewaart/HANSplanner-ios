@@ -1,6 +1,14 @@
 import Foundation
 
 enum PlannerDateFormatting {
+    static func displayDate(_ date: Date, locale: Locale = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.setLocalizedDateFormatFromTemplate("ddMMyyyy")
+        return formatter.string(from: date)
+    }
+
     static func displayDate(_ value: String?, locale: Locale = .current) -> String? {
         guard let value else { return nil }
         let trimmedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)

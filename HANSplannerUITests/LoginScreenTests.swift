@@ -17,7 +17,7 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner login screen")
     }
 
-    func testDemoLoginOpensProjectsWhenSecretsAreConfigured() throws {
+    func testDemoLoginOpensCalendarWhenSecretsAreConfigured() throws {
         let environment = ProcessInfo.processInfo.environment
         guard
             let email = environment["HANSPLANNER_DEMO_EMAIL"], !email.isEmpty,
@@ -40,8 +40,8 @@ final class LoginScreenTests: XCTestCase {
         passwordField.typeText(password)
         signInButton.tap()
 
-        let projectsSearch = app.textFields["projects.search"]
-        if !projectsSearch.waitForExistence(timeout: 15) {
+        let calendarToday = app.buttons["calendar.today"]
+        if !calendarToday.waitForExistence(timeout: 15) {
             let verificationCodeField = app.textFields["login.verificationCode"]
             if verificationCodeField.waitForExistence(timeout: 5) {
                 guard
@@ -56,8 +56,8 @@ final class LoginScreenTests: XCTestCase {
             }
         }
 
-        XCTAssertTrue(projectsSearch.waitForExistence(timeout: 45))
-        attachScreenshot(named: "HANSplanner Projects screen")
+        XCTAssertTrue(calendarToday.waitForExistence(timeout: 45))
+        attachScreenshot(named: "HANSplanner Calendar screen")
     }
 
     private func attachScreenshot(named name: String) {

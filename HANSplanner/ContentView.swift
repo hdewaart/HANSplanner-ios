@@ -13,6 +13,11 @@ struct ContentView: View {
         Group {
             if let session = authStore.session {
                 TabView {
+                    PlannerCalendarView(session: session)
+                        .tabItem {
+                            Label("Calendar", systemImage: "calendar")
+                        }
+
                     ProjectsView(session: session) {
                         try authStore.signOut()
                     }

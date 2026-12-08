@@ -51,6 +51,88 @@ final class PlannerProjectTests: XCTestCase {
         )
     }
 
+    func testDecodesCalendarEventsFromSupportedLaravelEnvelopes() throws {
+        let event = """
+        {
+          "id": "91",
+          "title": "Studio booking",
+          "book_nr": 1204,
+          "project_nr": "2026007",
+          "start": "2026-12-01T10:00:00.000Z",
+          "end": "2026-12-01T12:30:00Z",
+          "resource": { "name": "Studio A", "category": "0" },
+          "account": { "name": "Example client" },
+          "type": "1",
+          "completed": "0",
+          "maintenance": 1,
+          "updated_at": "2026-11-30T12:00:00.000000Z"
+        }
+        """
+
+        let payloads = [
+            "[\(event)]",
+            "{\"data\":[\(event)]}",
+            "{\"events\":[\(event)]}",
+            "{\"data\":{\"data\":[\(event)]}}"
+        ]
+
+        for payload in payloads {
+            let data = try XCTUnwrap(payload.data(using: .utf8))
+            let response = try JSONDecoder().decode(PlannerCalendarEventsEnvelope.self, from: data)
+            let decodedEvent = try XCTUnwrap(response.events.first)
+
+            XCTAssertEqual(decodedEvent.id, 91)
+            XCTAssertEqual(decodedEvent.displayTitle, "Studio booking")
+            XCTAssertEqual(decodedEvent.bookingNumber, "1204")
+            XCTAssertEqual(decodedEvent.projectNumber, "2026007")
+            XCTAssertEqual(decodedEvent.resourceName, "Studio A")
+            XCTAssertEqual(decodedEvent.resourceCategory, 0)
+            XCTAssertEqual(decodedEvent.accountName, "Example client")
+            XCTAssertEqual(decodedEvent.eventType, 1)
+            XCTAssertFalse(decodedEvent.completed)
+            XCTAssertTrue(decodedEvent.maintenance)
+            XCTAssertEqual(decodedEvent.updatedAt, "2026-11-30T12:00:00.000000Z")
+        }
+    }
+
+    func testCalendarEventDateRejectsMissingOffsetAndUnsupportedFractionPrecision() throws {
+        let invalidEvents = [
+            """
+            {
+              "id": 1,
+              "start": "2026-12-01T10:00:00",
+              "end": "2026-12-01T12:00:00Z"
+            }
+            """,
+            """
+            {
+              "id": 2,
+              "start": "2026-12-01T10:00:00.000000Z",
+              "end": "2026-12-01T12:00:00Z"
+            }
+            """
+        ]
+
+        for invalidEvent in invalidEvents {
+            let data = try XCTUnwrap(invalidEvent.data(using: .utf8))
+            XCTAssertThrowsError(try JSONDecoder().decode(PlannerCalendarEvent.self, from: data))
+        }
+    }
+
+    func testCalendarAPIFormatsRequestBoundariesInUtcWithMilliseconds() throws {
+        var components = DateComponents()
+        components.calendar = Calendar(identifier: .gregorian)
+        components.timeZone = TimeZone(secondsFromGMT: 0)
+        components.year = 2026
+        components.month = 12
+        components.day = 1
+        components.hour = 10
+        components.minute = 15
+        let date = try XCTUnwrap(components.calendar?.date(from: components))
+
+        XCTAssertEqual(PlannerAPI.apiDateString(date), "2026-12-01T10:15:00.000Z")
+    }
+
     func testDecodesProjectWithArrayAccountAsNoAccount() throws {
         let json = """
         {
