@@ -3,6 +3,7 @@ import UIKit
 
 struct ContentView: View {
     @StateObject private var authStore: AuthStore
+    @Environment(\.colorScheme) private var colorScheme
 
     init() {
         let resetSession = ProcessInfo.processInfo.arguments.contains("--uitesting-reset-session")
@@ -36,6 +37,8 @@ struct ContentView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
         .tint(PlannerPalette.primary)
     }
 }
