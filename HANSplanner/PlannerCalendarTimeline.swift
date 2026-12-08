@@ -210,6 +210,16 @@ private struct PlannerCalendarTimelineExtensionBand: Identifiable {
     var id: String { kind.rawValue }
 }
 
+private struct PlannerCalendarTimelineExtensionPlacement: Identifiable {
+    let id: String
+    let band: PlannerCalendarTimelineExtensionBand
+    let event: PlannerCalendarEvent
+    let x: CGFloat
+    let y: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+}
+
 private struct PlannerCalendarTimelineDragState {
     let eventID: Int
     let sourceResourceID: Int?
@@ -469,6 +479,11 @@ struct PlannerCalendarTimeline: View {
         rowID: String
     ) -> some View {
         let blocks = timelineBlocks(for: rowEvents)
+        let extensionPlacements = extensionBandPlacements(
+            for: blocks,
+            resource: resource,
+            rowID: rowID
+        )
         let height = rowHeight(for: rowEvents)
         let isDraggingFromRow = activeDrag?.rowID == rowID
         return ZStack(alignment: .topLeading) {
@@ -491,25 +506,13 @@ struct PlannerCalendarTimeline: View {
                         }
                 }
             }
-            ForEach(blocks, id: \.id) { block in
-                let dragState = dragState(for: block, resource: resource, rowID: rowID)
-                let range = dragState.flatMap { range(for: block.event, drag: $0) }
-                let verticalDelta = dragState?.mode == .move ? dragState?.translationY ?? 0 : 0
-                ForEach(
-                    extensionBands(
-                        for: block.event,
-                        start: range?.start ?? block.event.start,
-                        end: range?.end ?? block.event.end
-                    )
-                ) { band in
-                    if let bounds = axis.eventBounds(start: band.start, end: band.end) {
-                        extensionBandView(band, event: block.event)
-                            .frame(width: bounds.width, height: block.height)
-                            .offset(x: bounds.x, y: block.y + verticalDelta)
-                    }
-                }
+            ForEach(extensionPlacements) { placement in
+                extensionBandView(placement.band, event: placement.event)
+                    .frame(width: placement.width, height: placement.height)
+                    .offset(x: placement.x, y: placement.y)
             }
-            ForEach(blocks, id: \.id) { block in
+            ForEach(blocks.indices, id: \.self) { blockIndex in
+                let block = blocks[blockIndex]
                 let dragState = dragState(for: block, resource: resource, rowID: rowID)
                 let dragRange = dragState.flatMap { range(for: block.event, drag: $0) }
                 let draggedBounds = dragRange.flatMap { axis.eventBounds(start: $0.start, end: $0.end) }
@@ -543,7 +546,8 @@ struct PlannerCalendarTimeline: View {
                     )
                 }
             }
-            ForEach(blocks, id: \.id) { block in
+            ForEach(blocks.indices, id: \.self) { blockIndex in
+                let block = blocks[blockIndex]
                 if let dragState = dragState(for: block, resource: resource, rowID: rowID),
                    let message = dragState.validationMessage {
                     Text(message)
@@ -867,6 +871,36 @@ struct PlannerCalendarTimeline: View {
             )
         }
         return bands
+    }
+
+    private func extensionBandPlacements(
+        for blocks: [PlannerCalendarTimelineBlock],
+        resource: PlannerCalendarResource?,
+        rowID: String
+    ) -> [PlannerCalendarTimelineExtensionPlacement] {
+        blocks.flatMap { block in
+            let drag = dragState(for: block, resource: resource, rowID: rowID)
+            let range = drag.flatMap { range(for: block.event, drag: $0) }
+            let verticalDelta = drag?.mode == .move ? drag?.translationY ?? 0 : 0
+            return extensionBands(
+                for: block.event,
+                start: range?.start ?? block.event.start,
+                end: range?.end ?? block.event.end
+            ).compactMap { band in
+                guard let bounds = axis.eventBounds(start: band.start, end: band.end) else {
+                    return nil
+                }
+                return PlannerCalendarTimelineExtensionPlacement(
+                    id: "\(block.id)-\(band.id)",
+                    band: band,
+                    event: block.event,
+                    x: bounds.x,
+                    y: block.y + verticalDelta,
+                    width: bounds.width,
+                    height: block.height
+                )
+            }
+        }
     }
 
     private func extensionBandView(
