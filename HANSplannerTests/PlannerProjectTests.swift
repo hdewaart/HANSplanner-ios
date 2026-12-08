@@ -367,7 +367,7 @@ final class PlannerProjectTests: XCTestCase {
     }
 
     func testPlannerSessionCanBePersistedAsCodableData() throws {
-        let company = PlannerCompany(id: 7, name: "Example", shortName: "EX")
+        let company = PlannerCompany(id: 7, name: "Example", shortName: "EX", imageFilename: nil)
         let session = PlannerSession(
             token: "session-token",
             tokenType: "Bearer",
