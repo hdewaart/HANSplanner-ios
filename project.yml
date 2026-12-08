@@ -1,0 +1,55 @@
+name: HANSplanner
+options:
+  bundleIdPrefix: com.hansplanner
+  deploymentTarget:
+    iOS: "17.0"
+
+targets:
+  HANSplanner:
+    type: application
+    platform: iOS
+    sources:
+      - path: HANSplanner
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hansplanner.ios
+        INFOPLIST_KEY_CFBundleDisplayName: HANSplanner
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+
+  HANSplannerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: HANSplannerTests
+    dependencies:
+      - target: HANSplanner
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hansplanner.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+
+  HANSplannerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: HANSplannerUITests
+    dependencies:
+      - target: HANSplanner
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hansplanner.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+
+schemes:
+  HANSplanner:
+    build:
+      targets:
+        HANSplanner: all
+    test:
+      targets:
+        - HANSplannerTests
+        - HANSplannerUITests
