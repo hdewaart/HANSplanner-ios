@@ -39,48 +39,60 @@ private struct LoginView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 42, weight: .medium))
-                    .foregroundStyle(AppPalette.primary)
-                Text("HANSplanner")
-                    .font(.largeTitle.bold())
-                TextField("Email", text: $email)
-                    .keyboardType(.emailAddress)
-                    .textContentType(.username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textFieldStyle(.roundedBorder)
-                SecureField("Password", text: $password)
-                    .textContentType(.password)
-                    .textFieldStyle(.roundedBorder)
-                if needsTwoFactor {
-                    TextField("Verification code", text: $verificationCode)
-                        .keyboardType(.numberPad)
-                        .textContentType(.oneTimeCode)
-                        .textFieldStyle(.roundedBorder)
-                }
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Button(action: signIn) {
-                    if isLoading {
-                        ProgressView().frame(maxWidth: .infinity)
-                    } else {
-                        Text("Sign in").frame(maxWidth: .infinity)
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 42, weight: .medium))
+                            .foregroundStyle(AppPalette.primary)
+                        Text("HANSplanner")
+                            .font(.largeTitle.bold())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        TextField("Email", text: $email)
+                            .keyboardType(.emailAddress)
+                            .textContentType(.username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityIdentifier("login.email")
+                        SecureField("Password", text: $password)
+                            .textContentType(.password)
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityIdentifier("login.password")
+                        if needsTwoFactor {
+                            TextField("Verification code", text: $verificationCode)
+                                .keyboardType(.numberPad)
+                                .textContentType(.oneTimeCode)
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityIdentifier("login.verificationCode")
+                        }
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Button(action: signIn) {
+                            if isLoading {
+                                ProgressView().frame(maxWidth: .infinity)
+                            } else {
+                                Text("Sign in").frame(maxWidth: .infinity)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isLoading || email.isEmpty || password.isEmpty)
+                        .accessibilityIdentifier("login.signIn")
                     }
+                    .padding(24)
+                    .frame(maxWidth: 440)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(isLoading || email.isEmpty || password.isEmpty)
-            }
-            .padding(24)
-            .frame(maxWidth: 440)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+                .scrollBounceBehavior(.basedOnSize)
+                .background {
+                    Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+                }
             }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -143,6 +155,7 @@ private struct ProjectsView: View {
                     TextField("Search projects", text: $search)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .accessibilityIdentifier("projects.search")
                     if !search.isEmpty {
                         Button {
                             search = ""
