@@ -7,6 +7,7 @@ struct ProjectDetailsView: View {
     let projectID: Int
     let onMutation: () -> Void
 
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var project: PlannerProjectDetails?
     @State private var isLoading = true

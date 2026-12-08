@@ -69,13 +69,12 @@ struct PlannerOutlinedTextField: View {
     }
 
     private var field: some View {
-        TextField(title, text: $text, axis: axis)
+        input
             .font(.body)
             .keyboardType(keyboardType)
             .textContentType(contentType)
             .textInputAutocapitalization(capitalization)
             .autocorrectionDisabled(autocorrectionDisabled)
-            .lineLimit(lineLimit)
             .padding(.horizontal, 12)
             .padding(.vertical, axis == .horizontal ? 0 : 12)
             .frame(minHeight: axis == .horizontal ? 56 : 88)
@@ -89,6 +88,16 @@ struct PlannerOutlinedTextField: View {
                     )
             }
             .focused($isFocused)
+    }
+
+    @ViewBuilder
+    private var input: some View {
+        if let lineLimit {
+            TextField(title, text: $text, axis: axis)
+                .lineLimit(lineLimit)
+        } else {
+            TextField(title, text: $text, axis: axis)
+        }
     }
 }
 
