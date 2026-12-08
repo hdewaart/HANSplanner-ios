@@ -2,7 +2,12 @@ import SwiftUI
 import UIKit
 
 struct ContentView: View {
-    @StateObject private var authStore = AuthStore()
+    @StateObject private var authStore: AuthStore
+
+    init() {
+        let resetSession = ProcessInfo.processInfo.arguments.contains("--uitesting-reset-session")
+        _authStore = StateObject(wrappedValue: AuthStore(resetSession: resetSession))
+    }
 
     var body: some View {
         Group {

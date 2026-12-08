@@ -8,8 +8,19 @@ final class AuthStore: ObservableObject {
 
     private let secureStore: SecureSessionStore
 
-    init(secureStore: SecureSessionStore = SecureSessionStore()) {
+    init(
+        secureStore: SecureSessionStore = SecureSessionStore(),
+        resetSession: Bool = false
+    ) {
         self.secureStore = secureStore
+        if resetSession {
+            do {
+                try secureStore.delete()
+            } catch {
+                loadError = error.localizedDescription
+                return
+            }
+        }
         do {
             session = try secureStore.load()
         } catch {

@@ -3,6 +3,7 @@ import XCTest
 final class LoginScreenTests: XCTestCase {
     func testLoginScreenLaunchesInSimulator() {
         let app = XCUIApplication()
+        app.launchArguments = ["--uitesting-reset-session"]
         app.launch()
 
         XCTAssertTrue(app.staticTexts["HANSplanner"].waitForExistence(timeout: 5))
@@ -26,6 +27,7 @@ final class LoginScreenTests: XCTestCase {
         }
 
         let app = XCUIApplication()
+        app.launchArguments = ["--uitesting-reset-session"]
         app.launch()
         let emailField = app.textFields["login.email"]
         let passwordField = app.secureTextFields["login.password"]
