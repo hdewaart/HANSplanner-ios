@@ -33,4 +33,25 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(page.data[0].accountName, "Example client")
         XCTAssertTrue(page.data[0].isConfirmed)
     }
+
+    func testDecodesProjectWithArrayAccountAsNoAccount() throws {
+        let json = """
+        {
+          "data": [
+            {
+              "id": 43,
+              "project_nr": 2026008,
+              "account": []
+            }
+          ],
+          "current_page": 1,
+          "last_page": 1
+        }
+        """.data(using: .utf8)!
+
+        let page = try JSONDecoder().decode(PlannerProjectPage.self, from: json)
+
+        XCTAssertEqual(page.data.count, 1)
+        XCTAssertNil(page.data[0].accountName)
+    }
 }

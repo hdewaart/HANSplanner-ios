@@ -48,6 +48,28 @@ struct PlannerProjectPage: Decodable {
 struct PlannerProject: Decodable, Identifiable {
     struct Account: Decodable {
         let name: String?
+
+        enum CodingKeys: String, CodingKey {
+            case name
+        }
+
+        init(from decoder: Decoder) throws {
+            if let container = try? decoder.container(keyedBy: CodingKeys.self) {
+                name = try container.decodeIfPresent(String.self, forKey: .name)
+                return
+            }
+            if (try? decoder.unkeyedContainer()) != nil {
+                name = nil
+                return
+            }
+            throw DecodingError.typeMismatch(
+                Account.self,
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "Expected an account object or array."
+                )
+            )
+        }
     }
 
     let id: Int
