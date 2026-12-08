@@ -270,10 +270,13 @@ private struct ProjectsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if let selectedCompany {
-                        Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            PlannerCompanyLogo(company: selectedCompany)
+                            Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -351,10 +354,14 @@ private struct ProjectsView: View {
                 }
             }
         } label: {
-            Label(selectedCompany?.name ?? "Select company", systemImage: "building.2")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                PlannerCompanyLogo(company: selectedCompany)
+                Text(selectedCompany?.name ?? "Select company")
+            }
+            .accessibilityLabel(selectedCompany?.name ?? "Select company")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

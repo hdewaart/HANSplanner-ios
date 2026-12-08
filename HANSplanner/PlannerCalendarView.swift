@@ -130,10 +130,13 @@ struct PlannerCalendarView: View {
                     }
                 } else if let selectedCompany {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            PlannerCompanyLogo(company: selectedCompany)
+                            Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
             }
@@ -209,7 +212,10 @@ struct PlannerCalendarView: View {
                 }
             }
         } label: {
-            Image(systemName: "building.2")
+            HStack(spacing: 6) {
+                PlannerCompanyLogo(company: selectedCompany)
+                Image(systemName: "building.2")
+            }
         }
         .accessibilityLabel("Select company")
     }

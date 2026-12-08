@@ -18,11 +18,13 @@ struct PlannerCompany: Codable, Identifiable, Hashable {
     let id: Int
     let name: String
     let shortName: String
+    let imageFilename: String?
 
     enum CodingKeys: String, CodingKey {
         case id
         case name
         case shortName = "short_name"
+        case imageFilename = "company_image_filename"
     }
 }
 
@@ -825,11 +827,19 @@ private struct SavedRecordEnvelope: Decodable {
 }
 
 struct PlannerAPI {
-    private let baseURL = URL(string: "https://dev.hansplanner.com")!
+    private static let baseURL = URL(string: "https://dev.hansplanner.com")!
+    private var baseURL: URL { Self.baseURL }
     private let session: URLSession
 
     init(session: URLSession = .shared) {
         self.session = session
+    }
+
+    static func companyImageURL(filename: String) -> URL {
+        baseURL
+            .appendingPathComponent("images")
+            .appendingPathComponent("company")
+            .appendingPathComponent(filename)
     }
 
     func login(email: String, password: String, code: String?) async throws -> PlannerSession {

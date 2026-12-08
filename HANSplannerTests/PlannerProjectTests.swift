@@ -6,6 +6,25 @@ private struct TestClientDetailsEnvelope: Decodable {
 }
 
 final class PlannerProjectTests: XCTestCase {
+    func testDecodesCompanyLogoFilename() throws {
+        let json = """
+        {
+          "id": 7,
+          "name": "Example company",
+          "short_name": "Example",
+          "company_image_filename": "company-logo.png"
+        }
+        """.data(using: .utf8)!
+
+        let company = try JSONDecoder().decode(PlannerCompany.self, from: json)
+
+        XCTAssertEqual(company.imageFilename, "company-logo.png")
+        XCTAssertEqual(
+            PlannerAPI.companyImageURL(filename: "company-logo.png").absoluteString,
+            "https://dev.hansplanner.com/images/company/company-logo.png"
+        )
+    }
+
     func testDecodesProjectListUsingLaravelFieldNames() throws {
         let json = """
         {

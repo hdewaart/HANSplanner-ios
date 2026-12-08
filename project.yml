@@ -12,8 +12,8 @@ targets:
       - path: HANSplanner
         excludes:
           - Assets.xcassets
-    resources:
       - path: HANSplanner/Assets.xcassets
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hansplanner.ios
