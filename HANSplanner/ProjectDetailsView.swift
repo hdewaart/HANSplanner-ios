@@ -9,6 +9,7 @@ struct ProjectDetailsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @State private var project: PlannerProjectDetails?
     @State private var isLoading = true
     @State private var errorMessage: String?
@@ -117,8 +118,14 @@ struct ProjectDetailsView: View {
                     detailRow("Title", value: project.title)
                     detailRow("Product", value: project.product)
                     detailRow("Advertiser", value: project.advertiser)
-                    detailRow("Created", value: project.created)
-                    detailRow("Due date", value: project.dueDate)
+                    detailRow(
+                        "Created",
+                        value: PlannerDateFormatting.displayDate(project.created, locale: locale)
+                    )
+                    detailRow(
+                        "Due date",
+                        value: PlannerDateFormatting.displayDate(project.dueDate, locale: locale)
+                    )
                     detailRow("Status", value: project.status.map {
                         $0 == 1 ? "Confirmed" : "Unconfirmed"
                     })

@@ -380,6 +380,7 @@ private struct ProjectCard: View {
     let project: PlannerProject
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
 
     private var statusColor: Color {
         project.isConfirmed ? PlannerPalette.confirmedFill : PlannerPalette.unconfirmedFill
@@ -415,7 +416,7 @@ private struct ProjectCard: View {
                 Text(project.accountName ?? "No account")
                     .lineLimit(1)
                 Spacer()
-                if let created = project.created {
+                if let created = PlannerDateFormatting.displayDate(project.created, locale: locale) {
                     Text(created)
                 }
             }

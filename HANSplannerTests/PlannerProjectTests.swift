@@ -38,6 +38,19 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertTrue(page.data[0].isConfirmed)
     }
 
+    func testFormatsProjectDatesInLocaleWithoutTime() {
+        let locale = Locale(identifier: "en_GB")
+
+        XCTAssertEqual(
+            PlannerDateFormatting.displayDate("2026-12-01T00:00:00.000000Z", locale: locale),
+            "01/12/2026"
+        )
+        XCTAssertEqual(
+            PlannerDateFormatting.displayDate("2026-12-01", locale: locale),
+            "01/12/2026"
+        )
+    }
+
     func testDecodesProjectWithArrayAccountAsNoAccount() throws {
         let json = """
         {
