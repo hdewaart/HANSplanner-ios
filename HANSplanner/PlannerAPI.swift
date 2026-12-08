@@ -571,19 +571,23 @@ private extension KeyedDecodingContainer {
 
 struct PlannerCalendarEvent: Decodable, Identifiable {
     private struct ResourceSummary: Decodable {
+        let id: Int?
         let name: String?
         let category: Int?
 
         enum CodingKeys: String, CodingKey {
+            case id
             case name
             case category
         }
 
         init(from decoder: Decoder) throws {
             if let container = try? decoder.container(keyedBy: CodingKeys.self) {
+                id = try container.decodeFlexibleIntIfPresent(forKey: .id)
                 name = try container.decodeIfPresent(String.self, forKey: .name)
                 category = try container.decodeFlexibleIntIfPresent(forKey: .category)
             } else if (try? decoder.unkeyedContainer()) != nil {
+                id = nil
                 name = nil
                 category = nil
             } else {
@@ -630,6 +634,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
     let projectNumber: String?
     let start: Date
     let end: Date
+    let resourceID: Int?
     let resourceName: String?
     let resourceCategory: Int?
     let accountName: String?
@@ -666,6 +671,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         case projectNumber = "project_nr"
         case start
         case end
+        case resourceID = "resource_id"
         case resource
         case account
         case descriptionText = "description"
@@ -691,6 +697,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         start = try decodePlannerCalendarDate(container, forKey: .start)
         end = try decodePlannerCalendarDate(container, forKey: .end)
         let resource = try container.decodeIfPresent(ResourceSummary.self, forKey: .resource)
+        resourceID = try container.decodeFlexibleIntIfPresent(forKey: .resourceID) ?? resource?.id
         resourceName = resource?.name
         resourceCategory = resource?.category
         accountName = try container.decodeIfPresent(NamedRelation.self, forKey: .account)?.name
@@ -699,6 +706,37 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         completed = try container.decodeFlexibleBoolIfPresent(forKey: .completed) ?? false
         maintenance = try container.decodeFlexibleBoolIfPresent(forKey: .maintenance) ?? false
         updatedAt = try container.decodeFlexibleStringIfPresent(forKey: .updatedAt)
+    }
+}
+
+struct PlannerCalendarResource: Decodable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+    let category: Int?
+    let position: Int?
+    let groupKey: String?
+    let groupSortKey: String?
+    let groupLabel: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case category
+        case position
+        case groupKey = "group_key"
+        case groupSortKey = "group_sort_key"
+        case groupLabel = "group_label"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        name = try container.decodeFlexibleStringIfPresent(forKey: .name) ?? "Resource \(id)"
+        category = try container.decodeFlexibleIntIfPresent(forKey: .category)
+        position = try container.decodeFlexibleIntIfPresent(forKey: .position)
+        groupKey = try container.decodeFlexibleStringIfPresent(forKey: .groupKey)
+        groupSortKey = try container.decodeFlexibleStringIfPresent(forKey: .groupSortKey)
+        groupLabel = try container.decodeFlexibleStringIfPresent(forKey: .groupLabel)
     }
 }
 
@@ -901,6 +939,21 @@ struct PlannerAPI {
         request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
         let envelope: PlannerCalendarEventsEnvelope = try await perform(request)
         return envelope.events.filter { $0.eventType != 0 }
+    }
+
+    func getCalendarResources(
+        session: PlannerSession,
+        companyID: Int
+    ) async throws -> [PlannerCalendarResource] {
+        var request = URLRequest(url: try makeURL(path: "api/v1/planner/resources"))
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        return try await perform(request)
     }
 
     func getProjects(

@@ -65,9 +65,16 @@ private struct PlannerCalendarDateRange {
 
 private struct PlannerCalendarDayGroup: Identifiable {
     let date: Date
-    let events: [PlannerCalendarEvent]
+    let resourceGroups: [PlannerCalendarResourceGroup]
 
     var id: Date { date }
+}
+
+private struct PlannerCalendarResourceGroup: Identifiable {
+    let resource: PlannerCalendarResource?
+    let events: [PlannerCalendarEvent]
+
+    var id: String { resource.map { "resource-\($0.id)" } ?? "unassigned" }
 }
 
 struct PlannerCalendarView: View {
@@ -79,8 +86,10 @@ struct PlannerCalendarView: View {
     @State private var selectedDate = Date()
     @State private var period: PlannerCalendarPeriod = .week
     @State private var events: [PlannerCalendarEvent] = []
+    @State private var resources: [PlannerCalendarResource] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var resourceError: String?
 
     private let api = PlannerAPI()
 
@@ -253,6 +262,12 @@ struct PlannerCalendarView: View {
                                 .foregroundStyle(.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        if let resourceError {
+                            Text("Couldn’t load calendar resources: \(resourceError)")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         ForEach(groupedEvents) { group in
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(dayTitle(group.date))
@@ -260,11 +275,27 @@ struct PlannerCalendarView: View {
                                     .foregroundStyle(PlannerPalette.primary)
                                     .padding(.horizontal, 2)
 
-                                ForEach(group.events) { event in
-                                    NavigationLink(value: event.id) {
-                                        PlannerCalendarEventRow(event: event, locale: locale)
+                                ForEach(group.resourceGroups) { resourceGroup in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack(spacing: 8) {
+                                            Text(resourceGroup.resource?.name ?? "Unassigned resource")
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                            if let groupLabel = resourceGroup.resource?.groupLabel {
+                                                Text(groupLabel)
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        .padding(.horizontal, 2)
+
+                                        ForEach(resourceGroup.events) { event in
+                                            NavigationLink(value: event.id) {
+                                                PlannerCalendarEventRow(event: event, locale: locale)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
                                     }
-                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -285,9 +316,29 @@ struct PlannerCalendarView: View {
             calendar.startOfDay(for: max(event.start, selectedRange.start))
         }
         return grouped.keys.sorted().map { date in
-            PlannerCalendarDayGroup(
+            let dayEvents = (grouped[date] ?? []).sorted { $0.start < $1.start }
+            var resourceGroups = resources.compactMap { resource -> PlannerCalendarResourceGroup? in
+                let matchingEvents = dayEvents.filter { event in
+                    event.resourceID == resource.id
+                        || (event.resourceID == nil && event.resourceName == resource.name)
+                }
+                guard !matchingEvents.isEmpty else { return nil }
+                return PlannerCalendarResourceGroup(resource: resource, events: matchingEvents)
+            }
+            let unassignedEvents = dayEvents.filter { event in
+                !resources.contains { resource in
+                    event.resourceID == resource.id
+                        || (event.resourceID == nil && event.resourceName == resource.name)
+                }
+            }
+            if !unassignedEvents.isEmpty {
+                resourceGroups.append(
+                    PlannerCalendarResourceGroup(resource: nil, events: unassignedEvents)
+                )
+            }
+            return PlannerCalendarDayGroup(
                 date: date,
-                events: (grouped[date] ?? []).sorted { $0.start < $1.start }
+                resourceGroups: resourceGroups
             )
         }
     }
@@ -323,6 +374,7 @@ struct PlannerCalendarView: View {
     private func loadCalendar() async {
         guard let companyID = selectedCompanyID else {
             events = []
+            resources = []
             errorMessage = "Select a company to load its calendar."
             return
         }
@@ -345,6 +397,18 @@ struct PlannerCalendarView: View {
                         ($0.end > selectedRange.start || $0.start >= selectedRange.start)
                 }
                 .sorted { $0.start < $1.start }
+            do {
+                resources = try await api.getCalendarResources(
+                    session: session,
+                    companyID: companyID
+                )
+                resourceError = nil
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                resources = []
+                resourceError = error.localizedDescription
+            }
         } catch is CancellationError {
             return
         } catch {

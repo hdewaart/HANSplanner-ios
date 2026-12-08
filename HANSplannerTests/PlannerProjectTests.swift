@@ -79,7 +79,8 @@ final class PlannerProjectTests: XCTestCase {
           "project_nr": "2026007",
           "start": "2026-12-01T10:00:00.000Z",
           "end": "2026-12-01T12:30:00Z",
-          "resource": { "name": "Studio A", "category": "0" },
+          "resource_id": "16",
+          "resource": { "id": 16, "name": "Studio A", "category": "0" },
           "account": { "name": "Example client" },
           "type": "1",
           "completed": "0",
@@ -104,6 +105,7 @@ final class PlannerProjectTests: XCTestCase {
             XCTAssertEqual(decodedEvent.displayTitle, "Studio booking")
             XCTAssertEqual(decodedEvent.bookingNumber, "1204")
             XCTAssertEqual(decodedEvent.projectNumber, "2026007")
+            XCTAssertEqual(decodedEvent.resourceID, 16)
             XCTAssertEqual(decodedEvent.resourceName, "Studio A")
             XCTAssertEqual(decodedEvent.resourceCategory, 0)
             XCTAssertEqual(decodedEvent.accountName, "Example client")
@@ -112,6 +114,33 @@ final class PlannerProjectTests: XCTestCase {
             XCTAssertTrue(decodedEvent.maintenance)
             XCTAssertEqual(decodedEvent.updatedAt, "2026-11-30T12:00:00.000000Z")
         }
+    }
+
+    func testDecodesCalendarResourcesFromLaravelArray() throws {
+        let json = """
+        [
+          {
+            "id": "16",
+            "name": "Studio A",
+            "category": "0",
+            "position": 3,
+            "group_key": "custom:2:Studios",
+            "group_sort_key": "002:custom:2:Studios",
+            "group_label": "Studios"
+          }
+        ]
+        """.data(using: .utf8)!
+
+        let resources = try JSONDecoder().decode([PlannerCalendarResource].self, from: json)
+        let resource = try XCTUnwrap(resources.first)
+
+        XCTAssertEqual(resource.id, 16)
+        XCTAssertEqual(resource.name, "Studio A")
+        XCTAssertEqual(resource.category, 0)
+        XCTAssertEqual(resource.position, 3)
+        XCTAssertEqual(resource.groupKey, "custom:2:Studios")
+        XCTAssertEqual(resource.groupSortKey, "002:custom:2:Studios")
+        XCTAssertEqual(resource.groupLabel, "Studios")
     }
 
     func testCalendarFeedSkipsFractionalOperatorGridDuplicateIDs() throws {
