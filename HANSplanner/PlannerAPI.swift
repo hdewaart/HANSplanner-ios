@@ -569,16 +569,53 @@ private extension KeyedDecodingContainer {
     }
 }
 
+enum PlannerCalendarEventAppearance: Equatable {
+    case invoiced
+    case option
+    case completed
+    case createdToday
+    case scheduled
+    case agenda
+    case sharedAgenda
+    case maintenance
+    case employee
+    case employeeAbsence
+    case employeeBirthday
+    case deleted
+}
+
+private func plannerCalendarDurationMinutes(_ value: String?) -> Int {
+    guard let value else { return 0 }
+    let trimmedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    let parts = trimmedValue.split(separator: ":")
+    let minutes: Double?
+    if parts.count == 2 || parts.count == 3 {
+        guard let hours = Double(parts[0]), let minutePart = Double(parts[1]) else { return 0 }
+        minutes = hours * 60 + minutePart
+    } else {
+        minutes = Double(trimmedValue)
+    }
+    guard let minutes,
+          minutes.isFinite,
+          minutes >= 0,
+          minutes < Double(Int.max) else {
+        return 0
+    }
+    return Int(minutes)
+}
+
 struct PlannerCalendarEvent: Decodable, Identifiable {
     private struct ResourceSummary: Decodable {
         let id: Int?
         let name: String?
         let category: Int?
+        let birthday: String?
 
         enum CodingKeys: String, CodingKey {
             case id
             case name
             case category
+            case birthday
         }
 
         init(from decoder: Decoder) throws {
@@ -586,10 +623,12 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
                 id = try container.decodeFlexibleIntIfPresent(forKey: .id)
                 name = try container.decodeIfPresent(String.self, forKey: .name)
                 category = try container.decodeFlexibleIntIfPresent(forKey: .category)
+                birthday = try container.decodeFlexibleStringIfPresent(forKey: .birthday)
             } else if (try? decoder.unkeyedContainer()) != nil {
                 id = nil
                 name = nil
                 category = nil
+                birthday = nil
             } else {
                 throw DecodingError.typeMismatch(
                     ResourceSummary.self,
@@ -635,6 +674,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
     let start: Date
     let end: Date
     let resourceID: Int?
+    let assignedResources: String?
     let resourceName: String?
     let resourceCategory: Int?
     let accountName: String?
@@ -643,23 +683,22 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
     let eventType: Int?
     let completed: Bool
     let maintenance: Bool
+    let bookingOption: Bool
+    let invoiceStatus: String?
+    let created: Date?
+    let worktype: Int
+    let resourceBirthday: Date?
+    let bookedOperatorID: Int?
+    let enabled: Bool
     let updatedAt: String?
+    let leadTimeMinutes: Int
+    let bumperTimeMinutes: Int
+    let cleanupTimeMinutes: Int
 
     var displayTitle: String {
         [title, product, advertiser]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty } ?? "Calendar item"
-    }
-
-    var displayMetadata: [String] {
-        [
-            bookingNumber.map { "Booking #\($0)" },
-            projectNumber.map { "Project #\($0)" },
-            accountName,
-            resourceName
-        ]
-        .compactMap { $0 }
-        .filter { !$0.isEmpty }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -672,6 +711,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         case start
         case end
         case resourceID = "resource_id"
+        case assignedResources = "resources"
         case resource
         case account
         case descriptionText = "description"
@@ -679,7 +719,16 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         case eventType = "type"
         case completed
         case maintenance
+        case bookingOption = "option"
+        case invoiceStatus = "invoice_status"
+        case created
+        case worktype
+        case bookedOperatorID = "booked_operator_id"
+        case enabled
         case updatedAt = "updated_at"
+        case leadtime
+        case bumpertime
+        case cleanuptime
     }
 
     init(from decoder: Decoder) throws {
@@ -698,6 +747,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         end = try decodePlannerCalendarDate(container, forKey: .end)
         let resource = try container.decodeIfPresent(ResourceSummary.self, forKey: .resource)
         resourceID = try container.decodeFlexibleIntIfPresent(forKey: .resourceID) ?? resource?.id
+        assignedResources = try container.decodeFlexibleStringIfPresent(forKey: .assignedResources)
         resourceName = resource?.name
         resourceCategory = resource?.category
         accountName = try container.decodeIfPresent(NamedRelation.self, forKey: .account)?.name
@@ -705,7 +755,162 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         instructions = try container.decodeFlexibleStringIfPresent(forKey: .instructions)
         completed = try container.decodeFlexibleBoolIfPresent(forKey: .completed) ?? false
         maintenance = try container.decodeFlexibleBoolIfPresent(forKey: .maintenance) ?? false
+        bookingOption = try container.decodeFlexibleBoolIfPresent(forKey: .bookingOption) ?? false
+        invoiceStatus = try container.decodeFlexibleStringIfPresent(forKey: .invoiceStatus)
+        created = try decodeOptionalPlannerCalendarDate(container, forKey: .created)
+        worktype = try container.decodeFlexibleIntIfPresent(forKey: .worktype) ?? 0
+        resourceBirthday = resource?.birthday.flatMap(plannerCalendarDate)
+        bookedOperatorID = try container.decodeFlexibleIntIfPresent(forKey: .bookedOperatorID)
+        enabled = try container.decodeFlexibleBoolIfPresent(forKey: .enabled) ?? true
         updatedAt = try container.decodeFlexibleStringIfPresent(forKey: .updatedAt)
+        leadTimeMinutes = plannerCalendarDurationMinutes(
+            try container.decodeFlexibleStringIfPresent(forKey: .leadtime)
+        )
+        bumperTimeMinutes = plannerCalendarDurationMinutes(
+            try container.decodeFlexibleStringIfPresent(forKey: .bumpertime)
+        )
+        cleanupTimeMinutes = plannerCalendarDurationMinutes(
+            try container.decodeFlexibleStringIfPresent(forKey: .cleanuptime)
+        )
+    }
+
+    var assignedResourceIDs: Set<Int> {
+        var ids = Set([resourceID].compactMap { $0 })
+        let additionalIDs = (assignedResources ?? "")
+            .split(separator: ",")
+            .compactMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        ids.formUnion(additionalIDs)
+        return ids
+    }
+
+    var plainInstructions: String? {
+        guard let instructions else { return nil }
+        let text = plannerPlainCalendarText(instructions)
+        return text.isEmpty ? nil : text
+    }
+
+    var displayBookingTitle: String {
+        let eventTitle = [title, product, advertiser]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " / ")
+        let bookingReference = bookingNumber.flatMap { value -> String? in
+            guard let number = Int(value), number > 0 else { return nil }
+            return "B#\(number)"
+        }
+        let projectReference = projectNumber.flatMap { value -> String? in
+            guard let number = Int(value), number > 0 else { return nil }
+            return "P#\(number)"
+        }
+        let mainTitle = eventTitle.isEmpty ? (bookingReference ?? "Calendar item") : eventTitle
+        let additionalBookingReference = eventTitle.isEmpty ? nil : bookingReference
+        return ([mainTitle, additionalBookingReference, projectReference]
+            .compactMap { $0 })
+            .joined(separator: " ")
+    }
+
+    var timelineTitle: String? {
+        switch eventType ?? -1 {
+        case 1:
+            return displayBookingTitle
+        case 2, 3, 5:
+            return nil
+        default:
+            return displayTitle
+        }
+    }
+
+    var timelineDetail: String? {
+        switch eventType ?? -1 {
+        case 1:
+            return accountName
+        case 2:
+            return plainInstructions ?? "Calendar item"
+        case 3:
+            let name = resourceName ?? "Calendar item"
+            let status: String?
+            if let resourceBirthday, plannerCalendarDatesShareMonthAndDay(resourceBirthday, start) {
+                status = "Birthday"
+            } else {
+                switch worktype {
+                case 0: status = nil
+                case 1: status = "Vacation"
+                case 2: status = "Ill"
+                default: status = "Other"
+                }
+            }
+            return status.map { "\(name) · \($0)" } ?? name
+        case 5:
+            return displayBookingTitle
+        default:
+            return descriptionText
+        }
+    }
+
+    var detailsTitle: String {
+        switch eventType ?? -1 {
+        case 1, 5:
+            return displayBookingTitle
+        case 3:
+            return resourceName ?? displayTitle
+        default:
+            return displayTitle
+        }
+    }
+
+    func calendarAppearance(today: Date) -> PlannerCalendarEventAppearance? {
+        guard enabled else { return .deleted }
+        switch eventType ?? -1 {
+        case 1, 5:
+            if let invoiceStatus, invoiceStatus != "not_invoiced" { return .invoiced }
+            if bookingOption && !completed { return .option }
+            if completed { return .completed }
+            if let created, Calendar.current.isDate(created, inSameDayAs: today) { return .createdToday }
+            return .scheduled
+        case 2:
+            if maintenance { return .maintenance }
+            if (assignedResources ?? "").contains(",") { return .sharedAgenda }
+            return .agenda
+        case 3:
+            if let resourceBirthday, plannerCalendarDatesShareMonthAndDay(resourceBirthday, start) {
+                return .employeeBirthday
+            }
+            return worktype == 0 ? .employee : .employeeAbsence
+        default:
+            return nil
+        }
+    }
+
+    func calendarStatusText(today: Date) -> String {
+        guard let appearance = calendarAppearance(today: today) else {
+            return "Scheduled"
+        }
+        switch appearance {
+        case .invoiced:
+            return "Invoiced"
+        case .option:
+            return "Option"
+        case .completed:
+            return "Completed"
+        case .createdToday:
+            return "Created today"
+        case .scheduled:
+            return "Scheduled"
+        case .agenda:
+            return "Agenda"
+        case .sharedAgenda:
+            return "Shared agenda"
+        case .maintenance:
+            return "Maintenance"
+        case .employee:
+            return "Employee"
+        case .employeeAbsence:
+            return "Employee absence"
+        case .employeeBirthday:
+            return "Birthday"
+        case .deleted:
+            return "Deleted"
+        }
     }
 }
 
@@ -817,6 +1022,76 @@ private func decodePlannerCalendarDate<Key: CodingKey>(
         in: container,
         debugDescription: "Expected an ISO-8601 date string."
     )
+}
+
+private func decodeOptionalPlannerCalendarDate<Key: CodingKey>(
+    _ container: KeyedDecodingContainer<Key>,
+    forKey key: Key
+) throws -> Date? {
+    guard let value = try container.decodeFlexibleStringIfPresent(forKey: key) else {
+        return nil
+    }
+    return plannerCalendarDate(value)
+}
+
+private func plannerCalendarDate(_ value: String) -> Date? {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.isLenient = false
+    if value.range(
+        of: #"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2})?$"#,
+        options: .regularExpression
+    ) != nil {
+        formatter.timeZone = .current
+        for format in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: value) {
+                return date
+            }
+        }
+        return nil
+    }
+    guard value.range(
+        of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?(?:Z|[+-]\d{2}:\d{2})$"#,
+        options: .regularExpression
+    ) != nil else {
+        return nil
+    }
+    for format in ["yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX"] {
+        formatter.dateFormat = format
+        if let date = formatter.date(from: value) {
+            return date
+        }
+    }
+    return nil
+}
+
+private func plannerPlainCalendarText(_ value: String) -> String {
+    let breaks = value.replacingOccurrences(
+        of: #"(?i)<br\s*/?>|</(?:p|div|li)\s*>"#,
+        with: "\n",
+        options: .regularExpression
+    )
+    let withoutTags = breaks.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+    let decoded = withoutTags
+        .replacingOccurrences(of: "&nbsp;", with: " ")
+        .replacingOccurrences(of: "&amp;", with: "&")
+        .replacingOccurrences(of: "&lt;", with: "<")
+        .replacingOccurrences(of: "&gt;", with: ">")
+        .replacingOccurrences(of: "&quot;", with: "\"")
+        .replacingOccurrences(of: "&#39;", with: "'")
+    return decoded
+        .components(separatedBy: .newlines)
+        .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        .joined(separator: "\n")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+private func plannerCalendarDatesShareMonthAndDay(_ lhs: Date, _ rhs: Date) -> Bool {
+    let calendar = Calendar.current
+    return calendar.component(.month, from: lhs) == calendar.component(.month, from: rhs)
+        && calendar.component(.day, from: lhs) == calendar.component(.day, from: rhs)
 }
 
 enum PlannerAPIError: LocalizedError {
@@ -939,6 +1214,57 @@ struct PlannerAPI {
         request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
         let envelope: PlannerCalendarEventsEnvelope = try await perform(request)
         return envelope.events.filter { $0.eventType != 0 }
+    }
+
+    func updateCalendarEvent(
+        session: PlannerSession,
+        companyID: Int,
+        event: PlannerCalendarEvent,
+        start: Date,
+        end: Date
+    ) async throws {
+        guard let resourceID = event.resourceID else {
+            throw PlannerAPIError.requestFailed("This Calendar item has no resource assignment; reload before changing it.")
+        }
+
+        var payload: [String: Any] = [
+            "booked_start": Self.apiDateString(start),
+            "booked_end": Self.apiDateString(end),
+            "type": event.eventType ?? 0,
+            "resource_id": resourceID,
+            "resources": event.assignedResources.flatMap { $0.isEmpty ? nil : $0 } ?? String(resourceID),
+            "leadtime": Self.apiDurationString(event.leadTimeMinutes),
+            "bumpertime": Self.apiDurationString(event.bumperTimeMinutes),
+            "cleanuptime": Self.apiDurationString(event.cleanupTimeMinutes)
+        ]
+        if (event.eventType ?? -1) == 1 || (event.eventType ?? -1) == 5 {
+            guard let bookingNumber = event.bookingNumber.flatMap({ Int($0) }),
+                  bookingNumber > 0,
+                  let projectNumber = event.projectNumber.flatMap({ Int($0) }),
+                  projectNumber > 0 else {
+                throw PlannerAPIError.requestFailed(
+                    "This booking is missing a required reference number; reload before changing it."
+                )
+            }
+            payload["book_nr"] = bookingNumber
+            payload["project_nr"] = projectNumber
+        }
+        let body = try versionedMutationPayload(
+            payload,
+            updatedAt: event.updatedAt,
+            recordName: "Calendar item"
+        )
+        var request = URLRequest(url: try makeURL(path: "api/v1/planner/events/\(event.id)"))
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let _: MessageEnvelope = try await perform(request)
     }
 
     func getCalendarResources(
@@ -1343,6 +1669,11 @@ struct PlannerAPI {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
         return formatter.string(from: date)
+    }
+
+    private static func apiDurationString(_ minutes: Int) -> String {
+        let duration = max(0, minutes)
+        return String(format: "%02d:%02d", duration / 60, duration % 60)
     }
 
     private func perform<Response: Decodable>(_ request: URLRequest) async throws -> Response {

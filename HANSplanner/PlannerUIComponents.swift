@@ -3,6 +3,7 @@ import UIKit
 
 enum PlannerPalette {
     static let primary = Color(red: 0.145, green: 0.388, blue: 0.922)
+    static let calendarOperatorBar = Color.red.opacity(0.5)
     static let confirmedFill = Color(red: 0.004, green: 0.400, blue: 0.188)
     static let confirmedText = Color(red: 0.863, green: 0.988, blue: 0.906)
     static let unconfirmedFill = Color(red: 0.537, green: 0.294, blue: 0)
@@ -31,6 +32,51 @@ enum PlannerPalette {
             ? Color(red: 0.294, green: 0.337, blue: 0.392)
             : Color(red: 0.820, green: 0.843, blue: 0.882)
     }
+
+    static func calendarEventColors(
+        for appearance: PlannerCalendarEventAppearance
+    ) -> PlannerCalendarEventColors {
+        switch appearance {
+        case .invoiced:
+            return PlannerCalendarEventColors(fill: color(hex: 0x6E6E6E), border: color(hex: 0x484848), content: .white)
+        case .option:
+            return PlannerCalendarEventColors(fill: color(hex: 0x3A743A), border: color(hex: 0x244E24), content: .white)
+        case .completed:
+            return PlannerCalendarEventColors(fill: color(hex: 0xC7C7C7), border: color(hex: 0x999999), content: .black)
+        case .createdToday:
+            return PlannerCalendarEventColors(fill: color(hex: 0x578BAE), border: color(hex: 0x285A73), content: .white)
+        case .scheduled:
+            return PlannerCalendarEventColors(fill: color(hex: 0xC8C271), border: color(hex: 0x797500), content: .black)
+        case .agenda:
+            return PlannerCalendarEventColors(fill: color(hex: 0x939393), border: color(hex: 0x3A3A3A), content: .white)
+        case .sharedAgenda:
+            return PlannerCalendarEventColors(fill: color(hex: 0xAA5590), border: color(hex: 0x773350), content: .white)
+        case .maintenance:
+            return PlannerCalendarEventColors(fill: color(hex: 0xAE4947), border: color(hex: 0x7F1B19), content: .white)
+        case .employee:
+            return PlannerCalendarEventColors(fill: color(hex: 0xB6C7AF), border: color(hex: 0x809D81), content: .black)
+        case .employeeAbsence:
+            return PlannerCalendarEventColors(fill: color(hex: 0xC35C5D), border: color(hex: 0xA94B4B), content: .black)
+        case .employeeBirthday:
+            return PlannerCalendarEventColors(fill: color(hex: 0xFCF6D2), border: color(hex: 0xC9A900), content: .black)
+        case .deleted:
+            return PlannerCalendarEventColors(fill: color(hex: 0xFFE6E6), border: color(hex: 0xDC2626), content: .black)
+        }
+    }
+
+    private static func color(hex: UInt32) -> Color {
+        Color(
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255
+        )
+    }
+}
+
+struct PlannerCalendarEventColors {
+    let fill: Color
+    let border: Color
+    let content: Color
 }
 
 struct PlannerFormSectionTitle: View {

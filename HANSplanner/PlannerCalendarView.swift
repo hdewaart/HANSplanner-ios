@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum PlannerCalendarPeriod: String, CaseIterable, Identifiable {
+enum PlannerCalendarPeriod: String, CaseIterable, Identifiable {
     case day
     case week
     case month
@@ -63,20 +63,6 @@ private struct PlannerCalendarDateRange {
     let end: Date
 }
 
-private struct PlannerCalendarDayGroup: Identifiable {
-    let date: Date
-    let resourceGroups: [PlannerCalendarResourceGroup]
-
-    var id: Date { date }
-}
-
-private struct PlannerCalendarResourceGroup: Identifiable {
-    let resource: PlannerCalendarResource?
-    let events: [PlannerCalendarEvent]
-
-    var id: String { resource.map { "resource-\($0.id)" } ?? "unassigned" }
-}
-
 struct PlannerCalendarView: View {
     let session: PlannerSession
 
@@ -90,6 +76,9 @@ struct PlannerCalendarView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var resourceError: String?
+    @State private var calendarMutationError: String?
+    @State private var isSavingCalendarEvent = false
+    @State private var navigationPath = NavigationPath()
 
     private let api = PlannerAPI()
 
@@ -113,7 +102,7 @@ struct PlannerCalendarView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             VStack(spacing: 12) {
                 dateControls
                     .padding(.horizontal, 16)
@@ -164,6 +153,19 @@ struct PlannerCalendarView: View {
                 await loadCalendar()
             }
         }
+        .alert(
+            "Couldn’t update calendar item",
+            isPresented: Binding(
+                get: { calendarMutationError != nil },
+                set: { if !$0 { calendarMutationError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {
+                calendarMutationError = nil
+            }
+        } message: {
+            Text(calendarMutationError ?? "")
+        }
     }
 
     private var dateControls: some View {
@@ -211,7 +213,13 @@ struct PlannerCalendarView: View {
         Menu {
             ForEach(session.companies) { company in
                 Button {
-                    selectedCompanyID = company.id
+                    if company.id != selectedCompanyID {
+                        events = []
+                        resources = []
+                        errorMessage = nil
+                        resourceError = nil
+                        selectedCompanyID = company.id
+                    }
                 } label: {
                     if company.id == selectedCompanyID {
                         Label(company.name, systemImage: "checkmark")
@@ -231,7 +239,7 @@ struct PlannerCalendarView: View {
 
     private var eventContent: some View {
         ScrollView {
-            Group {
+            VStack(alignment: .leading, spacing: 12) {
                 if isLoading && events.isEmpty {
                     ProgressView("Loading calendar…")
                         .frame(maxWidth: .infinity, minHeight: 180)
@@ -255,91 +263,39 @@ struct PlannerCalendarView: View {
                     )
                     .frame(minHeight: 220)
                 } else {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        if let errorMessage {
-                            Text(errorMessage)
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        if let resourceError {
-                            Text("Couldn’t load calendar resources: \(resourceError)")
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        ForEach(groupedEvents) { group in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(dayTitle(group.date))
-                                    .font(.headline)
-                                    .foregroundStyle(PlannerPalette.primary)
-                                    .padding(.horizontal, 2)
-
-                                ForEach(group.resourceGroups) { resourceGroup in
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        HStack(spacing: 8) {
-                                            Text(resourceGroup.resource?.name ?? "Unassigned resource")
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(.primary)
-                                            if let groupLabel = resourceGroup.resource?.groupLabel {
-                                                Text(groupLabel)
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        }
-                                        .padding(.horizontal, 2)
-
-                                        ForEach(resourceGroup.events) { event in
-                                            NavigationLink(value: event.id) {
-                                                PlannerCalendarEventRow(event: event, locale: locale)
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+                    if let resourceError {
+                        Text("Couldn’t load calendar resources: \(resourceError)")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                    if isSavingCalendarEvent {
+                        ProgressView("Saving calendar item…")
+                            .frame(maxWidth: .infinity)
+                    }
+                    PlannerCalendarTimeline(
+                        events: events,
+                        resources: resources,
+                        period: period,
+                        start: selectedRange.start,
+                        end: selectedRange.end,
+                        locale: locale,
+                        isSaving: isSavingCalendarEvent,
+                        onEventSelected: { navigationPath.append($0.id) },
+                        onEventTimeChange: { event, start, end in
+                            await saveCalendarEvent(event, start: start, end: end)
+                        }
+                    )
                 }
             }
+            .padding(.vertical, 8)
         }
         .refreshable {
             await loadCalendar()
-        }
-    }
-
-    private var groupedEvents: [PlannerCalendarDayGroup] {
-        let calendar = Calendar.current
-        let grouped = Dictionary(grouping: events) { event in
-            calendar.startOfDay(for: max(event.start, selectedRange.start))
-        }
-        return grouped.keys.sorted().map { date in
-            let dayEvents = (grouped[date] ?? []).sorted { $0.start < $1.start }
-            var resourceGroups = resources.compactMap { resource -> PlannerCalendarResourceGroup? in
-                let matchingEvents = dayEvents.filter { event in
-                    event.resourceID == resource.id
-                        || (event.resourceID == nil && event.resourceName == resource.name)
-                }
-                guard !matchingEvents.isEmpty else { return nil }
-                return PlannerCalendarResourceGroup(resource: resource, events: matchingEvents)
-            }
-            let unassignedEvents = dayEvents.filter { event in
-                !resources.contains { resource in
-                    event.resourceID == resource.id
-                        || (event.resourceID == nil && event.resourceName == resource.name)
-                }
-            }
-            if !unassignedEvents.isEmpty {
-                resourceGroups.append(
-                    PlannerCalendarResourceGroup(resource: nil, events: unassignedEvents)
-                )
-            }
-            return PlannerCalendarDayGroup(
-                date: date,
-                resourceGroups: resourceGroups
-            )
         }
     }
 
@@ -359,10 +315,6 @@ struct PlannerCalendarView: View {
         }
     }
 
-    private func dayTitle(_ date: Date) -> String {
-        "\(weekdayTitle(date)), \(PlannerDateFormatting.displayDate(date, locale: locale))"
-    }
-
     private func weekdayTitle(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
@@ -376,11 +328,13 @@ struct PlannerCalendarView: View {
             events = []
             resources = []
             errorMessage = "Select a company to load its calendar."
+            resourceError = nil
             return
         }
 
         isLoading = true
         errorMessage = nil
+        resourceError = nil
         defer { isLoading = false }
 
         do {
@@ -415,67 +369,33 @@ struct PlannerCalendarView: View {
             errorMessage = error.localizedDescription
         }
     }
-}
 
-private struct PlannerCalendarEventRow: View {
-    let event: PlannerCalendarEvent
-    let locale: Locale
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text("\(timeText(event.start)) – \(timeText(event.end))")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 72, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(event.displayTitle)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if !event.displayMetadata.isEmpty {
-                    Text(event.displayMetadata.joined(separator: " · "))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                HStack(spacing: 8) {
-                    if event.completed {
-                        Label("Completed", systemImage: "checkmark.circle.fill")
-                    }
-                    if event.maintenance {
-                        Label("Maintenance", systemImage: "wrench.and.screwdriver.fill")
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
+    private func saveCalendarEvent(
+        _ event: PlannerCalendarEvent,
+        start: Date,
+        end: Date
+    ) async {
+        guard !isSavingCalendarEvent else { return }
+        guard let companyID = selectedCompanyID else {
+            calendarMutationError = "Select a company before updating this calendar item."
+            return
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            PlannerPalette.cardFill(for: colorScheme),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-        )
-        .overlay(alignment: .leading) {
-            Capsule()
-                .fill(PlannerPalette.primary)
-                .frame(width: 3)
-                .padding(.vertical, 10)
-        }
-        .accessibilityElement(children: .combine)
-    }
 
-    private func timeText(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
-        return formatter.string(from: date)
+        isSavingCalendarEvent = true
+        defer { isSavingCalendarEvent = false }
+        do {
+            try await api.updateCalendarEvent(
+                session: session,
+                companyID: companyID,
+                event: event,
+                start: start,
+                end: end
+            )
+            await loadCalendar()
+        } catch {
+            await loadCalendar()
+            calendarMutationError = error.localizedDescription
+        }
     }
 }
 
@@ -488,17 +408,14 @@ private struct PlannerCalendarEventDetailsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 PlannerDetailCard(title: "Event") {
-                    PlannerDetailRow(label: "Title", value: event.displayTitle)
+                    PlannerDetailRow(label: "Title", value: event.detailsTitle)
                     PlannerDetailRow(label: "Start", value: dateTime(event.start))
                     PlannerDetailRow(label: "End", value: dateTime(event.end))
                     PlannerDetailRow(label: "Booking number", value: event.bookingNumber ?? "")
                     PlannerDetailRow(label: "Project number", value: event.projectNumber ?? "")
                     PlannerDetailRow(label: "Resource", value: event.resourceName ?? "")
                     PlannerDetailRow(label: "Account", value: event.accountName ?? "")
-                    PlannerDetailRow(
-                        label: "Status",
-                        value: event.maintenance ? "Maintenance" : (event.completed ? "Completed" : "Scheduled")
-                    )
+                    PlannerDetailRow(label: "Status", value: event.calendarStatusText(today: Date()))
                 }
 
                 if let description = event.descriptionText, !description.isEmpty {
@@ -507,7 +424,7 @@ private struct PlannerCalendarEventDetailsView: View {
                     }
                 }
 
-                if let instructions = event.instructions, !instructions.isEmpty {
+                if let instructions = event.plainInstructions {
                     PlannerDetailCard(title: "Instructions") {
                         PlannerDetailRow(label: "Details", value: instructions)
                     }
@@ -515,7 +432,7 @@ private struct PlannerCalendarEventDetailsView: View {
             }
             .padding(16)
         }
-        .navigationTitle(event.displayTitle)
+        .navigationTitle(event.detailsTitle)
         .navigationBarTitleDisplayMode(.inline)
     }
 

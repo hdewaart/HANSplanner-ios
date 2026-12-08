@@ -1,0 +1,777 @@
+import SwiftUI
+
+func plannerCalendarEventHeight(for eventType: Int?) -> CGFloat {
+    switch eventType ?? -1 {
+    case 2, 3, 5:
+        return 20
+    default:
+        return 44
+    }
+}
+
+enum PlannerCalendarTimelineDragMode {
+    case move
+    case resizeStart
+    case resizeEnd
+}
+
+func plannerCalendarTimelineChangedRange(
+    period: PlannerCalendarPeriod,
+    start: Date,
+    end: Date,
+    mode: PlannerCalendarTimelineDragMode,
+    deltaX: CGFloat,
+    columnWidth: CGFloat
+) -> (start: Date, end: Date)? {
+    guard deltaX.isFinite, columnWidth > 0 else { return nil }
+    let newStart: Date
+    let newEnd: Date
+    if period == .day {
+        let minutes = Int((deltaX / columnWidth * 60 / 15).rounded()) * 15
+        let delta = TimeInterval(minutes * 60)
+        switch mode {
+        case .move:
+            newStart = start.addingTimeInterval(delta)
+            newEnd = end.addingTimeInterval(delta)
+        case .resizeStart:
+            newStart = start.addingTimeInterval(delta)
+            newEnd = end
+        case .resizeEnd:
+            newStart = start
+            newEnd = end.addingTimeInterval(delta)
+        }
+    } else {
+        let days = Int((deltaX / columnWidth).rounded())
+        let calendar = Calendar.current
+        switch mode {
+        case .move:
+            newStart = calendar.date(byAdding: .day, value: days, to: start) ?? start
+            newEnd = calendar.date(byAdding: .day, value: days, to: end) ?? end
+        case .resizeStart:
+            newStart = calendar.date(byAdding: .day, value: days, to: start) ?? start
+            newEnd = end
+        case .resizeEnd:
+            newStart = start
+            newEnd = calendar.date(byAdding: .day, value: days, to: end) ?? end
+        }
+    }
+    guard newEnd > newStart else { return nil }
+    return (newStart, newEnd)
+}
+
+struct PlannerCalendarTimelineAxis {
+    let period: PlannerCalendarPeriod
+    let start: Date
+    let end: Date
+
+    var columnWidth: CGFloat {
+        switch period {
+        case .day: 120
+        case .week: 124
+        case .month: 80
+        }
+    }
+
+    var columnCount: Int {
+        if period == .day {
+            return max(1, Int(ceil(end.timeIntervalSince(start) / 3_600)))
+        }
+        return max(1, Calendar.current.dateComponents([.day], from: start, to: end).day ?? 1)
+    }
+
+    var contentWidth: CGFloat {
+        CGFloat(columnCount) * columnWidth
+    }
+
+    func date(atColumn index: Int) -> Date {
+        if period == .day {
+            return start.addingTimeInterval(Double(index) * 3_600)
+        }
+        return Calendar.current.date(byAdding: .day, value: index, to: start) ?? start
+    }
+
+    func eventBounds(for event: PlannerCalendarEvent) -> (x: CGFloat, width: CGFloat)? {
+        eventBounds(start: event.start, end: event.end)
+    }
+
+    func eventBounds(start eventStart: Date, end eventEnd: Date) -> (x: CGFloat, width: CGFloat)? {
+        guard eventEnd > eventStart, eventEnd > start, eventStart < end else { return nil }
+        if period == .day {
+            let clippedStart = max(start, eventStart)
+            let clippedEnd = min(end, eventEnd)
+            guard clippedEnd > clippedStart else { return nil }
+            let x = CGFloat(clippedStart.timeIntervalSince(start) / 3_600) * columnWidth
+            let width = CGFloat(clippedEnd.timeIntervalSince(clippedStart) / 3_600) * columnWidth
+            return (x, min(max(24, width), contentWidth - x))
+        }
+
+        let calendar = Calendar.current
+        let firstDay = calendar.startOfDay(for: start)
+        let eventStartDay = calendar.startOfDay(for: eventStart)
+        let eventEndDay = calendar.startOfDay(for: eventEnd)
+        let startColumn = calendar.dateComponents([.day], from: firstDay, to: eventStartDay).day ?? 0
+        let endColumn = calendar.dateComponents([.day], from: firstDay, to: eventEndDay).day ?? 0
+        let endExclusive = endColumn + (eventEnd > eventEndDay ? 1 : 0)
+        let clippedStart = max(0, startColumn)
+        let clippedEnd = min(columnCount, max(clippedStart + 1, endExclusive))
+        guard clippedStart < columnCount, clippedEnd > clippedStart else { return nil }
+        return (
+            CGFloat(clippedStart) * columnWidth,
+            CGFloat(clippedEnd - clippedStart) * columnWidth
+        )
+    }
+}
+
+private struct PlannerCalendarTimelineRow: Identifiable {
+    enum Content {
+        case group(String)
+        case resource(PlannerCalendarResource, [PlannerCalendarEvent])
+        case unassigned([PlannerCalendarEvent])
+    }
+
+    let id: String
+    let content: Content
+}
+
+private struct PlannerCalendarTimelineBlock: Identifiable {
+    let event: PlannerCalendarEvent
+    let x: CGFloat
+    let y: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+
+    var id: String {
+        "\(event.id)-\(event.resourceID ?? -1)-\(event.start.timeIntervalSince1970)"
+    }
+}
+
+private struct PlannerCalendarTimelineExtensionBand: Identifiable {
+    enum Kind: String {
+        case lead
+        case bumper
+        case cleanup
+    }
+
+    let kind: Kind
+    let start: Date
+    let end: Date
+
+    var id: String { kind.rawValue }
+}
+
+private struct PlannerCalendarTimelineDragState {
+    let eventID: Int
+    let mode: PlannerCalendarTimelineDragMode
+    let translationX: CGFloat
+}
+
+struct PlannerCalendarTimeline: View {
+    let events: [PlannerCalendarEvent]
+    let resources: [PlannerCalendarResource]
+    let period: PlannerCalendarPeriod
+    let start: Date
+    let end: Date
+    let locale: Locale
+    let isSaving: Bool
+    let onEventSelected: (PlannerCalendarEvent) -> Void
+    let onEventTimeChange: (PlannerCalendarEvent, Date, Date) async -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var activeDrag: PlannerCalendarTimelineDragState?
+
+    private let resourceColumnWidth: CGFloat = 120
+    private let headerHeight: CGFloat = 44
+    private let trackGap: CGFloat = 2
+    private let rowVerticalPadding: CGFloat = 6
+
+    private var weekCalendar: Calendar {
+        var calendar = Calendar.current
+        calendar.firstWeekday = 2
+        calendar.minimumDaysInFirstWeek = 4
+        return calendar
+    }
+
+    private var axis: PlannerCalendarTimelineAxis {
+        PlannerCalendarTimelineAxis(period: period, start: start, end: end)
+    }
+
+    private var rows: [PlannerCalendarTimelineRow] {
+        let sortedResources = resources.enumerated()
+            .sorted { left, right in
+                let leftSortKey = left.element.groupSortKey ?? "\u{10FFFF}"
+                let rightSortKey = right.element.groupSortKey ?? "\u{10FFFF}"
+                if leftSortKey != rightSortKey {
+                    return leftSortKey < rightSortKey
+                }
+                let leftPosition = left.element.position ?? left.offset
+                let rightPosition = right.element.position ?? right.offset
+                return leftPosition == rightPosition ? left.offset < right.offset : leftPosition < rightPosition
+            }
+            .map(\.element)
+
+        var result: [PlannerCalendarTimelineRow] = []
+        var previousGroupKey: String?
+        for resource in sortedResources {
+            let groupKey = resource.groupKey ?? resource.groupLabel ?? "category:\(resource.category ?? -1)"
+            if groupKey != previousGroupKey {
+                let label = resource.groupLabel ?? "Resources"
+                result.append(
+                    PlannerCalendarTimelineRow(
+                        id: "group-\(groupKey)",
+                        content: .group(label)
+                    )
+                )
+                previousGroupKey = groupKey
+            }
+            let resourceEvents = events.filter { event in
+                event.assignedResourceIDs.contains(resource.id)
+                    || (event.resourceID == nil && event.resourceName == resource.name)
+            }
+            result.append(
+                PlannerCalendarTimelineRow(
+                    id: "resource-\(resource.id)",
+                    content: .resource(resource, resourceEvents)
+                )
+            )
+        }
+
+        let knownResourceIDs = Set(sortedResources.map(\.id))
+        let unassignedEvents = events.filter { event in
+            !event.assignedResourceIDs.contains(where: knownResourceIDs.contains)
+                && !sortedResources.contains { event.resourceName == $0.name }
+        }
+        if !unassignedEvents.isEmpty {
+            result.append(
+                PlannerCalendarTimelineRow(
+                    id: "unassigned",
+                    content: .unassigned(unassignedEvents)
+                )
+            )
+        }
+        return result
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                Text("Resource")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: resourceColumnWidth, height: headerHeight, alignment: .leading)
+                    .padding(.leading, 10)
+                    .background(PlannerPalette.surface(for: colorScheme))
+
+                ForEach(rows) { row in
+                    resourceLabel(for: row)
+                }
+            }
+
+            ScrollView(.horizontal) {
+                VStack(spacing: 0) {
+                    timelineHeader
+                    ForEach(rows) { row in
+                        timelineRow(for: row)
+                    }
+                }
+                .frame(width: axis.contentWidth, alignment: .leading)
+            }
+            .scrollIndicators(.visible)
+        }
+        .background(PlannerPalette.background(for: colorScheme))
+    }
+
+    private var timelineHeader: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<axis.columnCount, id: \.self) { index in
+                let date = axis.date(atColumn: index)
+                VStack(spacing: 1) {
+                    if period == .month && weekCalendar.component(.weekday, from: date) == 2 {
+                        Text("W\(weekCalendar.component(.weekOfYear, from: date))")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(columnTitle(date))
+                        .font(.system(size: period == .month ? 10 : 11, weight: .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .frame(width: axis.columnWidth, height: headerHeight)
+                .background(PlannerPalette.surface(for: colorScheme))
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(PlannerPalette.outline(for: colorScheme).opacity(0.5))
+                        .frame(width: 1)
+                }
+            }
+        }
+        .frame(height: headerHeight)
+    }
+
+    @ViewBuilder
+    private func resourceLabel(for row: PlannerCalendarTimelineRow) -> some View {
+        switch row.content {
+        case let .group(label):
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PlannerPalette.primary)
+                .lineLimit(1)
+                .frame(width: resourceColumnWidth, height: 30, alignment: .leading)
+                .padding(.leading, 10)
+                .background(PlannerPalette.surface(for: colorScheme))
+        case let .resource(resource, rowEvents):
+            Text(resource.name)
+                .font(.caption)
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .padding(.horizontal, 8)
+                .frame(width: resourceColumnWidth, height: rowHeight(for: rowEvents), alignment: .leading)
+                .background(PlannerPalette.cardFill(for: colorScheme))
+        case let .unassigned(rowEvents):
+            Text("Unassigned")
+                .font(.caption)
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .padding(.horizontal, 8)
+                .frame(width: resourceColumnWidth, height: rowHeight(for: rowEvents), alignment: .leading)
+                .background(PlannerPalette.cardFill(for: colorScheme))
+        }
+    }
+
+    @ViewBuilder
+    private func timelineRow(for row: PlannerCalendarTimelineRow) -> some View {
+        switch row.content {
+        case .group:
+            Rectangle()
+                .fill(PlannerPalette.surface(for: colorScheme))
+                .frame(height: 30)
+                .overlay(alignment: .bottom) {
+                    PlannerPalette.outline(for: colorScheme).opacity(0.5).frame(height: 1)
+                }
+        case let .resource(resource, rowEvents):
+            let operatorBookings = period == .day && resource.category == 1
+                ? events.filter { $0.bookedOperatorID == resource.id && ($0.eventType ?? -1) != 0 }
+                : []
+            timelineLane(rowEvents: rowEvents, operatorBookings: operatorBookings)
+        case let .unassigned(rowEvents):
+            timelineLane(rowEvents: rowEvents, operatorBookings: [])
+        }
+    }
+
+    private func timelineLane(
+        rowEvents: [PlannerCalendarEvent],
+        operatorBookings: [PlannerCalendarEvent]
+    ) -> some View {
+        let blocks = timelineBlocks(for: rowEvents)
+        let height = rowHeight(for: rowEvents)
+        return ZStack(alignment: .topLeading) {
+            HStack(spacing: 0) {
+                ForEach(0..<axis.columnCount, id: \.self) { index in
+                    let weekend = period != .day && [1, 7].contains(
+                        Calendar.current.component(.weekday, from: axis.date(atColumn: index))
+                    )
+                    Rectangle()
+                        .fill(
+                            weekend
+                                ? PlannerPalette.surface(for: colorScheme).opacity(0.7)
+                                : PlannerPalette.background(for: colorScheme)
+                        )
+                        .frame(width: axis.columnWidth, height: height)
+                        .overlay(alignment: .leading) {
+                            PlannerPalette.outline(for: colorScheme)
+                                .opacity(0.45)
+                                .frame(width: 1)
+                        }
+                }
+            }
+            ForEach(blocks) { block in
+                let range = activeRange(for: block)
+                ForEach(
+                    extensionBands(
+                        for: block.event,
+                        start: range?.start ?? block.event.start,
+                        end: range?.end ?? block.event.end
+                    )
+                ) { band in
+                    if let bounds = axis.eventBounds(start: band.start, end: band.end) {
+                        extensionBandView(band, event: block.event)
+                            .frame(width: bounds.width, height: block.height)
+                            .offset(x: bounds.x, y: block.y)
+                    }
+                }
+            }
+            ForEach(blocks) { block in
+                let dragState = activeDrag.flatMap { $0.eventID == block.event.id ? $0 : nil }
+                let dragRange = dragState.flatMap {
+                    plannerCalendarTimelineChangedRange(
+                        period: period,
+                        start: block.event.start,
+                        end: block.event.end,
+                        mode: $0.mode,
+                        deltaX: $0.translationX,
+                        columnWidth: axis.columnWidth
+                    )
+                }
+                let draggedBounds = dragRange.flatMap { axis.eventBounds(start: $0.start, end: $0.end) }
+                if let dragRange {
+                    if let draggedBounds {
+                        positionedEventBlock(
+                            block,
+                            x: draggedBounds.x,
+                            width: draggedBounds.width,
+                            isDragging: true,
+                            start: dragRange.start,
+                            end: dragRange.end
+                        )
+                    } else {
+                        EmptyView()
+                    }
+                } else {
+                    positionedEventBlock(
+                        block,
+                        x: block.x,
+                        width: block.width,
+                        isDragging: false,
+                        start: block.event.start,
+                        end: block.event.end
+                    )
+                }
+            }
+            ForEach(operatorBookings) { booking in
+                if let bounds = axis.eventBounds(for: booking) {
+                    Button {
+                        onEventSelected(booking)
+                    } label: {
+                        Capsule()
+                            .fill(PlannerPalette.calendarOperatorBar)
+                            .overlay {
+                                Capsule().stroke(Color.red.opacity(0.7), lineWidth: 1)
+                            }
+                            .frame(width: bounds.width, height: 10)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Operator booking")
+                    .offset(x: bounds.x, y: height - 13)
+                }
+            }
+        }
+        .frame(width: axis.contentWidth, height: height, alignment: .topLeading)
+        .clipped()
+        .overlay(alignment: .bottom) {
+            PlannerPalette.outline(for: colorScheme).opacity(0.6).frame(height: 1)
+        }
+    }
+
+    private func positionedEventBlock(
+        _ block: PlannerCalendarTimelineBlock,
+        x: CGFloat,
+        width: CGFloat,
+        isDragging: Bool,
+        start: Date,
+        end: Date
+    ) -> some View {
+        Button {
+            onEventSelected(block.event)
+        } label: {
+            timelineEventBlock(block, width: width, start: start, end: end)
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .leading) {
+            if !isDragging {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(PlannerPalette.outline(for: colorScheme))
+                    .frame(width: 4)
+                    .padding(.vertical, 4)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if !isDragging {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(PlannerPalette.outline(for: colorScheme))
+                    .frame(width: 4)
+                    .padding(.vertical, 4)
+            }
+        }
+        .offset(x: x, y: block.y)
+        .highPriorityGesture(eventDragGesture(for: block))
+    }
+
+    private func eventDragGesture(for block: PlannerCalendarTimelineBlock) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.35)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .local))
+            .onChanged { value in
+                guard !isSaving else { return }
+                guard case let .second(true, drag?) = value else { return }
+                let existingState = activeDrag.flatMap {
+                    $0.eventID == block.event.id ? $0 : nil
+                }
+                let mode = existingState?.mode ?? dragMode(
+                    startX: drag.startLocation.x,
+                    width: block.width
+                )
+                activeDrag = PlannerCalendarTimelineDragState(
+                    eventID: block.event.id,
+                    mode: mode,
+                    translationX: drag.translation.width
+                )
+            }
+            .onEnded { value in
+                guard !isSaving else { return }
+                guard case let .second(true, drag?) = value else {
+                    activeDrag = nil
+                    return
+                }
+                let state = activeDrag.flatMap { $0.eventID == block.event.id ? $0 : nil }
+                let mode = state?.mode ?? dragMode(startX: drag.startLocation.x, width: block.width)
+                guard let range = plannerCalendarTimelineChangedRange(
+                    period: period,
+                    start: block.event.start,
+                    end: block.event.end,
+                    mode: mode,
+                    deltaX: drag.translation.width,
+                    columnWidth: axis.columnWidth
+                ) else {
+                    activeDrag = nil
+                    return
+                }
+                guard range.start != block.event.start || range.end != block.event.end else {
+                    activeDrag = nil
+                    return
+                }
+                activeDrag = PlannerCalendarTimelineDragState(
+                    eventID: block.event.id,
+                    mode: mode,
+                    translationX: drag.translation.width
+                )
+                Task {
+                    await onEventTimeChange(block.event, range.start, range.end)
+                    activeDrag = nil
+                }
+            }
+    }
+
+    private func dragMode(startX: CGFloat, width: CGFloat) -> PlannerCalendarTimelineDragMode {
+        let edgeWidth = min(20, width / 3)
+        if startX <= edgeWidth {
+            return .resizeStart
+        }
+        if startX >= width - edgeWidth {
+            return .resizeEnd
+        }
+        return .move
+    }
+
+    private func activeRange(
+        for block: PlannerCalendarTimelineBlock
+    ) -> (start: Date, end: Date)? {
+        guard let drag = activeDrag, drag.eventID == block.event.id else { return nil }
+        return plannerCalendarTimelineChangedRange(
+            period: period,
+            start: block.event.start,
+            end: block.event.end,
+            mode: drag.mode,
+            deltaX: drag.translationX,
+            columnWidth: axis.columnWidth
+        )
+    }
+
+    private func extensionBands(
+        for event: PlannerCalendarEvent,
+        start: Date,
+        end: Date
+    ) -> [PlannerCalendarTimelineExtensionBand] {
+        guard period == .day, [1, 5].contains(event.eventType ?? -1) else { return [] }
+        let lead = TimeInterval(max(0, event.leadTimeMinutes)) * 60
+        let bumper = TimeInterval(max(0, event.bumperTimeMinutes)) * 60
+        let cleanup = TimeInterval(max(0, event.cleanupTimeMinutes)) * 60
+        var bands: [PlannerCalendarTimelineExtensionBand] = []
+        if lead > 0 {
+            bands.append(
+                PlannerCalendarTimelineExtensionBand(
+                    kind: .lead,
+                    start: start.addingTimeInterval(-lead),
+                    end: start
+                )
+            )
+        }
+        if bumper > 0 {
+            bands.append(
+                PlannerCalendarTimelineExtensionBand(
+                    kind: .bumper,
+                    start: end,
+                    end: end.addingTimeInterval(bumper)
+                )
+            )
+        }
+        if cleanup > 0 {
+            bands.append(
+                PlannerCalendarTimelineExtensionBand(
+                    kind: .cleanup,
+                    start: end.addingTimeInterval(bumper),
+                    end: end.addingTimeInterval(bumper + cleanup)
+                )
+            )
+        }
+        return bands
+    }
+
+    private func extensionBandView(
+        _ band: PlannerCalendarTimelineExtensionBand,
+        event: PlannerCalendarEvent
+    ) -> some View {
+        let fill = event.calendarAppearance(today: Date())
+            .map { PlannerPalette.calendarEventColors(for: $0).fill }
+            ?? PlannerPalette.cardFill(for: colorScheme)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(fill.opacity(0.35))
+            if band.kind == .cleanup {
+                Canvas { context, size in
+                    var x = -size.height
+                    while x < size.width {
+                        var stripe = Path()
+                        stripe.move(to: CGPoint(x: x, y: 0))
+                        stripe.addLine(to: CGPoint(x: x + size.height, y: size.height))
+                        context.stroke(
+                            stripe,
+                            with: .color(.white.opacity(0.35)),
+                            lineWidth: 1
+                        )
+                        x += 8
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func timelineEventBlock(
+        _ block: PlannerCalendarTimelineBlock,
+        width: CGFloat,
+        start: Date,
+        end: Date
+    ) -> some View {
+        let appearance = block.event.calendarAppearance(today: Date())
+        let colors = appearance.map(PlannerPalette.calendarEventColors(for:))
+            ?? PlannerCalendarEventColors(
+                fill: PlannerPalette.cardFill(for: colorScheme),
+                border: PlannerPalette.outline(for: colorScheme),
+                content: .primary
+            )
+        let summary = ([
+            "\(timeText(start))–\(timeText(end))",
+            block.event.timelineDetail
+        ]
+            .compactMap { $0 })
+            .joined(separator: " ")
+
+        return Group {
+            if block.height <= 20 {
+                Text(summary)
+                    .font(.system(size: period == .month ? 8 : 9, weight: .medium))
+                    .lineLimit(1)
+                    .foregroundStyle(colors.content)
+                    .strikethrough(!block.event.enabled, color: colors.border)
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    if let title = block.event.timelineTitle {
+                        Text(title)
+                            .font(.system(size: period == .month ? 9 : 10, weight: .semibold))
+                            .lineLimit(1)
+                            .foregroundStyle(colors.content)
+                            .strikethrough(!block.event.enabled, color: colors.border)
+                    }
+                    Text(summary)
+                        .font(.system(size: 9))
+                        .lineLimit(1)
+                        .foregroundStyle(colors.content)
+                        .strikethrough(!block.event.enabled, color: colors.border)
+                    if let description = block.event.descriptionText, !description.isEmpty {
+                        Text(description)
+                            .font(.system(size: 8))
+                            .lineLimit(1)
+                            .foregroundStyle(colors.content)
+                    }
+                }
+            }
+        }
+        .padding(4)
+        .frame(width: width, height: block.height, alignment: .leading)
+        .background(colors.fill)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .stroke(colors.border, lineWidth: 1)
+        }
+        .opacity(block.event.enabled ? 1 : 0.5)
+    }
+
+    private func timelineBlocks(for rowEvents: [PlannerCalendarEvent]) -> [PlannerCalendarTimelineBlock] {
+        var trackEnds: [Date] = []
+        var trackHeights: [CGFloat] = []
+        var placements: [(event: PlannerCalendarEvent, x: CGFloat, width: CGFloat, track: Int, height: CGFloat)] = []
+        var seenEventIDs = Set<Int>()
+        for event in rowEvents.sorted(by: { $0.start < $1.start }) {
+            guard seenEventIDs.insert(event.id).inserted else { continue }
+            guard let bounds = axis.eventBounds(for: event) else { continue }
+            let height = eventHeight(for: event)
+            let track = trackEnds.firstIndex(where: { $0 <= event.start }) ?? trackEnds.count
+            if track == trackEnds.count {
+                trackEnds.append(event.end)
+                trackHeights.append(height)
+            } else {
+                trackEnds[track] = event.end
+                trackHeights[track] = max(trackHeights[track], height)
+            }
+            placements.append((event, bounds.x, bounds.width, track, height))
+        }
+        var trackOffsets: [CGFloat] = []
+        var nextOffset = rowVerticalPadding
+        for height in trackHeights {
+            trackOffsets.append(nextOffset)
+            nextOffset += height + trackGap
+        }
+        return placements.map { placement in
+            PlannerCalendarTimelineBlock(
+                event: placement.event,
+                x: placement.x,
+                y: trackOffsets[placement.track],
+                width: placement.width,
+                height: placement.height
+            )
+        }
+    }
+
+    private func rowHeight(for rowEvents: [PlannerCalendarEvent]) -> CGFloat {
+        let blocks = timelineBlocks(for: rowEvents)
+        let contentBottom = blocks.map { $0.y + $0.height }.max() ?? 0
+        return max(60, contentBottom + rowVerticalPadding)
+    }
+
+    private func eventHeight(for event: PlannerCalendarEvent) -> CGFloat {
+        plannerCalendarEventHeight(for: event.eventType)
+    }
+
+    private func columnTitle(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        switch period {
+        case .day:
+            formatter.timeStyle = .short
+            formatter.dateStyle = .none
+        case .week:
+            formatter.setLocalizedDateFormatFromTemplate("EEE d")
+        case .month:
+            formatter.dateFormat = "d"
+        }
+        return formatter.string(from: date)
+    }
+
+    private func timeText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
+        return formatter.string(from: date)
+    }
+}

@@ -80,11 +80,16 @@ final class PlannerProjectTests: XCTestCase {
           "start": "2026-12-01T10:00:00.000Z",
           "end": "2026-12-01T12:30:00Z",
           "resource_id": "16",
+          "resources": "16,17",
+          "booked_operator_id": "17",
           "resource": { "id": 16, "name": "Studio A", "category": "0" },
           "account": { "name": "Example client" },
           "type": "1",
           "completed": "0",
           "maintenance": 1,
+          "leadtime": "01:15",
+          "bumpertime": "00:10",
+          "cleanuptime": "20",
           "updated_at": "2026-11-30T12:00:00.000000Z"
         }
         """
@@ -106,12 +111,17 @@ final class PlannerProjectTests: XCTestCase {
             XCTAssertEqual(decodedEvent.bookingNumber, "1204")
             XCTAssertEqual(decodedEvent.projectNumber, "2026007")
             XCTAssertEqual(decodedEvent.resourceID, 16)
+            XCTAssertEqual(decodedEvent.assignedResourceIDs, Set([16, 17]))
+            XCTAssertEqual(decodedEvent.bookedOperatorID, 17)
             XCTAssertEqual(decodedEvent.resourceName, "Studio A")
             XCTAssertEqual(decodedEvent.resourceCategory, 0)
             XCTAssertEqual(decodedEvent.accountName, "Example client")
             XCTAssertEqual(decodedEvent.eventType, 1)
             XCTAssertFalse(decodedEvent.completed)
             XCTAssertTrue(decodedEvent.maintenance)
+            XCTAssertEqual(decodedEvent.leadTimeMinutes, 75)
+            XCTAssertEqual(decodedEvent.bumperTimeMinutes, 10)
+            XCTAssertEqual(decodedEvent.cleanupTimeMinutes, 20)
             XCTAssertEqual(decodedEvent.updatedAt, "2026-11-30T12:00:00.000000Z")
         }
     }
@@ -141,6 +151,222 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(resource.groupKey, "custom:2:Studios")
         XCTAssertEqual(resource.groupSortKey, "002:custom:2:Studios")
         XCTAssertEqual(resource.groupLabel, "Studios")
+    }
+
+    func testCalendarEventAppearanceUsesWebStatusPrecedence() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 12)))
+        let formatter = ISO8601DateFormatter()
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 10)))
+
+        func decodeEvent(_ overrides: [String: Any] = [:]) throws -> PlannerCalendarEvent {
+            var payload: [String: Any] = [
+                "id": 31,
+                "start": formatter.string(from: start),
+                "end": formatter.string(from: start.addingTimeInterval(3_600)),
+                "type": 1,
+                "created": "2026-12-07",
+                "enabled": 1
+            ]
+            overrides.forEach { payload[$0.key] = $0.value }
+            return try JSONDecoder().decode(
+                PlannerCalendarEvent.self,
+                from: JSONSerialization.data(withJSONObject: payload)
+            )
+        }
+
+        let scheduled = try decodeEvent()
+        let createdToday = try decodeEvent(["created": "2026-12-08"])
+        let option = try decodeEvent(["created": "2026-12-08", "option": true])
+        let completed = try decodeEvent(["created": "2026-12-08", "option": true, "completed": true])
+        let invoiced = try decodeEvent(["option": true, "invoice_status": "draft"])
+        let deleted = try decodeEvent(["enabled": 0])
+
+        XCTAssertEqual(scheduled.calendarAppearance(today: today), .scheduled)
+        XCTAssertEqual(createdToday.calendarAppearance(today: today), .createdToday)
+        XCTAssertEqual(option.calendarAppearance(today: today), .option)
+        XCTAssertEqual(
+            completed.calendarAppearance(today: today),
+            .completed
+        )
+        XCTAssertEqual(invoiced.calendarAppearance(today: today), .invoiced)
+        XCTAssertEqual(deleted.calendarAppearance(today: today), .deleted)
+        XCTAssertEqual(invoiced.calendarStatusText(today: today), "Invoiced")
+        XCTAssertEqual(deleted.calendarStatusText(today: today), "Deleted")
+    }
+
+    func testCalendarAgendaAndEmployeeAppearanceAndText() throws {
+        let payload = """
+        {
+          "id": 32,
+          "start": "2026-12-08T10:00:00Z",
+          "end": "2026-12-08T11:00:00Z",
+          "type": 2,
+          "resources": "16,17",
+          "instructions": "<b>Masked</b><br>info &amp; more"
+        }
+        """.data(using: .utf8)!
+        let sharedAgenda = try JSONDecoder().decode(PlannerCalendarEvent.self, from: payload)
+        let today = ISO8601DateFormatter().date(from: "2026-12-08T12:00:00Z")!
+
+        XCTAssertEqual(sharedAgenda.calendarAppearance(today: today), .sharedAgenda)
+        XCTAssertEqual(sharedAgenda.timelineDetail, "Masked\ninfo & more")
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let employeeStart = try XCTUnwrap(
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 10))
+        )
+        let employeeFormatter = ISO8601DateFormatter()
+        let employeeToday = try XCTUnwrap(
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 12))
+        )
+        let employeePayload = """
+        {
+          "id": 33,
+          "start": "\(employeeFormatter.string(from: employeeStart))",
+          "end": "\(employeeFormatter.string(from: employeeStart.addingTimeInterval(3_600)))",
+          "type": 3,
+          "worktype": 1,
+          "resource": { "id": 16, "name": "Alex", "birthday": "2000-12-08" }
+        }
+        """.data(using: .utf8)!
+        let employee = try JSONDecoder().decode(PlannerCalendarEvent.self, from: employeePayload)
+
+        XCTAssertEqual(employee.calendarAppearance(today: employeeToday), .employeeBirthday)
+        XCTAssertEqual(employee.timelineDetail, "Alex · Birthday")
+        XCTAssertEqual(employee.calendarStatusText(today: employeeToday), "Birthday")
+    }
+
+    func testCalendarBookingTimelineTitleIncludesAvailableReferences() throws {
+        let payload = """
+        {
+          "id": 34,
+          "title": "Spot",
+          "product": "Demo",
+          "book_nr": 114,
+          "project_nr": "2026007",
+          "start": "2026-12-08T10:00:00Z",
+          "end": "2026-12-08T11:00:00Z",
+          "type": 1
+        }
+        """.data(using: .utf8)!
+        let event = try JSONDecoder().decode(PlannerCalendarEvent.self, from: payload)
+
+        XCTAssertEqual(event.timelineTitle, "Spot / Demo B#114 P#2026007")
+    }
+
+    func testCalendarTimelineAxisUsesPeriodColumnWidths() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 7)))
+        let dayEnd = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: start))
+        let weekEnd = try XCTUnwrap(calendar.date(byAdding: .day, value: 7, to: start))
+        let monthStart = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 1)))
+        let nextMonth = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1)))
+
+        let dayAxis = PlannerCalendarTimelineAxis(period: .day, start: start, end: dayEnd)
+        let weekAxis = PlannerCalendarTimelineAxis(period: .week, start: start, end: weekEnd)
+        let monthAxis = PlannerCalendarTimelineAxis(period: .month, start: monthStart, end: nextMonth)
+
+        XCTAssertEqual(dayAxis.columnCount, 24)
+        XCTAssertEqual(dayAxis.contentWidth, 2_880)
+        XCTAssertEqual(weekAxis.columnCount, 7)
+        XCTAssertEqual(weekAxis.contentWidth, 868)
+        XCTAssertEqual(monthAxis.columnCount, 31)
+        XCTAssertEqual(monthAxis.contentWidth, 2_480)
+    }
+
+    func testCalendarTimelineAxisClipsEventsToVisiblePeriod() throws {
+        let payload = """
+        {
+          "id": 31,
+          "start": "2026-12-01T07:00:00Z",
+          "end": "2026-12-01T11:00:00Z"
+        }
+        """.data(using: .utf8)!
+        let event = try JSONDecoder().decode(PlannerCalendarEvent.self, from: payload)
+        let start = ISO8601DateFormatter().date(from: "2026-12-01T08:00:00Z")!
+        let end = ISO8601DateFormatter().date(from: "2026-12-01T10:00:00Z")!
+        let axis = PlannerCalendarTimelineAxis(period: .day, start: start, end: end)
+
+        let bounds = try XCTUnwrap(axis.eventBounds(for: event))
+
+        XCTAssertEqual(bounds.x, 0)
+        XCTAssertEqual(bounds.width, 240)
+    }
+
+    func testCalendarTimelineDragSnapsByPeriodAndKeepsOppositeResizeEndpoint() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let start = try XCTUnwrap(
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 10))
+        )
+        let end = start.addingTimeInterval(3_600)
+        let dayMove = try XCTUnwrap(
+            plannerCalendarTimelineChangedRange(
+                period: .day,
+                start: start,
+                end: end,
+                mode: .move,
+                deltaX: 30,
+                columnWidth: 120
+            )
+        )
+        XCTAssertEqual(dayMove.start, start.addingTimeInterval(900))
+        XCTAssertEqual(dayMove.end, end.addingTimeInterval(900))
+
+        let dayResize = try XCTUnwrap(
+            plannerCalendarTimelineChangedRange(
+                period: .day,
+                start: start,
+                end: end,
+                mode: .resizeStart,
+                deltaX: -60,
+                columnWidth: 120
+            )
+        )
+        XCTAssertEqual(dayResize.start, start.addingTimeInterval(-1_800))
+        XCTAssertEqual(dayResize.end, end)
+
+        let weekMove = try XCTUnwrap(
+            plannerCalendarTimelineChangedRange(
+                period: .week,
+                start: start,
+                end: end,
+                mode: .move,
+                deltaX: 124,
+                columnWidth: 124
+            )
+        )
+        XCTAssertEqual(
+            weekMove.start,
+            try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: start))
+        )
+        XCTAssertEqual(
+            weekMove.end,
+            try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: end))
+        )
+
+        XCTAssertNil(
+            plannerCalendarTimelineChangedRange(
+                period: .day,
+                start: start,
+                end: end,
+                mode: .resizeEnd,
+                deltaX: -120,
+                columnWidth: 120
+            )
+        )
+    }
+
+    func testCalendarTimelineUsesCompactHeightsForAgendaEmployeeAndEquipment() {
+        XCTAssertEqual(plannerCalendarEventHeight(for: 1), 44)
+        XCTAssertEqual(plannerCalendarEventHeight(for: 2), 20)
+        XCTAssertEqual(plannerCalendarEventHeight(for: 3), 20)
+        XCTAssertEqual(plannerCalendarEventHeight(for: 5), 20)
+        XCTAssertEqual(plannerCalendarEventHeight(for: nil), 44)
     }
 
     func testCalendarFeedSkipsFractionalOperatorGridDuplicateIDs() throws {
