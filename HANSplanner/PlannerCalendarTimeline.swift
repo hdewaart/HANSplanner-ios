@@ -575,10 +575,18 @@ struct PlannerCalendarTimeline: View {
                         .frame(width: 1)
                 }
                 .overlay(alignment: .leading) {
-                    Color.clear
-                        .frame(width: 1, height: 1)
-                        .offset(x: initialScrollPosition.fraction * axis.columnWidth)
-                        .id(index)
+                    HStack(spacing: 0) {
+                        Color.clear
+                            .frame(
+                                width: initialScrollPosition.fraction * axis.columnWidth,
+                                height: 1
+                            )
+                        Color.clear
+                            .frame(width: 1, height: 1)
+                            .id(index)
+                    }
+                    .frame(width: axis.columnWidth, height: 1, alignment: .leading)
+                    .accessibilityHidden(true)
                 }
             }
         }
