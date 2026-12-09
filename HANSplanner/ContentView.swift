@@ -307,6 +307,7 @@ private struct LoginView: View {
                                 .foregroundStyle(.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("login.error")
                         }
                         Button(action: signIn) {
                             if isLoading {

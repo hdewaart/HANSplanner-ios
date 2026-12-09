@@ -56,7 +56,15 @@ final class LoginScreenTests: XCTestCase {
             }
         }
 
-        XCTAssertTrue(calendarToday.waitForExistence(timeout: 45))
+        guard calendarToday.waitForExistence(timeout: 45) else {
+            let loginError = app.staticTexts["login.error"]
+            let message = loginError.exists
+                ? loginError.label
+                : "Calendar did not open after signing in."
+            attachScreenshot(named: "HANSplanner demo login failure")
+            XCTFail("Demo login failed: \(message)")
+            return
+        }
         attachScreenshot(named: "HANSplanner Calendar screen")
 
         for period in ["day", "week", "month"] {
