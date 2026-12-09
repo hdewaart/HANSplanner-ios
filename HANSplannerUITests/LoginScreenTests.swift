@@ -106,6 +106,10 @@ final class LoginScreenTests: XCTestCase {
                     attachScreenshot(named: "HANSplanner Calendar project lookup")
                     app.buttons["Cancel"].tap()
                     let accountRelationButton = app.buttons["calendar.booking.relation.account"]
+                    for _ in 0..<4 {
+                        if accountRelationButton.exists { break }
+                        app.swipeUp()
+                    }
                     XCTAssertTrue(accountRelationButton.waitForExistence(timeout: 5))
                     XCTAssertTrue(app.buttons["calendar.booking.relation.agency"].exists)
                     XCTAssertTrue(app.buttons["calendar.booking.relation.productionCompany"].exists)
