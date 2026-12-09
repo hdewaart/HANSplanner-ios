@@ -436,43 +436,25 @@ struct PlannerCalendarTimeline: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                Text("Resource")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: resourceColumnWidth, height: headerHeight, alignment: .leading)
-                    .padding(.leading, 10)
-                    .background(PlannerPalette.calendarTimelineHeaderBackground(for: colorScheme))
-
-                ForEach(visibleRows) { row in
-                    resourceLabel(for: row)
-                }
-            }
-            .frame(width: resourceColumnWidth, alignment: .leading)
-            .background(PlannerPalette.background(for: colorScheme))
-            .zIndex(1)
-
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    VStack(spacing: 0) {
-                        timelineHeader
-                        ForEach(visibleRows) { row in
-                            timelineRow(for: row)
-                        }
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                VStack(spacing: 0) {
+                    timelineHeader
+                    ForEach(visibleRows) { row in
+                        timelineRow(for: row)
                     }
-                    .frame(width: axis.contentWidth, alignment: .leading)
                 }
-                .accessibilityIdentifier("calendar.timeline.grid")
-                .scrollIndicators(.visible)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .onAppear {
-                    guard !hasAppliedInitialScroll else { return }
-                    scrollToInitialPosition(using: proxy)
-                }
-                .onChange(of: initialScrollKey) { _, _ in
-                    scrollToInitialPosition(using: proxy)
-                }
+                .frame(width: axis.contentWidth, alignment: .leading)
+            }
+            .accessibilityIdentifier("calendar.timeline.grid")
+            .scrollIndicators(.visible)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onAppear {
+                guard !hasAppliedInitialScroll else { return }
+                scrollToInitialPosition(using: proxy)
+            }
+            .onChange(of: initialScrollKey) { _, _ in
+                scrollToInitialPosition(using: proxy)
             }
         }
         .background(PlannerPalette.background(for: colorScheme))
@@ -770,6 +752,9 @@ struct PlannerCalendarTimeline: View {
             .overlay(alignment: .bottom) {
                 PlannerPalette.outline(for: colorScheme).opacity(0.5).frame(height: 1)
             }
+            .overlay(alignment: .leading) {
+                resourceLabel(for: row)
+            }
         case let .resource(resource, rowEvents):
             let operatorBookings = period == .day && resource.category == 1
                 ? events.filter { $0.bookedOperatorID == resource.id && ($0.eventType ?? -1) != 0 }
@@ -780,6 +765,10 @@ struct PlannerCalendarTimeline: View {
                 resource: resource,
                 rowID: row.id
             )
+            .overlay(alignment: .topLeading) {
+                resourceLabel(for: row)
+                    .allowsHitTesting(false)
+            }
         case let .unassigned(rowEvents):
             timelineLane(
                 rowEvents: rowEvents,
@@ -787,6 +776,10 @@ struct PlannerCalendarTimeline: View {
                 resource: nil,
                 rowID: row.id
             )
+            .overlay(alignment: .topLeading) {
+                resourceLabel(for: row)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
