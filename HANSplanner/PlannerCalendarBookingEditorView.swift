@@ -319,6 +319,7 @@ struct PlannerCalendarBookingEditorView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
+                            }
                         }
                         Spacer()
                         Button("Choose") {
@@ -960,98 +961,9 @@ private struct PlannerCalendarProjectLookupView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-
-                    private struct PlannerCalendarRelationLookupView: View {
-                        let searchClients: (String, Int) async throws -> PlannerClientPage
-                        let onSelect: (PlannerClient?) -> Void
-
-                        @Environment(\.dismiss) private var dismiss
-                        @State private var search = ""
-                        @State private var clients: [PlannerClient] = []
-                        @State private var page = 1
-                        @State private var lastPage = 1
-                        @State private var isLoading = false
-                        @State private var error: String?
-
-                        var body: some View {
-                            List {
-                                Section {
-                                    TextField("Search accounts and relations", text: $search)
-                                        .textInputAutocapitalization(.never)
-                                        .onSubmit { Task { await load(reset: true) } }
-                                        .accessibilityIdentifier("calendar.booking.relation.search")
-                                    Button("Search") { Task { await load(reset: true) } }
-                                    Button("Clear selection", role: .destructive) {
-                                        onSelect(nil)
-                                        dismiss()
-                                    }
-                                }
-                                if let error {
-                                    ContentUnavailableView(
-                                        "Couldn’t load relations",
-                                        systemImage: "exclamationmark.triangle",
-                                        description: Text(LocalizedStringKey(error))
-                                    )
-                                } else if clients.isEmpty && !isLoading {
-                                    ContentUnavailableView("No relations found", systemImage: "magnifyingglass")
-                                }
-                                ForEach(clients) { client in
-                                    Button {
-                                        onSelect(client)
-                                        dismiss()
-                                    } label: {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            plannerClientNameText(client)
-                                                .foregroundStyle(.primary)
-                                            if let relationNumber = client.relationNumber {
-                                                Text("Relation #\(String(relationNumber))")
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                        }
-                                    }
-                                }
-                                if page < lastPage {
-                                    Button("Load more relations") { Task { await load(reset: false) } }
-                                        .disabled(isLoading)
-                                }
-                                if isLoading {
-                                    ProgressView()
-                                        .frame(maxWidth: .infinity)
-                                }
-                            }
-                            .navigationTitle("Find relation")
-                            .navigationBarTitleDisplayMode(.inline)
-                            .toolbar {
-                                ToolbarItem(placement: .cancellationAction) {
-                                    Button("Cancel") { dismiss() }
-                                }
-                            }
-                            .task { await load(reset: true) }
-                        }
-
-                        private func load(reset: Bool) async {
-                            guard !isLoading else { return }
-                            isLoading = true
-                            error = nil
-                            let targetPage = reset ? 1 : page + 1
-                            defer { isLoading = false }
-                            do {
-                                let result = try await searchClients(search, targetPage)
-                                if reset {
-                                    clients = result.data
-                                } else {
-                                    clients.append(contentsOf: result.data)
-                                }
-                                page = result.currentPage
-                                lastPage = result.lastPage
-                            } catch {
-                                self.error = error.localizedDescription
-                            }
-                        }
-                    }
                 }
             }
+
             if page < lastPage {
                 Button("Load more projects") { Task { await load(reset: false) } }
                     .disabled(isLoading)
@@ -1083,6 +995,96 @@ private struct PlannerCalendarProjectLookupView: View {
                 projects = result.data
             } else {
                 projects.append(contentsOf: result.data)
+            }
+            page = result.currentPage
+            lastPage = result.lastPage
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct PlannerCalendarRelationLookupView: View {
+    let searchClients: (String, Int) async throws -> PlannerClientPage
+    let onSelect: (PlannerClient?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    @State private var clients: [PlannerClient] = []
+    @State private var page = 1
+    @State private var lastPage = 1
+    @State private var isLoading = false
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            Section {
+                TextField("Search accounts and relations", text: $search)
+                    .textInputAutocapitalization(.never)
+                    .onSubmit { Task { await load(reset: true) } }
+                    .accessibilityIdentifier("calendar.booking.relation.search")
+                Button("Search") { Task { await load(reset: true) } }
+                Button("Clear selection", role: .destructive) {
+                    onSelect(nil)
+                    dismiss()
+                }
+            }
+            if let error {
+                ContentUnavailableView(
+                    "Couldn’t load relations",
+                    systemImage: "exclamationmark.triangle",
+                    description: Text(LocalizedStringKey(error))
+                )
+            } else if clients.isEmpty && !isLoading {
+                ContentUnavailableView("No relations found", systemImage: "magnifyingglass")
+            }
+            ForEach(clients) { client in
+                Button {
+                    onSelect(client)
+                    dismiss()
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        plannerClientNameText(client)
+                            .foregroundStyle(.primary)
+                        if let relationNumber = client.relationNumber {
+                            Text("Relation #\(String(relationNumber))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            if page < lastPage {
+                Button("Load more relations") { Task { await load(reset: false) } }
+                    .disabled(isLoading)
+            }
+            if isLoading {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .navigationTitle("Find relation")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+        }
+        .task { await load(reset: true) }
+    }
+
+    private func load(reset: Bool) async {
+        guard !isLoading else { return }
+        isLoading = true
+        error = nil
+        let targetPage = reset ? 1 : page + 1
+        defer { isLoading = false }
+        do {
+            let result = try await searchClients(search, targetPage)
+            if reset {
+                clients = result.data
+            } else {
+                clients.append(contentsOf: result.data)
             }
             page = result.currentPage
             lastPage = result.lastPage
