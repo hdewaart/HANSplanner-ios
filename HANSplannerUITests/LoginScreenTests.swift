@@ -65,39 +65,33 @@ final class LoginScreenTests: XCTestCase {
             XCTFail("Demo login failed: \(message)")
             return
         }
-        let savePasswordAlertDismissButton = app.alerts.buttons["Not Now"]
-        if savePasswordAlertDismissButton.waitForExistence(timeout: 5) {
-            savePasswordAlertDismissButton.tap()
-        } else {
-            let savePasswordDismissButton = app.buttons["Not Now"]
-            if savePasswordDismissButton.waitForExistence(timeout: 1) {
-                savePasswordDismissButton.tap()
-            }
-        }
+        dismissPasswordSavePrompt(in: app)
         attachScreenshot(named: "HANSplanner Calendar screen")
 
         for period in ["day", "week", "month"] {
             let periodButton = app.buttons["calendar.period.\(period)"]
-            XCTAssertTrue(periodButton.waitForExistence(timeout: 5))
+            guard periodButton.waitForExistence(timeout: 5) else {
+                XCTFail("Calendar \(period) period button should exist.")
+                return
+            }
             let hittableExpectation = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "isHittable == true"),
                 object: periodButton
             )
-            XCTAssertEqual(
-                XCTWaiter.wait(for: [hittableExpectation], timeout: 5),
-                .completed,
-                "Calendar \(period) period button should be hittable before tapping."
-            )
+            guard XCTWaiter.wait(for: [hittableExpectation], timeout: 5) == .completed else {
+                attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) button blocked")
+                XCTFail("Calendar \(period) period button should be hittable before tapping.")
+                return
+            }
             periodButton.tap()
             let selectionExpectation = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "isSelected == true"),
                 object: periodButton
             )
-            XCTAssertEqual(
-                XCTWaiter.wait(for: [selectionExpectation], timeout: 5),
-                .completed,
-                "Calendar \(period) period button should become selected after tapping."
-            )
+            guard XCTWaiter.wait(for: [selectionExpectation], timeout: 5) == .completed else {
+                XCTFail("Calendar \(period) period button should become selected after tapping.")
+                return
+            }
             if period == "day" {
                 let timelineGrid = app.scrollViews["calendar.timeline.grid"]
                 XCTAssertTrue(timelineGrid.waitForExistence(timeout: 5))
@@ -113,33 +107,46 @@ final class LoginScreenTests: XCTestCase {
                 )
                 let initialX = hourLabel.frame.minX
 
-                timelineGrid.swipeLeft()
+                // Swipe on the header so the gesture does not start on a draggable event.
+                let leftSwipeStart = timelineGrid.coordinate(
+                    withNormalizedOffset: CGVector(dx: 0.8, dy: 0.03)
+                )
+                let leftSwipeEnd = timelineGrid.coordinate(
+                    withNormalizedOffset: CGVector(dx: 0.2, dy: 0.03)
+                )
+                leftSwipeStart.press(forDuration: 0.1, thenDragTo: leftSwipeEnd)
                 let movedLeftExpectation = XCTNSPredicateExpectation(
                     predicate: NSPredicate { _, _ in
                         hourLabel.frame.minX < initialX - 20
                     },
                     object: nil
                 )
-                XCTAssertEqual(
-                    XCTWaiter.wait(for: [movedLeftExpectation], timeout: 5),
-                    .completed,
-                    "Swiping left should move the Day timeline toward later hours."
-                )
+                guard XCTWaiter.wait(for: [movedLeftExpectation], timeout: 5) == .completed else {
+                    attachScreenshot(named: "HANSplanner Calendar Day left swipe failed")
+                    XCTFail("Swiping left should move the Day timeline toward later hours.")
+                    return
+                }
                 attachScreenshot(named: "HANSplanner Calendar Day swiped left")
 
                 let leftSwipeX = hourLabel.frame.minX
-                timelineGrid.swipeRight()
+                let rightSwipeStart = timelineGrid.coordinate(
+                    withNormalizedOffset: CGVector(dx: 0.2, dy: 0.03)
+                )
+                let rightSwipeEnd = timelineGrid.coordinate(
+                    withNormalizedOffset: CGVector(dx: 0.8, dy: 0.03)
+                )
+                rightSwipeStart.press(forDuration: 0.1, thenDragTo: rightSwipeEnd)
                 let movedRightExpectation = XCTNSPredicateExpectation(
                     predicate: NSPredicate { _, _ in
                         hourLabel.frame.minX > leftSwipeX + 20
                     },
                     object: nil
                 )
-                XCTAssertEqual(
-                    XCTWaiter.wait(for: [movedRightExpectation], timeout: 5),
-                    .completed,
-                    "Swiping right should move the Day timeline toward earlier hours."
-                )
+                guard XCTWaiter.wait(for: [movedRightExpectation], timeout: 5) == .completed else {
+                    attachScreenshot(named: "HANSplanner Calendar Day right swipe failed")
+                    XCTFail("Swiping right should move the Day timeline toward earlier hours.")
+                    return
+                }
                 attachScreenshot(named: "HANSplanner Calendar Day swiped right")
             }
             attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
@@ -283,5 +290,25 @@ final class LoginScreenTests: XCTestCase {
         screenshot.name = name
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    private func dismissPasswordSavePrompt(in app: XCUIApplication) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let systemDismissButton = springboard.buttons["Not Now"]
+        if systemDismissButton.waitForExistence(timeout: 5) {
+            systemDismissButton.tap()
+            return
+        }
+
+        let alertDismissButton = app.alerts.buttons["Not Now"]
+        if alertDismissButton.exists {
+            alertDismissButton.tap()
+            return
+        }
+
+        let appDismissButton = app.buttons["Not Now"]
+        if appDismissButton.exists {
+            appDismissButton.tap()
+        }
     }
 }

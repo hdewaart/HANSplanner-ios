@@ -449,6 +449,9 @@ struct PlannerCalendarTimeline: View {
                     resourceLabel(for: row)
                 }
             }
+            .frame(width: resourceColumnWidth, alignment: .leading)
+            .background(PlannerPalette.surface(for: colorScheme))
+            .zIndex(1)
 
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
@@ -462,6 +465,7 @@ struct PlannerCalendarTimeline: View {
                 }
                 .accessibilityIdentifier("calendar.timeline.grid")
                 .scrollIndicators(.visible)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .onAppear {
                     guard !hasAppliedInitialScroll else { return }
                     scrollToInitialPosition(using: proxy)
@@ -603,34 +607,38 @@ struct PlannerCalendarTimeline: View {
     private func dayTimelineHeaderColumn(_ date: Date, hourIndex: Int) -> some View {
         ZStack(alignment: .topLeading) {
             Text(columnTitle(date))
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(width: 24, height: 16)
-                .offset(x: -12, y: 5)
+                .offset(x: -12, y: 6)
                 .accessibilityIdentifier("calendar.timeline.hour.\(hourIndex)")
 
             ForEach([15, 30, 45], id: \.self) { minute in
                 Text(String(minute))
-                    .font(.system(size: 9))
+                    .font(.system(size: 10))
                     .foregroundStyle(Color.secondary.opacity(0.65))
                     .frame(width: 20, height: 12)
                     .offset(
                         x: axis.columnWidth * CGFloat(minute) / 60 - 10,
-                        y: 6
+                        y: 8
                     )
             }
 
             ForEach([0, 15, 30, 45], id: \.self) { minute in
-                Image(systemName: "arrowtriangle.down.fill")
-                    .font(.system(size: 6, weight: .semibold))
-                    .foregroundStyle(Color.secondary.opacity(0.65))
-                    .accessibilityHidden(true)
-                    .frame(width: 8, height: 5)
-                    .offset(
-                        x: axis.columnWidth * CGFloat(minute) / 60 - 4,
-                        y: 24
-                    )
+                Path { path in
+                    path.move(to: .zero)
+                    path.addLine(to: CGPoint(x: 8, y: 0))
+                    path.addLine(to: CGPoint(x: 4, y: 5))
+                    path.closeSubpath()
+                }
+                .fill(Color.secondary.opacity(0.65))
+                .accessibilityHidden(true)
+                .frame(width: 8, height: 5)
+                .offset(
+                    x: axis.columnWidth * CGFloat(minute) / 60 - 4,
+                    y: 24
+                )
             }
         }
         .frame(width: axis.columnWidth, height: headerHeight)
@@ -682,7 +690,7 @@ struct PlannerCalendarTimeline: View {
                 height: rowHeight(for: rowEvents),
                 alignment: .topLeading
             )
-            .background(PlannerPalette.background(for: colorScheme))
+            .background(PlannerPalette.surface(for: colorScheme))
         case let .unassigned(rowEvents):
             resourceLabelBadge(
                 Text("Unassigned"),
@@ -693,7 +701,7 @@ struct PlannerCalendarTimeline: View {
                 height: rowHeight(for: rowEvents),
                 alignment: .topLeading
             )
-            .background(PlannerPalette.background(for: colorScheme))
+            .background(PlannerPalette.surface(for: colorScheme))
         }
     }
 
@@ -1316,7 +1324,7 @@ struct PlannerCalendarTimeline: View {
         start: Date,
         end: Date
     ) -> Text {
-        let timeRange = Text(verbatim: "\(timeText(start))–\(timeText(end))")
+        let timeRange = Text(verbatim: timeRangeText(start: start, end: end)).bold()
         if event.eventType == 3 {
             var summary = timeRange
             if let resourceName = event.resourceName {
@@ -1333,14 +1341,12 @@ struct PlannerCalendarTimeline: View {
             return timeRange + Text(verbatim: " ") + Text("Calendar item")
         }
 
-        let summary = ([timeRangeText(start: start, end: end), event.timelineDetail]
-            .compactMap { $0 })
-            .joined(separator: " ")
-        return Text(verbatim: summary)
+        guard let detail = event.timelineDetail else { return timeRange }
+        return timeRange + Text(verbatim: " \(detail)")
     }
 
     private func timeRangeText(start: Date, end: Date) -> String {
-        "\(timeText(start))–\(timeText(end))"
+        "\(timeText(start)) - \(timeText(end))"
     }
 
     private func employeeTimelineStatus(for event: PlannerCalendarEvent) -> LocalizedStringKey? {
@@ -1419,8 +1425,7 @@ struct PlannerCalendarTimeline: View {
     private func timeText(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
+        formatter.dateFormat = "HH:mm"
         return formatter.string(from: date)
     }
 }
