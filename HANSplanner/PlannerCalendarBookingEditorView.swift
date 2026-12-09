@@ -822,13 +822,33 @@ private func plannerBookingLookupTitle(_ booking: PlannerBookingChoice) -> Text 
 }
 
 private func plannerProjectLookupTitle(_ project: PlannerProjectDetails) -> Text {
-    if let title = project.title {
-        return Text(verbatim: "P#\(project.projectNumber) · \(title)")
+    plannerProjectLookupTitle(
+        projectNumber: project.projectNumber,
+        title: project.title,
+        product: project.product
+    )
+}
+
+private func plannerProjectLookupTitle(_ project: PlannerProject) -> Text {
+    plannerProjectLookupTitle(
+        projectNumber: project.projectNumber,
+        title: project.title,
+        product: project.product
+    )
+}
+
+private func plannerProjectLookupTitle(
+    projectNumber: Int,
+    title: String?,
+    product: String?
+) -> Text {
+    if let title {
+        return Text(verbatim: "P#\(projectNumber) · \(title)")
     }
-    if let product = project.product {
-        return Text(verbatim: "P#\(project.projectNumber) · \(product)")
+    if let product {
+        return Text(verbatim: "P#\(projectNumber) · \(product)")
     }
-    return Text(verbatim: "P#\(project.projectNumber) · ") + Text("Untitled project")
+    return Text(verbatim: "P#\(projectNumber) · ") + Text("Untitled project")
 }
 
 private struct PlannerCalendarBookingLookupView: View {

@@ -1207,8 +1207,8 @@ private struct PlannerCalendarEventDetailsView: View {
                 PlannerCalendarScheduleEditorView(
                     event: event,
                     resources: resources,
-                    workdayStartMinutes: calendarWorkdayStartMinutes,
-                    workdayEndMinutes: calendarWorkdayEndMinutes,
+                    workdayStartMinutes: workdayStartMinutes,
+                    workdayEndMinutes: workdayEndMinutes,
                     onSave: onSaveSchedule,
                     onConflict: onScheduleConflict
                 )
