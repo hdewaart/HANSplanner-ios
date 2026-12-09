@@ -76,7 +76,7 @@ final class LoginScreenTests: XCTestCase {
             employeeEventButton.tap()
             XCTAssertTrue(app.navigationBars["Create employee event"].waitForExistence(timeout: 5))
             attachScreenshot(named: "HANSplanner Calendar employee event editor")
-            app.buttons["Cancel"].tap()
+            app.navigationBars["Create employee event"].buttons["Cancel"].tap()
 
             for (identifier, title, screenshotName) in [
                 (
@@ -100,11 +100,11 @@ final class LoginScreenTests: XCTestCase {
                     app.buttons["calendar.booking.search"].tap()
                     XCTAssertTrue(app.navigationBars["Find booking"].waitForExistence(timeout: 5))
                     attachScreenshot(named: "HANSplanner Calendar booking lookup")
-                    app.buttons["Cancel"].tap()
+                    app.navigationBars["Find booking"].buttons["Cancel"].tap()
                     app.buttons["calendar.project.search"].tap()
                     XCTAssertTrue(app.navigationBars["Find project"].waitForExistence(timeout: 5))
                     attachScreenshot(named: "HANSplanner Calendar project lookup")
-                    app.buttons["Cancel"].tap()
+                    app.navigationBars["Find project"].buttons["Cancel"].tap()
                     let accountRelationButton = app.buttons["calendar.booking.relation.account"]
                     for _ in 0..<4 {
                         if accountRelationButton.exists { break }
@@ -116,9 +116,9 @@ final class LoginScreenTests: XCTestCase {
                     accountRelationButton.tap()
                     XCTAssertTrue(app.navigationBars["Find relation"].waitForExistence(timeout: 5))
                     attachScreenshot(named: "HANSplanner Calendar relation lookup")
-                    app.buttons["Cancel"].tap()
+                    app.navigationBars["Find relation"].buttons["Cancel"].tap()
                 }
-                app.buttons["Cancel"].tap()
+                app.navigationBars[title].buttons["Cancel"].tap()
             }
         }
 
