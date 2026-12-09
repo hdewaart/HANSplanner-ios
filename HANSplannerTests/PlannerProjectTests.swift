@@ -317,6 +317,37 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(booking.displayTitle, "Studio shoot")
     }
 
+    func testDecodesCalendarBookingChoicesWithArrayRelations() throws {
+        let json = """
+        {
+          "data": [
+            {
+              "id": 92,
+              "book_nr": 1205,
+              "account_id": 4,
+              "agency_id": 5,
+              "production_company_id": 6,
+              "account": [],
+              "agency": [],
+              "production_company": []
+            }
+          ],
+          "hasMore": false
+        }
+        """.data(using: .utf8)!
+
+        let booking = try XCTUnwrap(
+            JSONDecoder().decode(PlannerBookingChoices.self, from: json).data.first
+        )
+
+        XCTAssertEqual(booking.accountID, 4)
+        XCTAssertEqual(booking.agencyID, 5)
+        XCTAssertEqual(booking.productionCompanyID, 6)
+        XCTAssertNil(booking.accountName)
+        XCTAssertNil(booking.agencyName)
+        XCTAssertNil(booking.productionCompanyName)
+    }
+
     func testEmployeeEventRequestKeepsOriginalTimesForValidation() throws {
         let formatter = ISO8601DateFormatter()
         let originalStart = try XCTUnwrap(formatter.date(from: "2026-12-08T09:00:00Z"))

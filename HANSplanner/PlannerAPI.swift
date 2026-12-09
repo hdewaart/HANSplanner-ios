@@ -153,9 +153,21 @@ struct PlannerBookingChoice: Decodable, Identifiable {
         }
 
         init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            id = try container.decodeFlexibleIntIfPresent(forKey: .id)
-            name = try container.decodeFlexibleStringIfPresent(forKey: .name)
+            if let container = try? decoder.container(keyedBy: CodingKeys.self) {
+                id = try container.decodeFlexibleIntIfPresent(forKey: .id)
+                name = try container.decodeFlexibleStringIfPresent(forKey: .name)
+            } else if (try? decoder.unkeyedContainer()) != nil {
+                id = nil
+                name = nil
+            } else {
+                throw DecodingError.typeMismatch(
+                    NamedRelation.self,
+                    DecodingError.Context(
+                        codingPath: decoder.codingPath,
+                        debugDescription: "Expected a relation object or array."
+                    )
+                )
+            }
         }
     }
 
