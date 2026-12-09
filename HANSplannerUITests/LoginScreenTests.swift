@@ -65,6 +65,15 @@ final class LoginScreenTests: XCTestCase {
             XCTFail("Demo login failed: \(message)")
             return
         }
+        let savePasswordAlertDismissButton = app.alerts.buttons["Not Now"]
+        if savePasswordAlertDismissButton.waitForExistence(timeout: 5) {
+            savePasswordAlertDismissButton.tap()
+        } else {
+            let savePasswordDismissButton = app.buttons["Not Now"]
+            if savePasswordDismissButton.waitForExistence(timeout: 1) {
+                savePasswordDismissButton.tap()
+            }
+        }
         attachScreenshot(named: "HANSplanner Calendar screen")
 
         for period in ["day", "week", "month"] {
