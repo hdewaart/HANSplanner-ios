@@ -1,0 +1,84 @@
+name: iOS tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Verify demo login credentials
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
+        env:
+          HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL }}
+          HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD }}
+        run: |
+          if [ -z "$HANSPLANNER_DEMO_EMAIL" ] || [ -z "$HANSPLANNER_DEMO_PASSWORD" ]; then
+            echo "::error::Configure HANSPLANNER_DEMO_EMAIL and HANSPLANNER_DEMO_PASSWORD so the full iOS UI suite can run."
+            exit 1
+          fi
+
+      - name: Build and test on iOS Simulator
+        env:
+          HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL || '' }}
+          HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
+          HANSPLANNER_DEMO_2FA_CODE: ${{ secrets.HANSPLANNER_DEMO_2FA_CODE || '' }}
+        run: |
+          simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ { print $2; exit }')"
+          if [ -z "$simulator_id" ]; then
+            echo "No available iPhone Simulator was found."
+            exit 1
+          fi
+          xcrun simctl boot "$simulator_id" 2>/dev/null || true
+          xcrun simctl bootstatus "$simulator_id" -b
+          xcrun simctl ui "$simulator_id" appearance dark
+          for variable in HANSPLANNER_DEMO_EMAIL HANSPLANNER_DEMO_PASSWORD HANSPLANNER_DEMO_2FA_CODE; do
+            value="${!variable:-}"
+            if [ -n "$value" ]; then
+              xcrun simctl spawn "$simulator_id" launchctl setenv "$variable" "$value"
+            fi
+          done
+          xcrun simctl io "$simulator_id" recordVideo "$RUNNER_TEMP/HANSplanner-simulator.mp4" &
+          recording_pid=$!
+          stop_recording() {
+            kill -INT "$recording_pid" 2>/dev/null || true
+            wait "$recording_pid" 2>/dev/null || true
+          }
+          trap stop_recording EXIT
+          xcodebuild test \
+            -project HANSplanner.xcodeproj \
+            -scheme HANSplanner \
+            -destination "platform=iOS Simulator,id=$simulator_id" \
+            -resultBundlePath "$RUNNER_TEMP/HANSplanner.xcresult" \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_IDENTITY=-
+
+      - name: Export simulator screenshots
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/HANSplanner.xcresult" ]; then
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/HANSplanner.xcresult" \
+              --output-path "$RUNNER_TEMP/ios-test-screenshots"
+          fi
+
+      - name: Upload simulator captures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-simulator-captures
+          path: |
+            ${{ runner.temp }}/ios-test-screenshots
+            ${{ runner.temp }}/HANSplanner-simulator.mp4
+          if-no-files-found: warn
+          retention-days: 7
