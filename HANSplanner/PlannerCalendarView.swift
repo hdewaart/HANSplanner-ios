@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum PlannerCalendarPeriod: String, CaseIterable, Identifiable {
     case day
@@ -236,13 +237,30 @@ struct PlannerCalendarView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
-                Picker("Calendar period", selection: $period) {
+                HStack(spacing: 0) {
                     ForEach(PlannerCalendarPeriod.allCases) { value in
-                        Text(value.title).tag(value)
+                        Button {
+                            period = value
+                        } label: {
+                            Text(LocalizedStringKey(value.title))
+                                .font(.body.weight(period == value ? .semibold : .regular))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background {
+                                    if period == value {
+                                        Capsule()
+                                            .fill(Color(uiColor: .secondarySystemFill))
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.primary)
+                        .accessibilityIdentifier("calendar.period.\(value.rawValue)")
+                        .accessibilityAddTraits(period == value ? .isSelected : [])
                     }
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("calendar.period")
+                .padding(4)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                 .padding(.horizontal, 16)
 
                 eventContent

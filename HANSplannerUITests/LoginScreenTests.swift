@@ -59,26 +59,12 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(calendarToday.waitForExistence(timeout: 45))
         attachScreenshot(named: "HANSplanner Calendar screen")
 
-        let periodPicker = app.segmentedControls["calendar.period"]
-        XCTAssertTrue(periodPicker.waitForExistence(timeout: 10))
-        let periods = ["Day", "Week", "Month"]
-        for period in periods {
-            let periodButton = periodPicker.buttons[period]
+        for period in ["day", "week", "month"] {
+            let periodButton = app.buttons["calendar.period.\(period)"]
             XCTAssertTrue(periodButton.waitForExistence(timeout: 5))
-            let pickerFrame = periodPicker.frame
-            let buttonFrame = periodButton.frame
-            XCTAssertFalse(pickerFrame.isEmpty)
-            XCTAssertFalse(buttonFrame.isEmpty)
-            let appFrame = app.frame
-            let buttonCenter = app.coordinate(
-                withNormalizedOffset: CGVector(
-                    dx: (buttonFrame.midX - appFrame.minX) / appFrame.width,
-                    dy: (buttonFrame.midY - appFrame.minY) / appFrame.height
-                )
-            )
-            buttonCenter.tap()
+            periodButton.tap()
             XCTAssertTrue(periodButton.isSelected)
-            attachScreenshot(named: "HANSplanner Calendar \(period) view")
+            attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
         }
 
         let createEventButton = app.buttons["calendar.createEvent"]
@@ -188,7 +174,9 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(dutchLanguage.waitForExistence(timeout: 5))
         dutchLanguage.tap()
         XCTAssertTrue(tabBar.buttons["Kalender"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.navigationBars["Instellingen"].waitForExistence(timeout: 5))
+        let settingsNavigationBarInDutch = app.navigationBars.firstMatch
+        XCTAssertTrue(settingsNavigationBarInDutch.waitForExistence(timeout: 5))
+        XCTAssertEqual(settingsNavigationBarInDutch.label, "Instellingen")
 
         let accountTabInDutch = tabBar.buttons["Account"]
         XCTAssertTrue(accountTabInDutch.waitForExistence(timeout: 5))

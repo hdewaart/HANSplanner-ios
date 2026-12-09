@@ -130,19 +130,11 @@ struct AppSettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(PlannerPalette.background(for: colorScheme))
-            .navigationTitle(Text(verbatim: localizedSettingsTitle))
+            .navigationTitle("Settings")
             .task(id: session.activeCompany?.id ?? session.companies.first?.id) {
                 await loadResources()
             }
         }
-        .id(applicationLanguage)
-    }
-
-    private var localizedSettingsTitle: String {
-        String(
-            localized: "Settings",
-            locale: PlannerApplicationLanguage.locale(forPreference: applicationLanguage)
-        )
     }
 
     private var hiddenResourceIDs: Set<Int> {
