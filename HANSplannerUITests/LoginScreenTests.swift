@@ -63,7 +63,14 @@ final class LoginScreenTests: XCTestCase {
             let periodButton = app.buttons["calendar.period.\(period)"]
             XCTAssertTrue(periodButton.waitForExistence(timeout: 5))
             periodButton.tap()
-            XCTAssertTrue(periodButton.isSelected)
+            let selectionExpectation = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "isSelected == true"),
+                object: periodButton
+            )
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [selectionExpectation], timeout: 5),
+                .completed
+            )
             attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
         }
 
