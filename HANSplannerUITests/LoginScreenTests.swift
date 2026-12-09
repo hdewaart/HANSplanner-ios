@@ -174,9 +174,7 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(dutchLanguage.waitForExistence(timeout: 5))
         dutchLanguage.tap()
         XCTAssertTrue(tabBar.buttons["Kalender"].waitForExistence(timeout: 5))
-        let settingsNavigationBarInDutch = app.navigationBars.firstMatch
-        XCTAssertTrue(settingsNavigationBarInDutch.waitForExistence(timeout: 5))
-        XCTAssertEqual(settingsNavigationBarInDutch.label, "Instellingen")
+        XCTAssertTrue(app.staticTexts["Taal"].waitForExistence(timeout: 5))
 
         let accountTabInDutch = tabBar.buttons["Account"]
         XCTAssertTrue(accountTabInDutch.waitForExistence(timeout: 5))

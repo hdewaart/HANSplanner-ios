@@ -246,6 +246,8 @@ struct PlannerCalendarView: View {
                                 .font(.body.weight(period == value ? .semibold : .regular))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                                 .background {
                                     if period == value {
                                         Capsule()
