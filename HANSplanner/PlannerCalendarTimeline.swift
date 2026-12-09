@@ -110,7 +110,7 @@ struct PlannerCalendarTimelineAxis {
 
     var columnWidth: CGFloat {
         switch period {
-        case .day: 120
+        case .day: 100
         case .week: 124
         case .month: 80
         }
@@ -538,7 +538,7 @@ struct PlannerCalendarTimeline: View {
     private func scrollToInitialPosition(using proxy: ScrollViewProxy) {
         proxy.scrollTo(
             initialScrollPosition.column,
-            anchor: UnitPoint(x: 0.12, y: 0)
+            anchor: UnitPoint(x: -0.06, y: 0)
         )
         hasAppliedInitialScroll = true
     }

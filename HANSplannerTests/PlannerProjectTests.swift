@@ -504,7 +504,7 @@ final class PlannerProjectTests: XCTestCase {
         let monthAxis = PlannerCalendarTimelineAxis(period: .month, start: monthStart, end: nextMonth)
 
         XCTAssertEqual(dayAxis.columnCount, 24)
-        XCTAssertEqual(dayAxis.contentWidth, 2_880)
+        XCTAssertEqual(dayAxis.contentWidth, 2_400)
         XCTAssertEqual(weekAxis.columnCount, 7)
         XCTAssertEqual(weekAxis.contentWidth, 868)
         XCTAssertEqual(monthAxis.columnCount, 31)
