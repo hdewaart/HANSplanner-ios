@@ -34,6 +34,12 @@ enum PlannerPalette {
             : .white
     }
 
+    static func calendarTimelineHeaderBackground(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 39.0 / 255.0, green: 53.0 / 255.0, blue: 72.0 / 255.0)
+            : Color(red: 229.0 / 255.0, green: 231.0 / 255.0, blue: 235.0 / 255.0)
+    }
+
     static func calendarGroupHeaderBackground(for colorScheme: ColorScheme) -> Color {
         colorScheme == .dark
             ? Color(

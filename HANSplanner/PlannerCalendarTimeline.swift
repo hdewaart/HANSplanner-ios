@@ -443,14 +443,14 @@ struct PlannerCalendarTimeline: View {
                     .foregroundStyle(.secondary)
                     .frame(width: resourceColumnWidth, height: headerHeight, alignment: .leading)
                     .padding(.leading, 10)
-                    .background(PlannerPalette.surface(for: colorScheme))
+                    .background(PlannerPalette.calendarTimelineHeaderBackground(for: colorScheme))
 
                 ForEach(visibleRows) { row in
                     resourceLabel(for: row)
                 }
             }
             .frame(width: resourceColumnWidth, alignment: .leading)
-            .background(PlannerPalette.surface(for: colorScheme))
+            .background(PlannerPalette.background(for: colorScheme))
             .zIndex(1)
 
             ScrollViewReader { proxy in
@@ -542,7 +542,7 @@ struct PlannerCalendarTimeline: View {
     }
 
     private func scrollToInitialPosition(using proxy: ScrollViewProxy) {
-        proxy.scrollTo(initialScrollPosition.column, anchor: .leading)
+        proxy.scrollTo(initialScrollPosition.column, anchor: .center)
         hasAppliedInitialScroll = true
     }
 
@@ -568,7 +568,7 @@ struct PlannerCalendarTimeline: View {
                     }
                 }
                 .frame(width: axis.columnWidth, height: headerHeight)
-                .background(PlannerPalette.surface(for: colorScheme))
+                .background(PlannerPalette.calendarTimelineHeaderBackground(for: colorScheme))
                 .overlay(alignment: .leading) {
                     Rectangle()
                         .fill(PlannerPalette.outline(for: colorScheme).opacity(0.5))
@@ -578,7 +578,7 @@ struct PlannerCalendarTimeline: View {
                     HStack(spacing: 0) {
                         Color.clear
                             .frame(
-                                width: initialScrollPosition.fraction * axis.columnWidth,
+                                width: (initialScrollPosition.fraction + 0.5) * axis.columnWidth,
                                 height: 1
                             )
                         Color.clear
@@ -698,7 +698,7 @@ struct PlannerCalendarTimeline: View {
                 height: rowHeight(for: rowEvents),
                 alignment: .topLeading
             )
-            .background(PlannerPalette.surface(for: colorScheme))
+            .background(PlannerPalette.background(for: colorScheme))
         case let .unassigned(rowEvents):
             resourceLabelBadge(
                 Text("Unassigned"),
@@ -709,7 +709,7 @@ struct PlannerCalendarTimeline: View {
                 height: rowHeight(for: rowEvents),
                 alignment: .topLeading
             )
-            .background(PlannerPalette.surface(for: colorScheme))
+            .background(PlannerPalette.background(for: colorScheme))
         }
     }
 
