@@ -62,6 +62,15 @@ final class LoginScreenTests: XCTestCase {
         for period in ["day", "week", "month"] {
             let periodButton = app.buttons["calendar.period.\(period)"]
             XCTAssertTrue(periodButton.waitForExistence(timeout: 5))
+            let hittableExpectation = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "isHittable == true"),
+                object: periodButton
+            )
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [hittableExpectation], timeout: 5),
+                .completed,
+                "Calendar \(period) period button should be hittable before tapping."
+            )
             periodButton.tap()
             let selectionExpectation = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "isSelected == true"),
@@ -69,7 +78,8 @@ final class LoginScreenTests: XCTestCase {
             )
             XCTAssertEqual(
                 XCTWaiter.wait(for: [selectionExpectation], timeout: 5),
-                .completed
+                .completed,
+                "Calendar \(period) period button should become selected after tapping."
             )
             attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
         }

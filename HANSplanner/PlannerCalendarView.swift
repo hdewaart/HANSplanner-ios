@@ -247,15 +247,17 @@ struct PlannerCalendarView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
                                 .frame(minHeight: 44)
-                                .contentShape(Rectangle())
                                 .background {
-                                    if period == value {
-                                        Capsule()
-                                            .fill(Color(uiColor: .secondarySystemFill))
-                                    }
+                                    Capsule().fill(
+                                        period == value
+                                            ? Color(uiColor: .secondarySystemFill)
+                                            : Color.clear
+                                    )
                                 }
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .contentShape(Rectangle())
                         .foregroundStyle(.primary)
                         .accessibilityIdentifier("calendar.period.\(value.rawValue)")
                         .accessibilityAddTraits(period == value ? .isSelected : [])
