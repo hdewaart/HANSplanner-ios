@@ -101,9 +101,17 @@ final class LoginScreenTests: XCTestCase {
                         "calendar.timeline.hour."
                     )
                 )
+                let timelineFrame = timelineGrid.frame
                 let hourLabel = try XCTUnwrap(
-                    hourLabels.allElementsBoundByIndex.first { $0.isHittable },
-                    "The Day timeline should show at least one hittable hour label."
+                    hourLabels.allElementsBoundByIndex.first { label in
+                        let frame = label.frame
+                        return frame.width > 0
+                            && frame.height > 0
+                            && timelineFrame.contains(
+                                CGPoint(x: frame.midX, y: frame.midY)
+                            )
+                    },
+                    "The Day timeline should show at least one visible hour label."
                 )
                 let initialX = hourLabel.frame.minX
 
