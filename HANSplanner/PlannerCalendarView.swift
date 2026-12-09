@@ -786,6 +786,7 @@ struct PlannerCalendarView: View {
                     PlannerCalendarTimeline(
                         events: visibleEvents,
                         resources: visibleResources,
+                        companyID: session.activeCompany?.id,
                         period: period,
                         start: selectedRange.start,
                         end: selectedRange.end,

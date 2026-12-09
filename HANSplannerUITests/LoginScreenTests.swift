@@ -98,6 +98,50 @@ final class LoginScreenTests: XCTestCase {
                 .completed,
                 "Calendar \(period) period button should become selected after tapping."
             )
+            if period == "day" {
+                let timelineGrid = app.scrollViews["calendar.timeline.grid"]
+                XCTAssertTrue(timelineGrid.waitForExistence(timeout: 5))
+                let hourLabels = app.staticTexts.matching(
+                    NSPredicate(
+                        format: "identifier BEGINSWITH %@",
+                        "calendar.timeline.hour."
+                    )
+                )
+                let hourLabel = try XCTUnwrap(
+                    hourLabels.allElementsBoundByIndex.first { $0.isHittable },
+                    "The Day timeline should show at least one hittable hour label."
+                )
+                let initialX = hourLabel.frame.minX
+
+                timelineGrid.swipeLeft()
+                let movedLeftExpectation = XCTNSPredicateExpectation(
+                    predicate: NSPredicate { _, _ in
+                        hourLabel.frame.minX < initialX - 20
+                    },
+                    object: nil
+                )
+                XCTAssertEqual(
+                    XCTWaiter.wait(for: [movedLeftExpectation], timeout: 5),
+                    .completed,
+                    "Swiping left should move the Day timeline toward later hours."
+                )
+                attachScreenshot(named: "HANSplanner Calendar Day swiped left")
+
+                let leftSwipeX = hourLabel.frame.minX
+                timelineGrid.swipeRight()
+                let movedRightExpectation = XCTNSPredicateExpectation(
+                    predicate: NSPredicate { _, _ in
+                        hourLabel.frame.minX > leftSwipeX + 20
+                    },
+                    object: nil
+                )
+                XCTAssertEqual(
+                    XCTWaiter.wait(for: [movedRightExpectation], timeout: 5),
+                    .completed,
+                    "Swiping right should move the Day timeline toward earlier hours."
+                )
+                attachScreenshot(named: "HANSplanner Calendar Day swiped right")
+            }
             attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
         }
 

@@ -1123,6 +1123,7 @@ struct PlannerCalendarResource: Decodable, Identifiable, Hashable {
     let nameIsFallback: Bool
     let category: Int?
     let allowEditing: Bool?
+    let checkAvailability: Bool?
     let position: Int?
     let groupKey: String?
     let groupSortKey: String?
@@ -1133,6 +1134,7 @@ struct PlannerCalendarResource: Decodable, Identifiable, Hashable {
         case name
         case category
         case allowEditing = "allow_editing"
+        case checkAvailability = "check_availability"
         case position
         case groupKey = "group_key"
         case groupSortKey = "group_sort_key"
@@ -1147,6 +1149,7 @@ struct PlannerCalendarResource: Decodable, Identifiable, Hashable {
         nameIsFallback = decodedName == nil
         category = try container.decodeFlexibleIntIfPresent(forKey: .category)
         allowEditing = try container.decodeFlexibleBoolIfPresent(forKey: .allowEditing)
+        checkAvailability = try container.decodeFlexibleBoolIfPresent(forKey: .checkAvailability)
         position = try container.decodeFlexibleIntIfPresent(forKey: .position)
         groupKey = try container.decodeFlexibleStringIfPresent(forKey: .groupKey)
         groupSortKey = try container.decodeFlexibleStringIfPresent(forKey: .groupSortKey)

@@ -4,6 +4,19 @@ import UIKit
 enum PlannerPalette {
     static let primary = Color(red: 0.145, green: 0.388, blue: 0.922)
     static let calendarOperatorBar = Color.red.opacity(0.5)
+    static let calendarNowIndicator = Color.red
+    static let calendarResourceEditingDisallowed = Color(
+        red: 240.0 / 255.0,
+        green: 26.0 / 255.0,
+        blue: 0,
+        opacity: 51.0 / 255.0
+    )
+    static let calendarResourceAvailabilityUnchecked = Color(
+        red: 214.0 / 255.0,
+        green: 200.0 / 255.0,
+        blue: 0,
+        opacity: 77.0 / 255.0
+    )
     static let confirmedFill = Color(red: 0.004, green: 0.400, blue: 0.188)
     static let confirmedText = Color(red: 0.863, green: 0.988, blue: 0.906)
     static let unconfirmedFill = Color(red: 0.537, green: 0.294, blue: 0)
@@ -19,6 +32,22 @@ enum PlannerPalette {
         colorScheme == .dark
             ? Color(red: 0.122, green: 0.161, blue: 0.216)
             : .white
+    }
+
+    static func calendarGroupHeaderBackground(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(
+                red: 91.0 / 255.0,
+                green: 112.0 / 255.0,
+                blue: 136.0 / 255.0,
+                opacity: 64.0 / 255.0
+            )
+            : Color(
+                red: 216.0 / 255.0,
+                green: 222.0 / 255.0,
+                blue: 232.0 / 255.0,
+                opacity: 64.0 / 255.0
+            )
     }
 
     static func cardFill(for colorScheme: ColorScheme) -> Color {

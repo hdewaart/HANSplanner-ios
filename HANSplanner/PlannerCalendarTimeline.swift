@@ -134,6 +134,11 @@ struct PlannerCalendarTimelineAxis {
         return Calendar.current.date(byAdding: .day, value: index, to: start) ?? start
     }
 
+    func nowPosition(for date: Date) -> CGFloat? {
+        guard period == .day, date >= start, date < end else { return nil }
+        return CGFloat(date.timeIntervalSince(start) / 3_600)
+    }
+
     func eventBounds(for event: PlannerCalendarEvent) -> (x: CGFloat, width: CGFloat)? {
         eventBounds(start: event.start, end: event.end)
     }
@@ -194,7 +199,7 @@ func plannerCalendarTimelineInitialPosition(
 
 private struct PlannerCalendarTimelineRow: Identifiable {
     enum Content {
-        case group(Text)
+        case group(String, Text)
         case resource(PlannerCalendarResource, [PlannerCalendarEvent])
         case unassigned([PlannerCalendarEvent])
     }
@@ -265,6 +270,7 @@ private struct PlannerCalendarTimelineDropTarget {
 struct PlannerCalendarTimeline: View {
     let events: [PlannerCalendarEvent]
     let resources: [PlannerCalendarResource]
+    let companyID: Int?
     let period: PlannerCalendarPeriod
     let start: Date
     let end: Date
@@ -276,13 +282,20 @@ struct PlannerCalendarTimeline: View {
     let onEventTimeChange: (PlannerCalendarEvent, Date, Date, Int?, String?) async -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var activeDrag: PlannerCalendarTimelineDragState?
     @State private var hasAppliedInitialScroll = false
+    @State private var collapsedResourceGroups: Set<String> = []
+    @State private var currentTime: Date?
 
     private let resourceColumnWidth: CGFloat = 120
-    private let headerHeight: CGFloat = 44
+    private let groupHeaderHeight: CGFloat = 20
     private let trackGap: CGFloat = 2
     private let rowVerticalPadding: CGFloat = 6
+
+    private var headerHeight: CGFloat {
+        period == .month ? 44 : 30
+    }
 
     private var weekCalendar: Calendar {
         var calendar = Calendar.current
@@ -305,6 +318,15 @@ struct PlannerCalendarTimeline: View {
         )
     }
 
+    private var liveTime: Date? {
+        scenePhase == .active ? currentTime : nil
+    }
+
+    private var liveTimePosition: CGFloat? {
+        guard let liveTime else { return nil }
+        return axis.nowPosition(for: liveTime)
+    }
+
     private var initialScrollKey: String {
         let dayStart = period == .day ? defaultStartMinutes : -1
         return "\(period.rawValue)-\(start.timeIntervalSince1970)-\(initialScrollDate.timeIntervalSince1970)-\(dayStart)"
@@ -313,8 +335,8 @@ struct PlannerCalendarTimeline: View {
     private var rows: [PlannerCalendarTimelineRow] {
         let sortedResources = resources.enumerated()
             .sorted { left, right in
-                let leftSortKey = left.element.groupSortKey ?? "\u{10FFFF}"
-                let rightSortKey = right.element.groupSortKey ?? "\u{10FFFF}"
+                let leftSortKey = resourceGroupSortKey(for: left.element) ?? "\u{10FFFF}"
+                let rightSortKey = resourceGroupSortKey(for: right.element) ?? "\u{10FFFF}"
                 if leftSortKey != rightSortKey {
                     return leftSortKey < rightSortKey
                 }
@@ -327,17 +349,20 @@ struct PlannerCalendarTimeline: View {
         var result: [PlannerCalendarTimelineRow] = []
         var previousGroupKey: String?
         for resource in sortedResources {
-            let groupKey = resource.groupKey ?? resource.groupLabel ?? "category:\(resource.category ?? -1)"
-            if groupKey != previousGroupKey {
-                let label = resource.groupLabel.map { Text(verbatim: $0) } ?? Text("Resources")
+            let groupKey = resourceGroupKey(for: resource)
+            if let groupKey, groupKey != previousGroupKey {
+                let normalizedGroupLabel = resource.groupLabel?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let groupLabel = normalizedGroupLabel.flatMap { $0.isEmpty ? nil : $0 } ?? groupKey
+                let label = Text(verbatim: capitalizedFirstCharacter(groupLabel))
                 result.append(
                     PlannerCalendarTimelineRow(
                         id: "group-\(groupKey)",
-                        content: .group(label)
+                        content: .group(groupKey, label)
                     )
                 )
-                previousGroupKey = groupKey
             }
+            previousGroupKey = groupKey
             let resourceEvents = events.filter { event in
                 event.assignedResourceIDs.contains(resource.id)
                     || (event.resourceID == nil && event.resourceName == resource.name)
@@ -366,13 +391,23 @@ struct PlannerCalendarTimeline: View {
         return result
     }
 
+    private var visibleRows: [PlannerCalendarTimelineRow] {
+        rows.filter { row in
+            guard case let .resource(resource, _) = row.content,
+                  let groupKey = resourceGroupKey(for: resource) else {
+                return true
+            }
+            return !collapsedResourceGroups.contains(groupKey)
+        }
+    }
+
     private var rowFrames: [PlannerCalendarTimelineRowFrame] {
         var top = headerHeight
         var frames: [PlannerCalendarTimelineRowFrame] = []
-        for row in rows {
+        for row in visibleRows {
             switch row.content {
             case .group:
-                top += 30
+                top += groupHeaderHeight
             case let .resource(resource, rowEvents):
                 let bottom = top + rowHeight(for: rowEvents)
                 frames.append(
@@ -410,7 +445,7 @@ struct PlannerCalendarTimeline: View {
                     .padding(.leading, 10)
                     .background(PlannerPalette.surface(for: colorScheme))
 
-                ForEach(rows) { row in
+                ForEach(visibleRows) { row in
                     resourceLabel(for: row)
                 }
             }
@@ -419,12 +454,13 @@ struct PlannerCalendarTimeline: View {
                 ScrollView(.horizontal) {
                     VStack(spacing: 0) {
                         timelineHeader
-                        ForEach(rows) { row in
+                        ForEach(visibleRows) { row in
                             timelineRow(for: row)
                         }
                     }
                     .frame(width: axis.contentWidth, alignment: .leading)
                 }
+                .accessibilityIdentifier("calendar.timeline.grid")
                 .scrollIndicators(.visible)
                 .onAppear {
                     guard !hasAppliedInitialScroll else { return }
@@ -436,6 +472,69 @@ struct PlannerCalendarTimeline: View {
             }
         }
         .background(PlannerPalette.background(for: colorScheme))
+        .onChange(of: companyID) { _, _ in
+            collapsedResourceGroups.removeAll()
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                let now = Date()
+                currentTime = now
+                let millisecondsSinceEpoch = Int64(now.timeIntervalSince1970 * 1_000)
+                let delayMilliseconds = 60_000 - millisecondsSinceEpoch % 60_000
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(delayMilliseconds) * 1_000_000)
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    private func timelineGridLines(
+        height: CGFloat,
+        includingColumnBoundaries: Bool
+    ) -> some View {
+        let subdivisions = period == .day ? 4 : 1
+        let tickCount = axis.columnCount * subdivisions
+        return Canvas { context, size in
+            for tick in 0...tickCount {
+                let isColumnBoundary = tick % subdivisions == 0
+                guard includingColumnBoundaries || !isColumnBoundary else { continue }
+                let x = CGFloat(tick) * axis.columnWidth / CGFloat(subdivisions)
+                var path = Path()
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: size.height))
+                context.stroke(
+                    path,
+                    with: .color(
+                        PlannerPalette.outline(for: colorScheme)
+                            .opacity(isColumnBoundary ? 0.45 : 0.2)
+                    ),
+                    lineWidth: 1
+                )
+            }
+        }
+        .frame(width: axis.contentWidth, height: height)
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func currentTimeIndicator(height: CGFloat) -> some View {
+        if let position = liveTimePosition {
+            Rectangle()
+                .fill(PlannerPalette.calendarNowIndicator)
+                .frame(width: 1, height: height)
+                .offset(x: axis.columnWidth * position)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func currentTimeLabel(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
     }
 
     private func scrollToInitialPosition(using proxy: ScrollViewProxy) {
@@ -447,16 +546,22 @@ struct PlannerCalendarTimeline: View {
         HStack(spacing: 0) {
             ForEach(0..<axis.columnCount, id: \.self) { index in
                 let date = axis.date(atColumn: index)
-                VStack(spacing: 1) {
-                    if period == .month && weekCalendar.component(.weekday, from: date) == 2 {
-                        Text("W\(weekCalendar.component(.weekOfYear, from: date))")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
+                Group {
+                    if period == .day {
+                        dayTimelineHeaderColumn(date, hourIndex: index)
+                    } else {
+                        VStack(spacing: 1) {
+                            if period == .month && weekCalendar.component(.weekday, from: date) == 2 {
+                                Text("W\(weekCalendar.component(.weekOfYear, from: date))")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(columnTitle(date))
+                                .font(.system(size: period == .month ? 10 : 11, weight: .medium))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
                     }
-                    Text(columnTitle(date))
-                        .font(.system(size: period == .month ? 10 : 11, weight: .medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
                 }
                 .frame(width: axis.columnWidth, height: headerHeight)
                 .background(PlannerPalette.surface(for: colorScheme))
@@ -474,48 +579,181 @@ struct PlannerCalendarTimeline: View {
             }
         }
         .frame(height: headerHeight)
+        .overlay(alignment: .topLeading) {
+            if let position = liveTimePosition, let liveTime {
+                let nowX = axis.columnWidth * position
+                let labelX = min(
+                    max(nowX - 18, 0),
+                    max(0, axis.contentWidth - 36)
+                )
+                currentTimeIndicator(height: headerHeight)
+                Text(currentTimeLabel(liveTime))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 36, height: 16)
+                    .background(
+                        PlannerPalette.calendarNowIndicator,
+                        in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    )
+                    .offset(x: labelX, y: 0)
+            }
+        }
+    }
+
+    private func dayTimelineHeaderColumn(_ date: Date, hourIndex: Int) -> some View {
+        ZStack(alignment: .topLeading) {
+            Text(columnTitle(date))
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 24, height: 16)
+                .offset(x: -12, y: 5)
+                .accessibilityIdentifier("calendar.timeline.hour.\(hourIndex)")
+
+            ForEach([15, 30, 45], id: \.self) { minute in
+                Text(String(minute))
+                    .font(.system(size: 9))
+                    .foregroundStyle(Color.secondary.opacity(0.65))
+                    .frame(width: 20, height: 12)
+                    .offset(
+                        x: axis.columnWidth * CGFloat(minute) / 60 - 10,
+                        y: 6
+                    )
+            }
+
+            ForEach([0, 15, 30, 45], id: \.self) { minute in
+                Image(systemName: "arrowtriangle.down.fill")
+                    .font(.system(size: 6, weight: .semibold))
+                    .foregroundStyle(Color.secondary.opacity(0.65))
+                    .accessibilityHidden(true)
+                    .frame(width: 8, height: 5)
+                    .offset(
+                        x: axis.columnWidth * CGFloat(minute) / 60 - 4,
+                        y: 24
+                    )
+            }
+        }
+        .frame(width: axis.columnWidth, height: headerHeight)
     }
 
     @ViewBuilder
     private func resourceLabel(for row: PlannerCalendarTimelineRow) -> some View {
         switch row.content {
-        case let .group(label):
-            label
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(PlannerPalette.primary)
-                .lineLimit(1)
-                .frame(width: resourceColumnWidth, height: 30, alignment: .leading)
-                .padding(.leading, 10)
-                .background(PlannerPalette.surface(for: colorScheme))
+        case let .group(groupKey, label):
+            let isCollapsed = collapsedResourceGroups.contains(groupKey)
+            HStack(spacing: 6) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        if isCollapsed {
+                            collapsedResourceGroups.remove(groupKey)
+                        } else {
+                            collapsedResourceGroups.insert(groupKey)
+                        }
+                    }
+                } label: {
+                    Image(systemName: isCollapsed ? "plus" : "minus")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 18, height: 18)
+                        .background(
+                            PlannerPalette.primary,
+                            in: RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isCollapsed ? "Expand resource group" : "Collapse resource group")
+                .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+
+                label
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PlannerPalette.primary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 6)
+            .frame(width: resourceColumnWidth, height: groupHeaderHeight, alignment: .leading)
+            .background(PlannerPalette.calendarGroupHeaderBackground(for: colorScheme))
         case let .resource(resource, rowEvents):
-            plannerCalendarResourceNameText(resource)
-                .font(.caption)
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-                .padding(.horizontal, 8)
-                .frame(width: resourceColumnWidth, height: rowHeight(for: rowEvents), alignment: .leading)
-                .background(PlannerPalette.cardFill(for: colorScheme))
+            resourceLabelBadge(
+                plannerCalendarResourceNameText(resource),
+                fill: resourceLabelFill(for: resource)
+            )
+            .frame(
+                width: resourceColumnWidth,
+                height: rowHeight(for: rowEvents),
+                alignment: .topLeading
+            )
+            .background(PlannerPalette.background(for: colorScheme))
         case let .unassigned(rowEvents):
-            Text("Unassigned")
-                .font(.caption)
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-                .padding(.horizontal, 8)
-                .frame(width: resourceColumnWidth, height: rowHeight(for: rowEvents), alignment: .leading)
-                .background(PlannerPalette.cardFill(for: colorScheme))
+            resourceLabelBadge(
+                Text("Unassigned"),
+                fill: PlannerPalette.surface(for: colorScheme).opacity(0.78)
+            )
+            .frame(
+                width: resourceColumnWidth,
+                height: rowHeight(for: rowEvents),
+                alignment: .topLeading
+            )
+            .background(PlannerPalette.background(for: colorScheme))
         }
+    }
+
+    private func resourceLabelBadge(_ label: Text, fill: Color) -> some View {
+        label
+            .font(.caption)
+            .foregroundStyle(Color.primary.opacity(0.6))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: resourceColumnWidth - 12, alignment: .leading)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(fill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+
+    private func resourceLabelFill(for resource: PlannerCalendarResource) -> Color {
+        if resource.checkAvailability == false {
+            return PlannerPalette.calendarResourceAvailabilityUnchecked
+        }
+        if resource.allowEditing == false {
+            return PlannerPalette.calendarResourceEditingDisallowed
+        }
+        return PlannerPalette.surface(for: colorScheme).opacity(0.78)
+    }
+
+    private func resourceGroupKey(for resource: PlannerCalendarResource) -> String? {
+        resourceGroupSortKey(for: resource) ?? normalizedGroupKey(resource.groupKey)
+    }
+
+    private func resourceGroupSortKey(for resource: PlannerCalendarResource) -> String? {
+        normalizedGroupKey(resource.groupSortKey)
+    }
+
+    private func normalizedGroupKey(_ value: String?) -> String? {
+        guard let normalized = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !normalized.isEmpty else {
+            return nil
+        }
+        return normalized
+    }
+
+    private func capitalizedFirstCharacter(_ value: String) -> String {
+        guard let firstCharacter = value.first else { return value }
+        return String(firstCharacter).uppercased() + String(value.dropFirst())
     }
 
     @ViewBuilder
     private func timelineRow(for row: PlannerCalendarTimelineRow) -> some View {
         switch row.content {
         case .group:
-            Rectangle()
-                .fill(PlannerPalette.surface(for: colorScheme))
-                .frame(height: 30)
-                .overlay(alignment: .bottom) {
-                    PlannerPalette.outline(for: colorScheme).opacity(0.5).frame(height: 1)
-                }
+            ZStack(alignment: .topLeading) {
+                Rectangle().fill(PlannerPalette.background(for: colorScheme))
+                timelineGridLines(height: groupHeaderHeight, includingColumnBoundaries: true)
+                Rectangle().fill(PlannerPalette.calendarGroupHeaderBackground(for: colorScheme))
+                currentTimeIndicator(height: groupHeaderHeight)
+            }
+            .frame(height: groupHeaderHeight)
+            .overlay(alignment: .bottom) {
+                PlannerPalette.outline(for: colorScheme).opacity(0.5).frame(height: 1)
+            }
         case let .resource(resource, rowEvents):
             let operatorBookings = period == .day && resource.category == 1
                 ? events.filter { $0.bookedOperatorID == resource.id && ($0.eventType ?? -1) != 0 }
@@ -570,6 +808,10 @@ struct PlannerCalendarTimeline: View {
                         }
                 }
             }
+            if period == .day {
+                timelineGridLines(height: height, includingColumnBoundaries: false)
+            }
+            currentTimeIndicator(height: height)
             ForEach(extensionPlacements) { placement in
                 extensionBandView(placement.band, event: placement.event)
                     .frame(width: placement.width, height: placement.height)
@@ -1165,8 +1407,7 @@ struct PlannerCalendarTimeline: View {
         formatter.locale = locale
         switch period {
         case .day:
-            formatter.timeStyle = .short
-            formatter.dateStyle = .none
+            formatter.dateFormat = "HH"
         case .week:
             formatter.setLocalizedDateFormatFromTemplate("EEE d")
         case .month:

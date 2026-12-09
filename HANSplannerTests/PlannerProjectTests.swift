@@ -244,6 +244,7 @@ final class PlannerProjectTests: XCTestCase {
             "name": "Studio A",
             "category": "0",
             "allow_editing": "1",
+            "check_availability": "0",
             "position": 3,
             "group_key": "custom:2:Studios",
             "group_sort_key": "002:custom:2:Studios",
@@ -259,6 +260,7 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(resource.name, "Studio A")
         XCTAssertEqual(resource.category, 0)
         XCTAssertEqual(resource.allowEditing, true)
+        XCTAssertEqual(resource.checkAvailability, false)
         XCTAssertEqual(resource.position, 3)
         XCTAssertEqual(resource.groupKey, "custom:2:Studios")
         XCTAssertEqual(resource.groupSortKey, "002:custom:2:Studios")
@@ -507,6 +509,24 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(weekAxis.contentWidth, 868)
         XCTAssertEqual(monthAxis.columnCount, 31)
         XCTAssertEqual(monthAxis.contentWidth, 2_480)
+    }
+
+    func testCalendarTimelineNowPositionOnlyAppearsWithinSelectedDay() throws {
+        let start = ISO8601DateFormatter().date(from: "2026-12-01T00:00:00Z")!
+        let end = start.addingTimeInterval(24 * 3_600)
+        let dayAxis = PlannerCalendarTimelineAxis(period: .day, start: start, end: end)
+        let now = start.addingTimeInterval(9 * 3_600 + 15 * 60)
+
+        XCTAssertEqual(
+            try XCTUnwrap(dayAxis.nowPosition(for: now)),
+            CGFloat(9.25),
+            accuracy: 0.0001
+        )
+        XCTAssertNil(dayAxis.nowPosition(for: start.addingTimeInterval(-1)))
+        XCTAssertNil(dayAxis.nowPosition(for: end))
+
+        let weekAxis = PlannerCalendarTimelineAxis(period: .week, start: start, end: end)
+        XCTAssertNil(weekAxis.nowPosition(for: now))
     }
 
     func testCalendarTimelineInitialPositionUsesConfiguredDayStartAndWeekAnchor() throws {
