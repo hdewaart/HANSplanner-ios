@@ -68,11 +68,11 @@ struct ClientEditorView: View {
         _countryCode = State(initialValue: client?.countryCode)
         _phone = State(initialValue: client?.phone ?? "")
         _phoneCountryCode = State(
-            initialValue: client?.countryCode ?? Locale.current.regionCode ?? "NL"
+            initialValue: client?.countryCode ?? Locale.current.region?.identifier ?? "NL"
         )
         _secondPhone = State(initialValue: client?.secondPhone ?? "")
         _secondPhoneCountryCode = State(
-            initialValue: client?.countryCode ?? Locale.current.regionCode ?? "NL"
+            initialValue: client?.countryCode ?? Locale.current.region?.identifier ?? "NL"
         )
         _email = State(initialValue: client?.email ?? "")
         _website = State(initialValue: client?.website ?? "")

@@ -52,13 +52,13 @@ struct ContactEditorView: View {
         _function = State(initialValue: contact?.function ?? "")
         _email = State(initialValue: contact?.email ?? "")
         _phone = State(initialValue: contact?.phone ?? "")
-        _phoneCountryCode = State(initialValue: Locale.current.regionCode ?? "NL")
+        _phoneCountryCode = State(initialValue: Locale.current.region?.identifier ?? "NL")
         _fax = State(initialValue: contact?.fax ?? "")
-        _faxCountryCode = State(initialValue: Locale.current.regionCode ?? "NL")
+        _faxCountryCode = State(initialValue: Locale.current.region?.identifier ?? "NL")
         _mobile = State(initialValue: contact?.mobile ?? "")
-        _mobileCountryCode = State(initialValue: Locale.current.regionCode ?? "NL")
+        _mobileCountryCode = State(initialValue: Locale.current.region?.identifier ?? "NL")
         _privatePhone = State(initialValue: contact?.privatePhone ?? "")
-        _privatePhoneCountryCode = State(initialValue: Locale.current.regionCode ?? "NL")
+        _privatePhoneCountryCode = State(initialValue: Locale.current.region?.identifier ?? "NL")
         _remarks = State(initialValue: contact?.remarks ?? "")
         _status = State(initialValue: contact?.status ?? 1)
     }
@@ -244,7 +244,7 @@ struct ContactEditorView: View {
 
     private func updatePhoneCountryCodes(for relationID: Int?) {
         let countryCode = clients.first { $0.id == relationID }?.countryCode
-            ?? Locale.current.regionCode
+            ?? Locale.current.region?.identifier
             ?? "NL"
         phoneCountryCode = countryCode
         faxCountryCode = countryCode
