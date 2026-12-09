@@ -80,7 +80,7 @@ struct PlannerCalendarEventColors {
 }
 
 struct PlannerFormSectionTitle: View {
-    let title: String
+    let title: LocalizedStringKey
 
     var body: some View {
         Text(title)
@@ -92,7 +92,7 @@ struct PlannerFormSectionTitle: View {
 }
 
 struct PlannerOutlinedTextField: View {
-    let title: String
+    let title: LocalizedStringKey
     @Binding var text: String
     var keyboardType: UIKeyboardType = .default
     var capitalization: TextInputAutocapitalization? = .sentences
@@ -148,8 +148,9 @@ struct PlannerOutlinedTextField: View {
 }
 
 struct PlannerDropdownField<MenuContent: View>: View {
-    let title: String
+    let title: LocalizedStringKey
     let selection: String
+    var emptySelectionLabel: LocalizedStringKey = "Select"
     @ViewBuilder let content: () -> MenuContent
 
     @Environment(\.colorScheme) private var colorScheme
@@ -161,10 +162,17 @@ struct PlannerDropdownField<MenuContent: View>: View {
                     Text(title)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(selection.isEmpty ? "Select" : selection)
-                        .font(.body)
-                        .foregroundStyle(selection.isEmpty ? .secondary : .primary)
-                        .lineLimit(1)
+                    if selection.isEmpty {
+                        Text(emptySelectionLabel)
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text(selection)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.down")
@@ -185,8 +193,9 @@ struct PlannerDropdownField<MenuContent: View>: View {
 }
 
 struct PlannerStaticField: View {
-    let title: String
+    let title: LocalizedStringKey
     let value: String
+    var localizedValue: LocalizedStringKey? = nil
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -195,10 +204,17 @@ struct PlannerStaticField: View {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(value)
-                .font(.body)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
+            if let localizedValue {
+                Text(localizedValue)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            } else {
+                Text(value)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            }
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
@@ -212,7 +228,8 @@ struct PlannerStaticField: View {
 }
 
 struct PlannerSearchablePicker<Item: Identifiable>: View where Item.ID: Hashable {
-    let title: String
+    let title: LocalizedStringKey
+    var searchPrompt: LocalizedStringKey = "Search"
     let items: [Item]
     @Binding var selection: Item.ID?
     let itemName: (Item) -> String
@@ -244,10 +261,17 @@ struct PlannerSearchablePicker<Item: Identifiable>: View where Item.ID: Hashable
                     Text(title)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(selectedName.isEmpty ? "Select" : selectedName)
-                        .font(.body)
-                        .foregroundStyle(selectedName.isEmpty ? .secondary : .primary)
-                        .lineLimit(1)
+                    if selectedName.isEmpty {
+                        Text("Select")
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text(selectedName)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "magnifyingglass")
@@ -267,7 +291,7 @@ struct PlannerSearchablePicker<Item: Identifiable>: View where Item.ID: Hashable
         .sheet(isPresented: $isPresented) {
             NavigationStack {
                 VStack(spacing: 0) {
-                    TextField("Search \(title.lowercased())", text: $search)
+                    TextField(searchPrompt, text: $search)
                         .padding(12)
                         .background(
                             PlannerPalette.background(for: colorScheme),
@@ -310,7 +334,7 @@ struct PlannerSearchablePicker<Item: Identifiable>: View where Item.ID: Hashable
 }
 
 struct PlannerPhoneField: View {
-    let title: String
+    let title: LocalizedStringKey
     @Binding var text: String
     @Binding var countryCode: String?
     let countries: [PlannerCountry]
@@ -409,7 +433,7 @@ struct PlannerPhoneField: View {
 }
 
 struct PlannerDetailCard<Content: View>: View {
-    let title: String
+    let title: LocalizedStringKey
     @ViewBuilder let content: () -> Content
 
     @Environment(\.colorScheme) private var colorScheme
@@ -430,8 +454,10 @@ struct PlannerDetailCard<Content: View>: View {
 }
 
 struct PlannerDetailRow: View {
-    let label: String
+    let label: LocalizedStringKey
     let value: String
+    var localizedValue: LocalizedStringKey? = nil
+    var valueText: Text? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -439,13 +465,95 @@ struct PlannerDetailRow: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(value.isEmpty ? "Not set" : value)
-                .font(.body)
-                .foregroundStyle(value.isEmpty ? .secondary : .primary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
+            if let valueText {
+                valueText
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            } else if let localizedValue {
+                Text(localizedValue)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if value.isEmpty {
+                Text("Not set")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(value)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
     }
+}
+
+func plannerCalendarLocalizedDetailsTitle(_ event: PlannerCalendarEvent) -> Text {
+    let titleParts = [event.title, event.product, event.advertiser]
+        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+
+    switch event.eventType ?? -1 {
+    case 1, 5:
+        let bookingReference = event.bookingNumber.flatMap { value -> String? in
+            guard let number = Int(value), number > 0 else { return nil }
+            return "B#\(number)"
+        }
+        let projectReference = event.projectNumber.flatMap { value -> String? in
+            guard let number = Int(value), number > 0 else { return nil }
+            return "P#\(number)"
+        }
+        if !titleParts.isEmpty {
+            let parts = [
+                titleParts.joined(separator: " / "),
+                bookingReference,
+                projectReference
+            ].compactMap { $0 }
+            return Text(verbatim: parts.joined(separator: " "))
+        }
+        let title = bookingReference.map { Text(verbatim: $0) } ?? Text("Calendar item")
+        if let projectReference {
+            return title + Text(verbatim: " \(projectReference)")
+        }
+        return title
+    case 2:
+        return titleParts.first.map { Text(verbatim: $0) } ?? Text("Calendar item")
+    case 3:
+        if let resourceName = event.resourceName {
+            return Text(verbatim: resourceName)
+        }
+        return titleParts.first.map { Text(verbatim: $0) } ?? Text("Calendar item")
+    default:
+        return titleParts.first.map { Text(verbatim: $0) } ?? Text("Calendar item")
+    }
+}
+
+func plannerClientNameText(_ client: PlannerClient) -> Text {
+    client.nameIsFallback
+        ? Text("Client \(String(client.id))")
+        : Text(verbatim: client.name)
+}
+
+func plannerClientNameText(_ client: PlannerClientDetails) -> Text {
+    client.nameIsFallback
+        ? Text("Client \(String(client.id))")
+        : Text(verbatim: client.name)
+}
+
+func plannerContactNameText(_ contact: PlannerContactSummary) -> Text {
+    contact.nameIsFallback
+        ? Text("Contact \(String(contact.id))")
+        : Text(verbatim: contact.name)
+}
+
+func plannerCalendarResourceNameText(_ resource: PlannerCalendarResource) -> Text {
+    resource.nameIsFallback
+        ? Text("Resource \(String(resource.id))")
+        : Text(verbatim: resource.name)
 }

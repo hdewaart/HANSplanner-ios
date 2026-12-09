@@ -5,6 +5,7 @@ struct ProjectDetailsView: View {
     let session: PlannerSession
     let companyID: Int?
     let projectID: Int
+    let realtimeRefreshID: Int
     let onMutation: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -30,7 +31,7 @@ struct ProjectDetailsView: View {
                 ContentUnavailableView {
                     Label("Couldn’t load project", systemImage: "exclamationmark.triangle")
                 } description: {
-                    Text(errorMessage ?? "The project could not be loaded.")
+                    Text(LocalizedStringKey(errorMessage ?? "The project could not be loaded."))
                 } actions: {
                     Button("Try again") {
                         Task { await loadProject() }
@@ -39,7 +40,12 @@ struct ProjectDetailsView: View {
                 }
             }
         }
-        .navigationTitle(project?.title ?? "Project #\(project?.projectNumber ?? projectID)")
+        .navigationTitle(
+            project.map { project in
+                project.title.map { Text(verbatim: $0) }
+                    ?? Text("Project #\(String(project.projectNumber))")
+            } ?? Text("Project #\(String(projectID))")
+        )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if project != nil {
@@ -96,9 +102,9 @@ struct ProjectDetailsView: View {
                 Task { await loadProject() }
             }
         } message: {
-            Text(conflictMessage)
+            Text(LocalizedStringKey(conflictMessage))
         }
-        .task(id: "\(companyID ?? 0):\(projectID)") {
+        .task(id: "\(companyID ?? 0):\(projectID):\(realtimeRefreshID)") {
             await loadProject()
         }
     }
@@ -108,7 +114,7 @@ struct ProjectDetailsView: View {
         ScrollView {
             VStack(spacing: 12) {
                 if let errorMessage {
-                    Text(errorMessage)
+                    Text(LocalizedStringKey(errorMessage))
                         .font(.footnote)
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -168,7 +174,7 @@ struct ProjectDetailsView: View {
     }
 
     @ViewBuilder
-    private func detailRow(_ title: String, value: String?) -> some View {
+    private func detailRow(_ title: LocalizedStringKey, value: String?) -> some View {
         if let value, !value.isEmpty {
             PlannerDetailRow(label: title, value: value)
         }

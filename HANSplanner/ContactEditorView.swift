@@ -67,7 +67,7 @@ struct ContactEditorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let errorMessage {
-                    Text(errorMessage)
+                    Text(LocalizedStringKey(errorMessage))
                         .font(.footnote)
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -75,6 +75,7 @@ struct ContactEditorView: View {
                 PlannerFormSectionTitle(title: "Contact")
                 PlannerSearchablePicker(
                     title: "Client",
+                    searchPrompt: "Search clients",
                     items: clients,
                     selection: $relationID,
                     itemName: \.name
@@ -90,7 +91,7 @@ struct ContactEditorView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let functionSuggestionsError {
-                    Text(functionSuggestionsError)
+                    Text(LocalizedStringKey(functionSuggestionsError))
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
@@ -112,7 +113,10 @@ struct ContactEditorView: View {
                 }
                 PlannerDropdownField(
                     title: "Status",
-                    selection: status == 1 ? "Active" : "Inactive"
+                    selection: "",
+                    emptySelectionLabel: status == 1
+                        ? LocalizedStringKey("Active")
+                        : LocalizedStringKey("Inactive")
                 ) {
                     Button("Active") { status = 1 }
                     Button("Inactive") { status = 2 }
@@ -185,7 +189,7 @@ struct ContactEditorView: View {
             .padding(.vertical, 12)
             .background(PlannerPalette.surface(for: colorScheme))
         }
-        .navigationTitle(contact == nil ? "New contact" : "Edit contact")
+        .navigationTitle(LocalizedStringKey(contact == nil ? "New contact" : "Edit contact"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: companyID) {
             await loadClients()

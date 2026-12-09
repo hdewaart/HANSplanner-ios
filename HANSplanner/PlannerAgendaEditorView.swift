@@ -5,12 +5,15 @@ struct PlannerAgendaEditorView: View {
     let event: PlannerCalendarEvent?
     let onSave: (String, String, Date, Date, [Int]) async throws -> Void
     let onConflict: (String) -> Void
+    let workdayStartMinutes: Int?
+    let workdayEndMinutes: Int?
 
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var descriptionText = ""
     @State private var start: Date
     @State private var end: Date
+    @State private var fullWorkday = false
     @State private var selectedResourceIDs: [Int]
     @State private var validationMessage: String?
     @State private var saveError: String?
@@ -21,6 +24,8 @@ struct PlannerAgendaEditorView: View {
         event: PlannerCalendarEvent?,
         selectedDate: Date,
         defaultStartMinutes: Int,
+        workdayStartMinutes: Int? = nil,
+        workdayEndMinutes: Int? = nil,
         onSave: @escaping (String, String, Date, Date, [Int]) async throws -> Void,
         onConflict: @escaping (String) -> Void
     ) {
@@ -28,6 +33,8 @@ struct PlannerAgendaEditorView: View {
         self.event = event
         self.onSave = onSave
         self.onConflict = onConflict
+        self.workdayStartMinutes = workdayStartMinutes
+        self.workdayEndMinutes = workdayEndMinutes
         let calendar = Calendar.current
         let startMinutes = min(max(defaultStartMinutes, 0), 24 * 60 - 1)
         let dayStart = calendar.startOfDay(for: selectedDate)
@@ -40,10 +47,17 @@ struct PlannerAgendaEditorView: View {
         _title = State(initialValue: event?.title ?? "")
         _descriptionText = State(initialValue: event?.descriptionText ?? "")
         _start = State(initialValue: initialStart)
-        _end = State(
-            initialValue: event?.end
-                ?? calendar.date(byAdding: .hour, value: 1, to: initialStart)
-                ?? initialStart.addingTimeInterval(3_600)
+        let initialEnd = event?.end
+            ?? calendar.date(byAdding: .hour, value: 1, to: initialStart)
+            ?? initialStart.addingTimeInterval(3_600)
+        _end = State(initialValue: initialEnd)
+        _fullWorkday = State(
+            initialValue: plannerCalendarIsFullWorkday(
+                start: initialStart,
+                end: initialEnd,
+                workdayStartMinutes: workdayStartMinutes,
+                workdayEndMinutes: workdayEndMinutes
+            )
         )
         var initialResourceIDs = (event?.assignedResources ?? "")
             .split(separator: ",")
@@ -81,6 +95,13 @@ struct PlannerAgendaEditorView: View {
             }
 
             Section("Schedule") {
+                Toggle("Full workday", isOn: fullWorkdayBinding)
+                    .disabled(workdayStartMinutes == nil || workdayEndMinutes == nil)
+                if workdayStartMinutes == nil || workdayEndMinutes == nil {
+                    Text("Set both workday times in Settings to use this option.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 DatePicker("Start", selection: $start)
                 DatePicker("End", selection: $end)
             }
@@ -106,7 +127,7 @@ struct PlannerAgendaEditorView: View {
                         id: \.self
                     ) { resourceID in
                         Toggle(
-                            "Unavailable resource \(resourceID)",
+                            "Unavailable resource \(String(resourceID))",
                             isOn: Binding(
                                 get: { selectedResourceIDs.contains(resourceID) },
                                 set: { setResourceSelected(resourceID, selected: $0) }
@@ -123,7 +144,7 @@ struct PlannerAgendaEditorView: View {
 
             if let validationMessage {
                 Section {
-                    Text(validationMessage)
+                    Text(LocalizedStringKey(validationMessage))
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
@@ -131,14 +152,14 @@ struct PlannerAgendaEditorView: View {
 
             if let saveError {
                 Section {
-                    Text(saveError)
+                    Text(LocalizedStringKey(saveError))
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
             }
         }
         .disabled(isSaving)
-        .navigationTitle(event == nil ? "New agenda event" : "Edit agenda event")
+        .navigationTitle(LocalizedStringKey(event == nil ? "New agenda event" : "Edit agenda event"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -175,6 +196,30 @@ struct PlannerAgendaEditorView: View {
         } else {
             selectedResourceIDs.removeAll { $0 == resourceID }
         }
+    }
+
+    private var fullWorkdayBinding: Binding<Bool> {
+        Binding(
+            get: { fullWorkday },
+            set: { enabled in
+                guard enabled else {
+                    fullWorkday = false
+                    return
+                }
+                guard let schedule = plannerCalendarApplyingFullWorkday(
+                    start: start,
+                    end: end,
+                    workdayStartMinutes: workdayStartMinutes,
+                    workdayEndMinutes: workdayEndMinutes
+                ) else {
+                    validationMessage = "Set valid workday times in Settings first."
+                    return
+                }
+                start = schedule.start
+                end = schedule.end
+                fullWorkday = true
+            }
+        )
     }
 
     private func save() {

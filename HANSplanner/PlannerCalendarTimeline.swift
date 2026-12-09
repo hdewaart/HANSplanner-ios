@@ -194,7 +194,7 @@ func plannerCalendarTimelineInitialPosition(
 
 private struct PlannerCalendarTimelineRow: Identifiable {
     enum Content {
-        case group(String)
+        case group(Text)
         case resource(PlannerCalendarResource, [PlannerCalendarEvent])
         case unassigned([PlannerCalendarEvent])
     }
@@ -329,7 +329,7 @@ struct PlannerCalendarTimeline: View {
         for resource in sortedResources {
             let groupKey = resource.groupKey ?? resource.groupLabel ?? "category:\(resource.category ?? -1)"
             if groupKey != previousGroupKey {
-                let label = resource.groupLabel ?? "Resources"
+                let label = resource.groupLabel.map { Text(verbatim: $0) } ?? Text("Resources")
                 result.append(
                     PlannerCalendarTimelineRow(
                         id: "group-\(groupKey)",
@@ -480,7 +480,7 @@ struct PlannerCalendarTimeline: View {
     private func resourceLabel(for row: PlannerCalendarTimelineRow) -> some View {
         switch row.content {
         case let .group(label):
-            Text(label)
+            label
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(PlannerPalette.primary)
                 .lineLimit(1)
@@ -488,7 +488,7 @@ struct PlannerCalendarTimeline: View {
                 .padding(.leading, 10)
                 .background(PlannerPalette.surface(for: colorScheme))
         case let .resource(resource, rowEvents):
-            Text(resource.name)
+            plannerCalendarResourceNameText(resource)
                 .font(.caption)
                 .foregroundStyle(.primary)
                 .lineLimit(2)
@@ -614,7 +614,7 @@ struct PlannerCalendarTimeline: View {
                 let block = blocks[blockIndex]
                 if let dragState = dragState(for: block, resource: resource, rowID: rowID),
                    let message = dragState.validationMessage {
-                    Text(message)
+                    Text(LocalizedStringKey(message))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
@@ -1026,30 +1026,25 @@ struct PlannerCalendarTimeline: View {
                 border: PlannerPalette.outline(for: colorScheme),
                 content: .primary
             )
-        let summary = ([
-            "\(timeText(start))–\(timeText(end))",
-            block.event.timelineDetail
-        ]
-            .compactMap { $0 })
-            .joined(separator: " ")
+        let summary = timelineSummaryText(for: block.event, start: start, end: end)
 
         return Group {
             if block.height <= 20 {
-                Text(summary)
+                summary
                     .font(.system(size: period == .month ? 8 : 9, weight: .medium))
                     .lineLimit(1)
                     .foregroundStyle(colors.content)
                     .strikethrough(!block.event.enabled, color: colors.border)
             } else {
                 VStack(alignment: .leading, spacing: 1) {
-                    if let title = block.event.timelineTitle {
-                        Text(title)
+                    if block.event.timelineTitle != nil {
+                        plannerCalendarLocalizedDetailsTitle(block.event)
                             .font(.system(size: period == .month ? 9 : 10, weight: .semibold))
                             .lineLimit(1)
                             .foregroundStyle(colors.content)
                             .strikethrough(!block.event.enabled, color: colors.border)
                     }
-                    Text(summary)
+                    summary
                         .font(.system(size: 9))
                         .lineLimit(1)
                         .foregroundStyle(colors.content)
@@ -1072,6 +1067,51 @@ struct PlannerCalendarTimeline: View {
                 .stroke(colors.border, lineWidth: 1)
         }
         .opacity(block.event.enabled ? 1 : 0.5)
+    }
+
+    private func timelineSummaryText(
+        for event: PlannerCalendarEvent,
+        start: Date,
+        end: Date
+    ) -> Text {
+        let timeRange = Text(verbatim: "\(timeText(start))–\(timeText(end))")
+        if event.eventType == 3 {
+            var summary = timeRange
+            if let resourceName = event.resourceName {
+                summary = summary + Text(verbatim: " \(resourceName)")
+            } else {
+                summary = summary + Text(verbatim: " ") + Text("Calendar item")
+            }
+            if let status = employeeTimelineStatus(for: event) {
+                summary = summary + Text(verbatim: " · ") + Text(status)
+            }
+            return summary
+        }
+        if event.eventType == 2, event.plainInstructions == nil {
+            return timeRange + Text(verbatim: " ") + Text("Calendar item")
+        }
+
+        let summary = ([timeRangeText(start: start, end: end), event.timelineDetail]
+            .compactMap { $0 })
+            .joined(separator: " ")
+        return Text(verbatim: summary)
+    }
+
+    private func timeRangeText(start: Date, end: Date) -> String {
+        "\(timeText(start))–\(timeText(end))"
+    }
+
+    private func employeeTimelineStatus(for event: PlannerCalendarEvent) -> LocalizedStringKey? {
+        if let birthday = event.resourceBirthday,
+           plannerCalendarDatesShareMonthAndDay(birthday, event.start) {
+            return "Birthday"
+        }
+        switch event.worktype {
+        case 0: return nil
+        case 1: return "Vacation"
+        case 2: return "Ill"
+        default: return "Other"
+        }
     }
 
     private func timelineBlocks(for rowEvents: [PlannerCalendarEvent]) -> [PlannerCalendarTimelineBlock] {

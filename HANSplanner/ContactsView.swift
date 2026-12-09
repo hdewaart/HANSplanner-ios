@@ -47,7 +47,7 @@ struct ContactsView: View {
                 ContentUnavailableView {
                     Label("Couldn’t load contacts", systemImage: "exclamationmark.triangle")
                 } description: {
-                    Text(errorMessage)
+                    Text(LocalizedStringKey(errorMessage))
                 } actions: {
                     Button("Try again") {
                         Task { await loadContacts() }
@@ -66,7 +66,7 @@ struct ContactsView: View {
                             .buttonStyle(.plain)
                         }
                         if let errorMessage {
-                            Text(errorMessage)
+                            Text(LocalizedStringKey(errorMessage))
                                 .font(.footnote)
                                 .foregroundStyle(.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -134,7 +134,7 @@ struct ContactsView: View {
                 Task { await loadContacts() }
             }
         } message: {
-            Text(conflictMessage)
+            Text(LocalizedStringKey(conflictMessage))
         }
         .task(id: "\(selectedCompanyID ?? 0):\(search):\(refreshID)") {
             if !search.isEmpty {
@@ -164,7 +164,9 @@ struct ContactsView: View {
                 PlannerCompanyLogo(company: selectedCompany)
                 Image(systemName: "building.2")
             }
-            .accessibilityLabel(selectedCompany?.name ?? "Select company")
+            .accessibilityLabel(
+                selectedCompany.map { Text(verbatim: $0.name) } ?? Text("Select company")
+            )
         }
     }
 
@@ -200,7 +202,7 @@ private struct ContactRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(contact.name)
+            plannerContactNameText(contact)
                 .font(.headline)
                 .foregroundStyle(.primary)
             if let function = contact.function, !function.isEmpty {
@@ -251,7 +253,7 @@ private struct ContactDetailsView: View {
                 ScrollView {
                     VStack(spacing: 12) {
                     if let errorMessage {
-                            Text(errorMessage)
+                            Text(LocalizedStringKey(errorMessage))
                                 .font(.footnote)
                                 .foregroundStyle(.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -286,7 +288,7 @@ private struct ContactDetailsView: View {
                 ContentUnavailableView {
                     Label("Couldn’t load contact", systemImage: "exclamationmark.triangle")
                 } description: {
-                    Text(errorMessage ?? "The contact could not be loaded.")
+                    Text(LocalizedStringKey(errorMessage ?? "The contact could not be loaded."))
                 } actions: {
                     Button("Try again") {
                         Task { await loadContact() }
@@ -295,7 +297,7 @@ private struct ContactDetailsView: View {
                 }
             }
         }
-        .navigationTitle(contact?.name ?? "Contact")
+        .navigationTitle(contact.map(plannerContactNameText) ?? Text("Contact"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if contact != nil {
@@ -352,7 +354,7 @@ private struct ContactDetailsView: View {
                 Task { await loadContact() }
             }
         } message: {
-            Text(conflictMessage)
+            Text(LocalizedStringKey(conflictMessage))
         }
         .task(id: "\(companyID ?? 0):\(contactID)") {
             await loadContact()
@@ -360,7 +362,7 @@ private struct ContactDetailsView: View {
     }
 
     @ViewBuilder
-    private func detailRow(_ title: String, value: String?) -> some View {
+    private func detailRow(_ title: LocalizedStringKey, value: String?) -> some View {
         if let value, !value.isEmpty {
             PlannerDetailRow(label: title, value: value)
         }

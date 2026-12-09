@@ -95,7 +95,7 @@ struct ClientEditorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let errorMessage {
-                    Text(errorMessage)
+                    Text(LocalizedStringKey(errorMessage))
                         .font(.footnote)
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,7 +104,8 @@ struct ClientEditorView: View {
                 PlannerFormSectionTitle(title: "Client")
                 PlannerStaticField(
                     title: "Client number",
-                    value: client?.relationNumber.map(String.init) ?? "Assigned when saved"
+                    value: client?.relationNumber.map(String.init) ?? "",
+                    localizedValue: client?.relationNumber == nil ? "Assigned when saved" : nil
                 )
                 PlannerOutlinedTextField(
                     title: "Name",
@@ -113,7 +114,10 @@ struct ClientEditorView: View {
                 )
                 PlannerDropdownField(
                     title: "Status",
-                    selection: status == 1 ? "Active" : "Inactive"
+                    selection: "",
+                    emptySelectionLabel: status == 1
+                        ? LocalizedStringKey("Active")
+                        : LocalizedStringKey("Inactive")
                 ) {
                     Button("Active") { status = 1 }
                     Button("Inactive") { status = 2 }
@@ -136,7 +140,7 @@ struct ClientEditorView: View {
                 }
                 countryPicker("Country", selection: $countryCode)
                 if let countryErrorMessage {
-                    Text(countryErrorMessage)
+                    Text(LocalizedStringKey(countryErrorMessage))
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
@@ -199,7 +203,8 @@ struct ClientEditorView: View {
                 PlannerFormSectionTitle(title: "Rates and currency")
                 PlannerDropdownField(
                     title: "Rate",
-                    selection: rates.first(where: { $0.id == rateID })?.name ?? "No rate"
+                    selection: rates.first(where: { $0.id == rateID })?.name ?? "",
+                    emptySelectionLabel: "No rate"
                 ) {
                     Button("No rate") { rateID = nil }
                     ForEach(rates) { rate in
@@ -207,12 +212,13 @@ struct ClientEditorView: View {
                     }
                 }
                 if let rateErrorMessage {
-                    Text(rateErrorMessage)
+                    Text(LocalizedStringKey(rateErrorMessage))
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
                 PlannerSearchablePicker(
                     title: "Alternate currency",
+                    searchPrompt: "Search countries",
                     items: countries.filter { $0.currencyCode != nil },
                     selection: $alternateCountryCode,
                     itemName: { country in
@@ -254,7 +260,7 @@ struct ClientEditorView: View {
             .padding(.vertical, 12)
             .background(PlannerPalette.surface(for: colorScheme))
         }
-        .navigationTitle(client == nil ? "New client" : "Edit client")
+        .navigationTitle(LocalizedStringKey(client == nil ? "New client" : "Edit client"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: companyID) {
             await loadReferences()
@@ -272,12 +278,13 @@ struct ClientEditorView: View {
     }
 
     private func countryPicker(
-        _ title: String,
+        _ title: LocalizedStringKey,
         selection: Binding<String?>
     ) -> some View {
         PlannerDropdownField(
             title: title,
-            selection: countries.first { $0.code == selection.wrappedValue }?.name ?? "None"
+            selection: countries.first { $0.code == selection.wrappedValue }?.name ?? "",
+            emptySelectionLabel: "None"
         ) {
             Button("None") { selection.wrappedValue = nil }
             ForEach(countries) { country in

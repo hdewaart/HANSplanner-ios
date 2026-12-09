@@ -63,18 +63,74 @@ private struct PlannerCalendarDateRange {
     let end: Date
 }
 
+private enum PlannerCalendarEditor: String, Identifiable {
+    case agenda
+    case employee
+    case booking
+
+    var id: String { rawValue }
+}
+
+func plannerCalendarEventMatchesSearch(
+    _ event: PlannerCalendarEvent,
+    resources: [PlannerCalendarResource],
+    query: String
+) -> Bool {
+    let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !normalizedQuery.isEmpty else { return true }
+    let queryID = Int(normalizedQuery)
+    let resourceNamesByID = Dictionary(
+        resources.map { ($0.id, $0.name) },
+        uniquingKeysWith: { first, _ in first }
+    )
+    var resourceIDs = event.assignedResourceIDs
+    if let bookedOperatorID = event.bookedOperatorID {
+        resourceIDs.insert(bookedOperatorID)
+    }
+
+    let searchableValues = [
+        event.title,
+        event.product,
+        event.advertiser,
+        event.bookingNumber,
+        event.projectNumber,
+        event.descriptionText,
+        event.accountName,
+        event.agencyName,
+        event.productionCompanyName,
+        event.plainInstructions,
+        event.bookedOperator,
+        event.resourceName
+    ].compactMap { $0 }
+
+    return searchableValues.contains {
+        $0.localizedCaseInsensitiveContains(normalizedQuery)
+    }
+        || (queryID.map { resourceIDs.contains($0) } ?? false)
+        || resourceIDs
+            .compactMap { resourceNamesByID[$0] }
+            .contains { $0.localizedCaseInsensitiveContains(normalizedQuery) }
+}
+
 struct PlannerCalendarView: View {
     let session: PlannerSession
     let defaultPeriod: PlannerCalendarPeriod
     let defaultStartMinutes: Int
+    let calendarWorkdayStartMinutes: Int?
+    let calendarWorkdayEndMinutes: Int?
     let hiddenResourceIDs: Set<Int>
     let showDeletedEvents: Bool
+    let isVisible: Bool
 
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var isCalendarSearchFocused: Bool
     @State private var selectedCompanyID: Int?
     @State private var selectedDate = Date()
     @State private var period: PlannerCalendarPeriod = .week
+    @State private var isCalendarSearchVisible = false
+    @State private var calendarSearchQuery = ""
     @State private var events: [PlannerCalendarEvent] = []
     @State private var resources: [PlannerCalendarResource] = []
     @State private var isLoading = false
@@ -82,9 +138,18 @@ struct PlannerCalendarView: View {
     @State private var resourceError: String?
     @State private var calendarMutationError: String?
     @State private var isSavingCalendarEvent = false
-    @State private var isPresentingAgendaEditor = false
+    @State private var activeCalendarEditor: PlannerCalendarEditor?
     @State private var agendaEventToEdit: PlannerCalendarEvent?
+    @State private var employeeEventToEdit: PlannerCalendarEvent?
+    @State private var bookingEventType = 1
     @State private var pendingAgendaConflict: String?
+    @State private var pendingEmployeeConflict: String?
+    @State private var pendingBookingConflict: String?
+    @State private var isPresentingScheduleEditor = false
+    @State private var pendingScheduleConflict: String?
+    @State private var eventToDelete: PlannerCalendarEvent?
+    @State private var isDeletingCalendarEvent = false
+    @State private var lastForegroundRefreshAt: Date?
     @State private var navigationPath = NavigationPath()
 
     private let api = PlannerAPI()
@@ -93,14 +158,20 @@ struct PlannerCalendarView: View {
         session: PlannerSession,
         defaultPeriod: PlannerCalendarPeriod = .week,
         defaultStartMinutes: Int = 8 * 60,
+        calendarWorkdayStartMinutes: Int? = nil,
+        calendarWorkdayEndMinutes: Int? = nil,
         hiddenResourceIDs: Set<Int> = [],
-        showDeletedEvents: Bool = false
+        showDeletedEvents: Bool = false,
+        isVisible: Bool = true
     ) {
         self.session = session
         self.defaultPeriod = defaultPeriod
         self.defaultStartMinutes = defaultStartMinutes
+        self.calendarWorkdayStartMinutes = calendarWorkdayStartMinutes
+        self.calendarWorkdayEndMinutes = calendarWorkdayEndMinutes
         self.hiddenResourceIDs = hiddenResourceIDs
         self.showDeletedEvents = showDeletedEvents
+        self.isVisible = isVisible
         _period = State(initialValue: defaultPeriod)
         _selectedCompanyID = State(
             initialValue: session.activeCompany?.id ?? session.companies.first?.id
@@ -123,7 +194,7 @@ struct PlannerCalendarView: View {
         resources.filter { !hiddenResourceIDs.contains($0.id) }
     }
 
-    private var visibleEvents: [PlannerCalendarEvent] {
+    private var resourceVisibleEvents: [PlannerCalendarEvent] {
         let hiddenNames = Set(
             resources
                 .filter { hiddenResourceIDs.contains($0.id) }
@@ -143,11 +214,27 @@ struct PlannerCalendarView: View {
         }
     }
 
+    private var visibleEvents: [PlannerCalendarEvent] {
+        return resourceVisibleEvents.filter { event in
+            plannerCalendarEventMatchesSearch(
+                event,
+                resources: resources,
+                query: calendarSearchQuery
+            )
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $navigationPath) {
             VStack(spacing: 12) {
                 dateControls
                     .padding(.horizontal, 16)
+
+                if isCalendarSearchVisible {
+                    calendarSearchField
+                        .padding(.horizontal, 16)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
 
                 Picker("Calendar period", selection: $period) {
                     ForEach(PlannerCalendarPeriod.allCases) { value in
@@ -181,22 +268,105 @@ struct PlannerCalendarView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        agendaEventToEdit = nil
-                        isPresentingAgendaEditor = true
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isCalendarSearchVisible.toggle()
+                            if !isCalendarSearchVisible {
+                                calendarSearchQuery = ""
+                                isCalendarSearchFocused = false
+                            }
+                        }
+                    } label: {
+                        Image(systemName: isCalendarSearchVisible ? "xmark" : "magnifyingglass")
+                    }
+                    .accessibilityLabel(
+                        LocalizedStringKey(
+                            isCalendarSearchVisible ? "Close calendar search" : "Search calendar"
+                        )
+                    )
+                    .accessibilityIdentifier("calendar.search.toggle")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            agendaEventToEdit = nil
+                            activeCalendarEditor = .agenda
+                        } label: {
+                            Label("Agenda event", systemImage: "text.alignleft")
+                        }
+                        .accessibilityIdentifier("calendar.createAgenda")
+
+                        Button {
+                            employeeEventToEdit = nil
+                            activeCalendarEditor = .employee
+                        } label: {
+                            Label("Employee event", systemImage: "person")
+                        }
+                        .accessibilityIdentifier("calendar.createEmployee")
+
+                        Button {
+                            bookingEventType = 1
+                            activeCalendarEditor = .booking
+                        } label: {
+                            Label("Room booking", systemImage: "door.left.hand.open")
+                        }
+                        .accessibilityIdentifier("calendar.createRoomBooking")
+
+                        Button {
+                            bookingEventType = 5
+                            activeCalendarEditor = .booking
+                        } label: {
+                            Label("Equipment event", systemImage: "camera")
+                        }
+                        .accessibilityIdentifier("calendar.createEquipment")
                     } label: {
                         Image(systemName: "plus")
                     }
-                    .accessibilityLabel("Create agenda event")
-                    .accessibilityIdentifier("calendar.createAgenda")
+                    .accessibilityLabel("Create event")
+                    .accessibilityIdentifier("calendar.createEvent")
                     .disabled(selectedCompanyID == nil || resources.isEmpty || isLoading)
                 }
             }
             .navigationDestination(for: Int.self) { eventID in
                 if let event = events.first(where: { $0.id == eventID }) {
-                    PlannerCalendarEventDetailsView(event: event) {
-                        agendaEventToEdit = event
-                        isPresentingAgendaEditor = true
-                    }
+                    PlannerCalendarEventDetailsView(
+                        event: event,
+                        workdayStartMinutes: calendarWorkdayStartMinutes,
+                        workdayEndMinutes: calendarWorkdayEndMinutes,
+                        resources: resources,
+                        onEditAgenda: {
+                            agendaEventToEdit = event
+                            activeCalendarEditor = .agenda
+                        },
+                        onEditSchedule: {
+                            if event.eventType == 3 {
+                                employeeEventToEdit = event
+                                activeCalendarEditor = .employee
+                            } else {
+                                isPresentingScheduleEditor = true
+                            }
+                        },
+                        onSaveSchedule: { start, end, resourceID in
+                            try await saveCalendarSchedule(
+                                event,
+                                start: start,
+                                end: end,
+                                resourceID: resourceID
+                            )
+                        },
+                        onScheduleConflict: { message in
+                            pendingScheduleConflict = message
+                        },
+                        onScheduleEditorDismiss: {
+                            guard let conflict = pendingScheduleConflict else { return }
+                            pendingScheduleConflict = nil
+                            Task {
+                                await loadCalendar()
+                                calendarMutationError = conflict
+                            }
+                        },
+                        onDelete: { eventToDelete = event },
+                        isPresentingScheduleEditor: $isPresentingScheduleEditor
+                    )
                 } else {
                     ContentUnavailableView(
                         "Event unavailable",
@@ -209,8 +379,85 @@ struct PlannerCalendarView: View {
                 await loadCalendar()
             }
         }
+        .sheet(item: $activeCalendarEditor, onDismiss: {
+            agendaEventToEdit = nil
+            employeeEventToEdit = nil
+            let conflict = pendingAgendaConflict
+                ?? pendingEmployeeConflict
+                ?? pendingBookingConflict
+            pendingAgendaConflict = nil
+            pendingEmployeeConflict = nil
+            pendingBookingConflict = nil
+            guard let conflict else { return }
+            Task {
+                await loadCalendar()
+                calendarMutationError = conflict
+            }
+        }) { editor in
+            NavigationStack {
+                switch editor {
+                case .agenda:
+                    PlannerAgendaEditorView(
+                        resources: resources,
+                        event: agendaEventToEdit,
+                        selectedDate: selectedDate,
+                        defaultStartMinutes: defaultStartMinutes,
+                        workdayStartMinutes: calendarWorkdayStartMinutes,
+                        workdayEndMinutes: calendarWorkdayEndMinutes
+                    ) { title, description, start, end, resourceIDs in
+                        try await saveAgendaEvent(
+                            event: agendaEventToEdit,
+                            title: title,
+                            description: description,
+                            start: start,
+                            end: end,
+                            resourceIDs: resourceIDs
+                        )
+                    } onConflict: { message in
+                        pendingAgendaConflict = message
+                    }
+                case .employee:
+                    PlannerCalendarEmployeeEditorView(
+                        event: employeeEventToEdit,
+                        resources: resources,
+                        selectedDate: selectedDate,
+                        defaultStartMinutes: defaultStartMinutes,
+                        workdayStartMinutes: calendarWorkdayStartMinutes,
+                        workdayEndMinutes: calendarWorkdayEndMinutes
+                    ) { event, start, end, resourceID, worktype in
+                        try await saveEmployeeEvent(
+                            event: event,
+                            start: start,
+                            end: end,
+                            resourceID: resourceID,
+                            worktype: worktype
+                        )
+                    } onConflict: { message in
+                        pendingEmployeeConflict = message
+                    }
+                case .booking:
+                    calendarBookingEditor
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .onChange(of: isVisible) { _, visible in
+            if visible { refreshIfVisible() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refreshIfVisible() }
+        }
+        .task(id: isVisible && scenePhase == .active) {
+            guard isVisible, scenePhase == .active,
+                  let url = PlannerCalendarRealtimeConfiguration.currentURL() else {
+                return
+            }
+            await listenForCalendarChanges(url: url) {
+                Task { await loadCalendar() }
+            }
+        }
         .alert(
-            "Couldn’t update calendar item",
+            "Couldn’t change calendar item",
             isPresented: Binding(
                 get: { calendarMutationError != nil },
                 set: { if !$0 { calendarMutationError = nil } }
@@ -220,43 +467,171 @@ struct PlannerCalendarView: View {
                 calendarMutationError = nil
             }
         } message: {
-            Text(calendarMutationError ?? "")
+            Text(LocalizedStringKey(calendarMutationError ?? ""))
+        }
+        .confirmationDialog(
+            "Delete this Calendar item?",
+            isPresented: Binding(
+                get: { eventToDelete != nil },
+                set: { if !$0 && !isDeletingCalendarEvent { eventToDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                guard let event = eventToDelete else { return }
+                Task { await deleteCalendarEvent(event) }
+            }
+            .disabled(isDeletingCalendarEvent)
+            Button("Cancel", role: .cancel) {
+                eventToDelete = nil
+            }
+            .disabled(isDeletingCalendarEvent)
+        } message: {
+            if let eventToDelete {
+                plannerCalendarLocalizedDetailsTitle(eventToDelete)
+            }
         }
         .onChange(of: defaultPeriod) { _, newPeriod in
             period = newPeriod
         }
-        .sheet(
-            isPresented: $isPresentingAgendaEditor,
-            onDismiss: {
-                agendaEventToEdit = nil
-                guard let conflict = pendingAgendaConflict else { return }
-                pendingAgendaConflict = nil
-                Task {
-                    await loadCalendar()
-                    calendarMutationError = conflict
-                }
+        .onChange(of: isCalendarSearchVisible) { _, visible in
+            if visible {
+                isCalendarSearchFocused = true
             }
-        ) {
-            NavigationStack {
-                PlannerAgendaEditorView(
-                    resources: resources,
-                    event: agendaEventToEdit,
-                    selectedDate: selectedDate,
-                    defaultStartMinutes: defaultStartMinutes
-                ) { title, description, start, end, resourceIDs in
-                    try await saveAgendaEvent(
-                        event: agendaEventToEdit,
-                        title: title,
-                        description: description,
-                        start: start,
-                        end: end,
-                        resourceIDs: resourceIDs
+        }
+        .onChange(of: selectedCompanyID) { _, _ in
+            calendarSearchQuery = ""
+        }
+    }
+
+    private var calendarBookingEditor: some View {
+        PlannerCalendarBookingEditorView(
+            eventType: bookingEventType,
+            resources: resources,
+            selectedDate: selectedDate,
+            defaultStartMinutes: defaultStartMinutes,
+            searchBookings: { search, page in
+                guard let companyID = selectedCompanyID else {
+                    throw PlannerAPIError.requestFailed(
+                        "Select a company before searching bookings."
                     )
-                } onConflict: { message in
-                    pendingAgendaConflict = message
                 }
+                return try await api.getCalendarBookingChoices(
+                    session: session,
+                    companyID: companyID,
+                    search: search,
+                    page: page
+                )
+            },
+            previewNextBookingNumber: {
+                guard let companyID = selectedCompanyID else {
+                    throw PlannerAPIError.requestFailed(
+                        "Select a company before previewing a booking number."
+                    )
+                }
+                return try await api.getCalendarNextBookingNumber(
+                    session: session,
+                    companyID: companyID
+                )
+            },
+            searchProjects: { search, page in
+                guard let companyID = selectedCompanyID else {
+                    throw PlannerAPIError.requestFailed(
+                        "Select a company before searching projects."
+                    )
+                }
+                return try await api.getProjects(
+                    session: session,
+                    companyID: companyID,
+                    search: search,
+                    page: page
+                )
+            },
+            loadProject: { projectID in
+                guard let companyID = selectedCompanyID else {
+                    throw PlannerAPIError.requestFailed(
+                        "Select a company before loading project details."
+                    )
+                }
+                return try await api.getProjectDetails(
+                    session: session,
+                    companyID: companyID,
+                    projectID: projectID
+                )
+            },
+            searchClients: { search, page in
+                guard let companyID = selectedCompanyID else {
+                    throw PlannerAPIError.requestFailed(
+                        "Select a company before searching relations."
+                    )
+                }
+                return try await api.getClients(
+                    session: session,
+                    companyID: companyID,
+                    search: search,
+                    page: page
+                )
+            },
+            loadRates: {
+                guard let companyID = selectedCompanyID else {
+                    throw PlannerAPIError.requestFailed(
+                        "Select a company before loading rates."
+                    )
+                }
+                return try await api.getRates(
+                    session: session,
+                    companyID: companyID
+                )
+            },
+            loadFacilities: { resourceID in
+                guard let companyID = selectedCompanyID else {
+                    throw PlannerAPIError.requestFailed(
+                        "Select a company before loading facilities."
+                    )
+                }
+                return try await api.getCalendarSubFacilities(
+                    session: session,
+                    companyID: companyID,
+                    resourceID: resourceID
+                )
+            },
+            onSave: { draft in
+                try await saveBookingEvent(draft)
+            },
+            onConflict: { message in
+                pendingBookingConflict = message
             }
-            .presentationDetents([.medium, .large])
+        )
+    }
+
+    private var calendarSearchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("Search events", text: $calendarSearchQuery)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($isCalendarSearchFocused)
+                .accessibilityIdentifier("calendar.search.field")
+            if !calendarSearchQuery.isEmpty {
+                Button {
+                    calendarSearchQuery = ""
+                    isCalendarSearchFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityLabel("Clear calendar search")
+            }
+        }
+        .padding(12)
+        .background(
+            PlannerPalette.surface(for: colorScheme),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
         }
     }
 
@@ -339,7 +714,7 @@ struct PlannerCalendarView: View {
                     ContentUnavailableView {
                         Label("Couldn’t load calendar", systemImage: "exclamationmark.triangle")
                     } description: {
-                        Text(errorMessage)
+                        Text(LocalizedStringKey(errorMessage))
                     } actions: {
                         Button("Try again") {
                             Task { await loadCalendar() }
@@ -356,14 +731,24 @@ struct PlannerCalendarView: View {
                     .frame(minHeight: 220)
                 } else if visibleEvents.isEmpty {
                     ContentUnavailableView(
-                        "No visible events",
-                        systemImage: "eye.slash",
-                        description: Text("All events belong to hidden resources. Change this in Settings.")
+                        LocalizedStringKey(
+                            resourceVisibleEvents.isEmpty
+                                ? "No visible events"
+                                : "No matching events"
+                        ),
+                        systemImage: resourceVisibleEvents.isEmpty ? "eye.slash" : "magnifyingglass",
+                        description: Text(
+                            LocalizedStringKey(
+                                resourceVisibleEvents.isEmpty
+                                    ? "All events belong to hidden resources. Change this in Settings."
+                                    : "Try another search term."
+                            )
+                        )
                     )
                     .frame(minHeight: 220)
                 } else {
                     if let errorMessage {
-                        Text(errorMessage)
+                        Text(LocalizedStringKey(errorMessage))
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
@@ -478,6 +863,16 @@ struct PlannerCalendarView: View {
         }
     }
 
+    private func refreshIfVisible() {
+        guard isVisible, scenePhase == .active else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastForegroundRefreshAt ?? .distantPast) >= 5 else {
+            return
+        }
+        lastForegroundRefreshAt = now
+        Task { await loadCalendar() }
+    }
+
     private func saveCalendarEvent(
         _ event: PlannerCalendarEvent,
         start: Date,
@@ -506,6 +901,70 @@ struct PlannerCalendarView: View {
             await loadCalendar()
         } catch {
             await loadCalendar()
+            calendarMutationError = error.localizedDescription
+        }
+    }
+
+    private func saveCalendarSchedule(
+        _ event: PlannerCalendarEvent,
+        start: Date,
+        end: Date,
+        resourceID: Int
+    ) async throws {
+        guard let companyID = selectedCompanyID else {
+            throw PlannerAPIError.requestFailed(
+                "Select a company before updating this calendar item."
+            )
+        }
+
+        isSavingCalendarEvent = true
+        defer { isSavingCalendarEvent = false }
+        do {
+            try await api.updateCalendarEvent(
+                session: session,
+                companyID: companyID,
+                event: event,
+                start: start,
+                end: end,
+                resourceID: resourceID,
+                assignedResources: resourceID == event.resourceID
+                    ? nil
+                    : String(resourceID)
+            )
+        } catch let error as PlannerAPIError {
+            if case .conflict = error {
+                throw error
+            }
+            await loadCalendar()
+            throw error
+        } catch {
+            await loadCalendar()
+            throw error
+        }
+        await loadCalendar()
+    }
+
+    private func deleteCalendarEvent(_ event: PlannerCalendarEvent) async {
+        guard !isDeletingCalendarEvent else { return }
+        guard let companyID = selectedCompanyID else {
+            calendarMutationError = "Select a company before deleting this calendar item."
+            return
+        }
+
+        isDeletingCalendarEvent = true
+        defer { isDeletingCalendarEvent = false }
+        do {
+            try await api.deleteCalendarEvent(
+                session: session,
+                companyID: companyID,
+                event: event
+            )
+            eventToDelete = nil
+            navigationPath = NavigationPath()
+            await loadCalendar()
+        } catch {
+            await loadCalendar()
+            eventToDelete = nil
             calendarMutationError = error.localizedDescription
         }
     }
@@ -547,26 +1006,169 @@ struct PlannerCalendarView: View {
         }
         await loadCalendar()
     }
+
+    private func saveEmployeeEvent(
+        event: PlannerCalendarEvent?,
+        start: Date,
+        end: Date,
+        resourceID: Int,
+        worktype: Int
+    ) async throws {
+        guard let companyID = selectedCompanyID else {
+            throw PlannerAPIError.requestFailed(
+                "Select a company before saving an employee event."
+            )
+        }
+
+        isSavingCalendarEvent = true
+        defer { isSavingCalendarEvent = false }
+        do {
+            try await api.saveCalendarEmployeeEvent(
+                session: session,
+                companyID: companyID,
+                event: event,
+                start: start,
+                end: end,
+                resourceID: resourceID,
+                worktype: worktype
+            )
+        } catch let error as PlannerAPIError {
+            if case .conflict = error {
+                throw error
+            }
+            await loadCalendar()
+            throw error
+        } catch {
+            await loadCalendar()
+            throw error
+        }
+        await loadCalendar()
+    }
+
+    private func saveBookingEvent(_ draft: PlannerCalendarBookingDraft) async throws {
+        guard let companyID = selectedCompanyID else {
+            throw PlannerAPIError.requestFailed(
+                "Select a company before saving a booking event."
+            )
+        }
+
+        isSavingCalendarEvent = true
+        defer { isSavingCalendarEvent = false }
+        do {
+            try await api.saveCalendarBookingEvent(
+                session: session,
+                companyID: companyID,
+                eventType: draft.eventType,
+                bookingNumber: draft.bookingNumber,
+                projectNumber: draft.projectNumber,
+                projectID: draft.projectID,
+                facilityID: draft.facilityID,
+                resourceID: draft.resourceID,
+                start: draft.start,
+                end: draft.end,
+                title: draft.title,
+                product: draft.product,
+                advertiser: draft.advertiser,
+                description: draft.description,
+                option: draft.option,
+                maintenance: draft.maintenance,
+                leadTimeMinutes: draft.leadTimeMinutes,
+                bumperTimeMinutes: draft.bumperTimeMinutes,
+                cleanupTimeMinutes: draft.cleanupTimeMinutes,
+                incrementBookingNumber: draft.incrementBookingNumber,
+                accountID: draft.accountID,
+                agencyID: draft.agencyID,
+                productionCompanyID: draft.productionCompanyID,
+                rateID: draft.rateID
+            )
+        } catch let error as PlannerAPIError {
+            if case .conflict = error {
+                throw error
+            }
+            await loadCalendar()
+            throw error
+        } catch {
+            await loadCalendar()
+            throw error
+        }
+        await loadCalendar()
+    }
 }
 
 private struct PlannerCalendarEventDetailsView: View {
     let event: PlannerCalendarEvent
-    let onEdit: () -> Void
+    let workdayStartMinutes: Int?
+    let workdayEndMinutes: Int?
+    let resources: [PlannerCalendarResource]
+    let onEditAgenda: () -> Void
+    let onEditSchedule: () -> Void
+    let onSaveSchedule: (Date, Date, Int) async throws -> Void
+    let onScheduleConflict: (String) -> Void
+    let onScheduleEditorDismiss: () -> Void
+    let onDelete: () -> Void
 
     @Environment(\.locale) private var locale
+    @Binding var isPresentingScheduleEditor: Bool
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
                 PlannerDetailCard(title: "Event") {
-                    PlannerDetailRow(label: "Title", value: event.detailsTitle)
+                    if let eventTypeLabel {
+                        PlannerDetailRow(
+                            label: "Type",
+                            value: "",
+                            localizedValue: eventTypeLabel
+                        )
+                    }
+                    PlannerDetailRow(
+                        label: "Title",
+                        value: "",
+                        valueText: plannerCalendarLocalizedDetailsTitle(event)
+                    )
+                    detailRow("Product", value: event.product)
+                    detailRow("Advertiser", value: event.advertiser)
                     PlannerDetailRow(label: "Start", value: dateTime(event.start))
                     PlannerDetailRow(label: "End", value: dateTime(event.end))
                     PlannerDetailRow(label: "Booking number", value: event.bookingNumber ?? "")
                     PlannerDetailRow(label: "Project number", value: event.projectNumber ?? "")
-                    PlannerDetailRow(label: "Resource", value: event.resourceName ?? "")
-                    PlannerDetailRow(label: "Account", value: event.accountName ?? "")
-                    PlannerDetailRow(label: "Status", value: event.calendarStatusText(today: Date()))
+                    PlannerDetailRow(
+                        label: "Resource",
+                        value: "",
+                        valueText: resourceNamesText
+                    )
+                    detailRow("Account", value: event.accountName)
+                    detailRow("Agency", value: event.agencyName)
+                    detailRow("Production company", value: event.productionCompanyName)
+                    detailRow("Booked by", value: event.bookedBy)
+                    detailRow("Client present", value: event.clientPresent)
+                    detailRow("Booked operator", value: event.bookedOperator)
+                    detailRow(
+                        "Created",
+                        value: event.created.map { dateTime($0) }
+                    )
+                    detailRow("Created by", value: event.createdBy)
+                    PlannerDetailRow(
+                        label: "Status",
+                        value: "",
+                        localizedValue: LocalizedStringKey(
+                            event.calendarStatusText(today: Date())
+                        )
+                    )
+                    if event.bookingOption {
+                        PlannerDetailRow(label: "Option", value: "", localizedValue: "Yes")
+                    }
+                    if event.maintenance {
+                        PlannerDetailRow(label: "Maintenance", value: "", localizedValue: "Yes")
+                    }
+                    if event.completed {
+                        PlannerDetailRow(label: "Completed", value: "", localizedValue: "Yes")
+                    }
+                    if shouldShowMissingOperatorWarning {
+                        Text("No operator assigned")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
                 }
 
                 if let description = event.descriptionText, !description.isEmpty {
@@ -580,17 +1182,50 @@ private struct PlannerCalendarEventDetailsView: View {
                         PlannerDetailRow(label: "Details", value: instructions)
                     }
                 }
+
+                if let trafficInfo = event.plainTrafficInfo {
+                    PlannerDetailCard(title: "Traffic information") {
+                        PlannerDetailRow(label: "Details", value: trafficInfo)
+                    }
+                }
+
+                if let invoiceInfo = event.plainInvoiceInfo {
+                    PlannerDetailCard(title: "Invoice information") {
+                        PlannerDetailRow(label: "Details", value: invoiceInfo)
+                    }
+                }
             }
             .padding(16)
         }
-        .navigationTitle(event.detailsTitle)
+        .navigationTitle(plannerCalendarLocalizedDetailsTitle(event))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(
+            isPresented: $isPresentingScheduleEditor,
+            onDismiss: onScheduleEditorDismiss
+        ) {
+            NavigationStack {
+                PlannerCalendarScheduleEditorView(
+                    event: event,
+                    resources: resources,
+                    workdayStartMinutes: calendarWorkdayStartMinutes,
+                    workdayEndMinutes: calendarWorkdayEndMinutes,
+                    onSave: onSaveSchedule,
+                    onConflict: onScheduleConflict
+                )
+            }
+            .presentationDetents([.medium, .large])
+        }
         .toolbar {
-            if event.eventType == 2 {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Edit", action: onEdit)
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if event.eventType == 2 {
+                    Button("Edit", action: onEditAgenda)
                         .accessibilityIdentifier("calendar.agenda.edit")
+                } else if [1, 3, 5].contains(event.eventType ?? -1) {
+                    Button("Edit schedule", action: onEditSchedule)
+                        .accessibilityIdentifier("calendar.event.editSchedule")
                 }
+                Button("Delete", role: .destructive, action: onDelete)
+                    .accessibilityIdentifier("calendar.event.delete")
             }
         }
     }
@@ -602,5 +1237,56 @@ private struct PlannerCalendarEventDetailsView: View {
         formatter.timeStyle = .short
         formatter.dateStyle = .none
         return "\(dateText) \(formatter.string(from: date))"
+    }
+
+    private func detailRow(_ label: LocalizedStringKey, value: String?) -> some View {
+        Group {
+            if let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !value.isEmpty {
+                PlannerDetailRow(label: label, value: value)
+            }
+        }
+    }
+
+    private var eventTypeLabel: LocalizedStringKey? {
+        switch event.eventType ?? -1 {
+        case 1: return "Room booking"
+        case 2: return "Agenda"
+        case 3: return "Employee"
+        case 5: return "Equipment"
+        default: return nil
+        }
+    }
+
+    private var resourceNamesText: Text? {
+        let resourceIDs = event.assignedResourceIDs.sorted()
+        guard !resourceIDs.isEmpty else {
+            guard let resourceName = event.resourceName, !resourceName.isEmpty else {
+                return nil
+            }
+            return Text(verbatim: resourceName)
+        }
+        let names = resourceIDs.map { resourceID -> Text in
+            if let resource = resources.first(where: { $0.id == resourceID }) {
+                return plannerCalendarResourceNameText(resource)
+            }
+            if resourceID == event.resourceID, let resourceName = event.resourceName {
+                return Text(verbatim: resourceName)
+            }
+            return Text("Resource \(String(resourceID))")
+        }
+        guard let firstName = names.first else { return nil }
+        return names.dropFirst().reduce(firstName) { result, name in
+            result + Text(verbatim: ", ") + name
+        }
+    }
+
+    private var shouldShowMissingOperatorWarning: Bool {
+        guard [1, 5].contains(event.eventType ?? -1),
+              event.bookedOperator?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+        else {
+            return false
+        }
+        return event.invoiceStatus == nil || event.invoiceStatus == "not_invoiced"
     }
 }

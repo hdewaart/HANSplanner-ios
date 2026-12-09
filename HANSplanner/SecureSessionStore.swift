@@ -7,7 +7,10 @@ enum SecureSessionStoreError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .keychain(status):
-            return "Secure session storage failed (Keychain error \(status))."
+            return String(
+                localized: "Secure session storage failed (Keychain error \(String(status))).",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
         }
     }
 }

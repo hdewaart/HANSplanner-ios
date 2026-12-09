@@ -3,8 +3,11 @@ import SwiftUI
 struct AppSettingsView: View {
     let session: PlannerSession
     @Binding var appearanceMode: String
+    @Binding var applicationLanguage: String
     @Binding var defaultCalendarPeriod: String
     @Binding var defaultCalendarStartMinutes: Int
+    @Binding var calendarWorkdayStartMinutes: Int?
+    @Binding var calendarWorkdayEndMinutes: Int?
     @Binding var hiddenResourceIDsRaw: String
     @Binding var showDeletedEvents: Bool
 
@@ -16,6 +19,27 @@ struct AppSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Language") {
+                    Picker("Application language", selection: $applicationLanguage) {
+                        ForEach(PlannerApplicationLanguage.allCases) { language in
+                            if language == .followDevice {
+                                Text("Follow device")
+                                    .tag(language.rawValue)
+                                    .accessibilityIdentifier(
+                                        "settings.applicationLanguage.\(language.rawValue)"
+                                    )
+                            } else {
+                                Text(language.nativeName)
+                                    .tag(language.rawValue)
+                                    .accessibilityIdentifier(
+                                        "settings.applicationLanguage.\(language.rawValue)"
+                                    )
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("settings.applicationLanguage")
+                }
+
                 Section("Appearance") {
                     Picker("Theme", selection: $appearanceMode) {
                         Text("System").tag("system")
@@ -41,6 +65,40 @@ struct AppSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
 
+                    Text("Full workday times")
+                        .font(.headline)
+                    Text("Set the times applied by Full Workday in the event editor.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    DatePicker(
+                        "Start",
+                        selection: calendarWorkdayStartTime,
+                        displayedComponents: .hourAndMinute
+                    )
+                    if calendarWorkdayStartMinutes == nil {
+                        Text("Not set")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Clear start") {
+                        calendarWorkdayStartMinutes = nil
+                    }
+                    .disabled(calendarWorkdayStartMinutes == nil)
+                    DatePicker(
+                        "End",
+                        selection: calendarWorkdayEndTime,
+                        displayedComponents: .hourAndMinute
+                    )
+                    if calendarWorkdayEndMinutes == nil {
+                        Text("Not set")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Clear end") {
+                        calendarWorkdayEndMinutes = nil
+                    }
+                    .disabled(calendarWorkdayEndMinutes == nil)
+
                     Toggle("Show deleted events", isOn: $showDeletedEvents)
                 }
 
@@ -48,7 +106,7 @@ struct AppSettingsView: View {
                     if isLoadingResources {
                         ProgressView("Loading resources…")
                     } else if let resourcesError {
-                        Text(resourcesError)
+                        Text(LocalizedStringKey(resourcesError))
                             .font(.footnote)
                             .foregroundStyle(.red)
                         Button("Try again") {
@@ -104,6 +162,43 @@ struct AppSettingsView: View {
                 defaultCalendarStartMinutes = hour * 60 + minute
             }
         )
+    }
+
+    private var calendarWorkdayStartTime: Binding<Date> {
+        workdayTimeBinding(minutes: calendarWorkdayStartMinutes, defaultMinutes: 9 * 60) {
+            calendarWorkdayStartMinutes = $0
+        }
+    }
+
+    private var calendarWorkdayEndTime: Binding<Date> {
+        workdayTimeBinding(minutes: calendarWorkdayEndMinutes, defaultMinutes: 17 * 60) {
+            calendarWorkdayEndMinutes = $0
+        }
+    }
+
+    private func workdayTimeBinding(
+        minutes: Int?,
+        defaultMinutes: Int,
+        onChange: @escaping (Int?) -> Void
+    ) -> Binding<Date> {
+        Binding(
+            get: { timeDate(minutes: minutes ?? defaultMinutes) },
+            set: { date in
+                let components = Calendar.current.dateComponents([.hour, .minute], from: date)
+                guard let hour = components.hour, let minute = components.minute else { return }
+                onChange(hour * 60 + minute)
+            }
+        )
+    }
+
+    private func timeDate(minutes: Int) -> Date {
+        var components = DateComponents()
+        components.year = 2000
+        components.month = 1
+        components.day = 1
+        components.hour = minutes / 60
+        components.minute = minutes % 60
+        return Calendar.current.date(from: components) ?? Date()
     }
 
     private func setResourceHidden(_ resourceID: Int, hidden: Bool) {

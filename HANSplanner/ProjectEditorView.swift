@@ -65,7 +65,7 @@ struct ProjectEditorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let errorMessage {
-                    Text(errorMessage)
+                    Text(LocalizedStringKey(errorMessage))
                         .font(.footnote)
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,7 +81,10 @@ struct ProjectEditorView: View {
                 PlannerOutlinedTextField(title: "Created by", text: $createdBy)
                 PlannerDropdownField(
                     title: "Status",
-                    selection: status == 1 ? "Confirmed" : "Unconfirmed"
+                    selection: "",
+                    emptySelectionLabel: status == 1
+                        ? LocalizedStringKey("Confirmed")
+                        : LocalizedStringKey("Unconfirmed")
                 ) {
                     Button("Unconfirmed") { status = 2 }
                     Button("Confirmed") { status = 1 }
@@ -116,6 +119,7 @@ struct ProjectEditorView: View {
                 .pickerStyle(.segmented)
                 PlannerSearchablePicker(
                     title: selectedClientTitle,
+                    searchPrompt: "Search clients",
                     items: clients,
                     selection: selectedRelationID,
                     itemName: \.name
@@ -129,7 +133,8 @@ struct ProjectEditorView: View {
                 }
                 PlannerDropdownField(
                     title: "Rate",
-                    selection: rates.first(where: { $0.id == rateID })?.name ?? "Select rate"
+                    selection: rates.first(where: { $0.id == rateID })?.name ?? "",
+                    emptySelectionLabel: "Select rate"
                 ) {
                     ForEach(rates) { rate in
                         Button(rate.name) { rateID = rate.id }
@@ -182,14 +187,14 @@ struct ProjectEditorView: View {
             .padding(.vertical, 12)
             .background(PlannerPalette.surface(for: colorScheme))
         }
-        .navigationTitle(project == nil ? "New project" : "Edit project")
+        .navigationTitle(LocalizedStringKey(project == nil ? "New project" : "Edit project"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: companyID) {
             await loadLookups()
         }
     }
 
-    private var selectedClientTitle: String {
+    private var selectedClientTitle: LocalizedStringKey {
         switch selectedClientTab {
         case 0: return "Account"
         case 1: return "Agency"
@@ -216,7 +221,7 @@ struct ProjectEditorView: View {
         )
     }
 
-    private func datePickerField(title: String, selection: Binding<Date>) -> some View {
+    private func datePickerField(title: LocalizedStringKey, selection: Binding<Date>) -> some View {
         DatePicker(title, selection: selection, displayedComponents: .date)
             .datePickerStyle(.compact)
             .padding(.horizontal, 12)

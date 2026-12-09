@@ -3,14 +3,30 @@ import Foundation
 struct PlannerSession: Codable {
     let token: String
     let tokenType: String
+    let user: PlannerUser?
     let companies: [PlannerCompany]
     let activeCompany: PlannerCompany?
 
     enum CodingKeys: String, CodingKey {
         case token
         case tokenType = "token_type"
+        case user
         case companies
         case activeCompany = "active_company"
+    }
+}
+
+struct PlannerUser: Codable {
+    let id: Int
+    let name: String
+    let email: String
+    let emailVerified: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case email
+        case emailVerified = "email_verified"
     }
 }
 
@@ -72,6 +88,10 @@ struct PlannerProject: Decodable, Identifiable {
                 )
             )
         }
+
+        init(name: String?) {
+            self.name = name
+        }
     }
 
     let id: Int
@@ -109,6 +129,113 @@ struct PlannerProject: Decodable, Identifiable {
         account = try container.decodeIfPresent(Account.self, forKey: .account)
         status = try container.decodeFlexibleIntIfPresent(forKey: .status)
     }
+
+    init(details: PlannerProjectDetails) {
+        id = details.id
+        projectNumber = details.projectNumber
+        created = details.created
+        dueDate = details.dueDate
+        product = details.product
+        title = details.title
+        account = details.account.map { Account(name: $0.name) }
+        status = details.status
+    }
+}
+
+struct PlannerBookingChoice: Decodable, Identifiable {
+    private struct NamedRelation: Decodable {
+        let id: Int?
+        let name: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case name
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decodeFlexibleIntIfPresent(forKey: .id)
+            name = try container.decodeFlexibleStringIfPresent(forKey: .name)
+        }
+    }
+
+    let id: Int
+    let number: Int
+    let product: String?
+    let title: String?
+    let created: String?
+    let projectNumber: Int?
+    let projectID: Int?
+    let facilityID: Int?
+    let description: String?
+    let advertiser: String?
+    let rateID: Int?
+    let accountID: Int?
+    let agencyID: Int?
+    let productionCompanyID: Int?
+    let accountName: String?
+    let agencyName: String?
+    let productionCompanyName: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case number = "book_nr"
+        case product
+        case title
+        case created
+        case projectNumber = "project_nr"
+        case projectID = "project_id"
+        case facilityID = "facility_id"
+        case description
+        case advertiser
+        case rateID = "rate_id"
+        case accountID = "account_id"
+        case agencyID = "agency_id"
+        case productionCompanyID = "production_company_id"
+        case account
+        case agency
+        case productionCompany = "production_company"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        number = try container.decodeFlexibleInt(forKey: .number)
+        product = try container.decodeFlexibleStringIfPresent(forKey: .product)
+        title = try container.decodeFlexibleStringIfPresent(forKey: .title)
+        created = try container.decodeFlexibleStringIfPresent(forKey: .created)
+        projectNumber = try container.decodeFlexibleIntIfPresent(forKey: .projectNumber)
+        projectID = try container.decodeFlexibleIntIfPresent(forKey: .projectID)
+        facilityID = try container.decodeFlexibleIntIfPresent(forKey: .facilityID)
+        description = try container.decodeFlexibleStringIfPresent(forKey: .description)
+        advertiser = try container.decodeFlexibleStringIfPresent(forKey: .advertiser)
+        rateID = try container.decodeFlexibleIntIfPresent(forKey: .rateID)
+        let account = try container.decodeIfPresent(NamedRelation.self, forKey: .account)
+        let agency = try container.decodeIfPresent(NamedRelation.self, forKey: .agency)
+        let productionCompany = try container.decodeIfPresent(
+            NamedRelation.self,
+            forKey: .productionCompany
+        )
+        accountID = try container.decodeFlexibleIntIfPresent(forKey: .accountID) ?? account?.id
+        agencyID = try container.decodeFlexibleIntIfPresent(forKey: .agencyID) ?? agency?.id
+        productionCompanyID = try container.decodeFlexibleIntIfPresent(
+            forKey: .productionCompanyID
+        ) ?? productionCompany?.id
+        accountName = account?.name
+        agencyName = agency?.name
+        productionCompanyName = productionCompany?.name
+    }
+
+    var displayTitle: String {
+        [product, title, accountName]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? "Booking #\(number)"
+    }
+}
+
+struct PlannerBookingChoices: Decodable {
+    let data: [PlannerBookingChoice]
+    let hasMore: Bool
 }
 
 struct PlannerProjectDetails: Decodable, Identifiable {
@@ -229,6 +356,22 @@ struct PlannerRate: Decodable, Identifiable {
     }
 }
 
+struct PlannerFacility: Decodable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+    }
+}
+
 struct PlannerClientPage: Decodable {
     let data: [PlannerClient]
     let currentPage: Int
@@ -251,6 +394,7 @@ struct PlannerClientPage: Decodable {
 struct PlannerClient: Decodable, Identifiable {
     let id: Int
     let name: String
+    let nameIsFallback: Bool
     let relationNumber: Int?
     let address: String?
     let postalCode: String?
@@ -276,7 +420,9 @@ struct PlannerClient: Decodable, Identifiable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeFlexibleInt(forKey: .id)
-        name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Client \(id)"
+        let decodedName = try container.decodeIfPresent(String.self, forKey: .name)
+        name = decodedName ?? "Client \(id)"
+        nameIsFallback = decodedName == nil
         relationNumber = try container.decodeFlexibleIntIfPresent(forKey: .relationNumber)
         address = try container.decodeIfPresent(String.self, forKey: .address)
         postalCode = try container.decodeIfPresent(String.self, forKey: .postalCode)
@@ -295,6 +441,7 @@ struct PlannerContactSummary: Decodable, Identifiable {
 
     let id: Int
     let name: String
+    let nameIsFallback: Bool
     let function: String?
     let firstName: String?
     let lastName: String?
@@ -330,7 +477,9 @@ struct PlannerContactSummary: Decodable, Identifiable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeFlexibleInt(forKey: .id)
-        name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Contact \(id)"
+        let decodedName = try container.decodeIfPresent(String.self, forKey: .name)
+        name = decodedName ?? "Contact \(id)"
+        nameIsFallback = decodedName == nil
         firstName = try container.decodeIfPresent(String.self, forKey: .firstName)
         lastName = try container.decodeIfPresent(String.self, forKey: .lastName)
         function = try container.decodeIfPresent(String.self, forKey: .function)
@@ -385,6 +534,7 @@ struct PlannerContactPage: Decodable {
 struct PlannerClientDetails: Decodable, Identifiable {
     let id: Int
     let name: String
+    let nameIsFallback: Bool
     let relationNumber: Int?
     let address: String?
     let addressExt: String?
@@ -446,7 +596,9 @@ struct PlannerClientDetails: Decodable, Identifiable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeFlexibleInt(forKey: .id)
-        name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Client \(id)"
+        let decodedName = try container.decodeIfPresent(String.self, forKey: .name)
+        name = decodedName ?? "Client \(id)"
+        nameIsFallback = decodedName == nil
         relationNumber = try container.decodeFlexibleIntIfPresent(forKey: .relationNumber)
         address = try container.decodeIfPresent(String.self, forKey: .address)
         addressExt = try container.decodeIfPresent(String.self, forKey: .addressExt)
@@ -678,8 +830,16 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
     let resourceName: String?
     let resourceCategory: Int?
     let accountName: String?
+    let agencyName: String?
+    let productionCompanyName: String?
     let descriptionText: String?
     let instructions: String?
+    let trafficInfo: String?
+    let invoiceInfo: String?
+    let bookedBy: String?
+    let clientPresent: String?
+    let bookedOperator: String?
+    let createdBy: String?
     let eventType: Int?
     let completed: Bool
     let maintenance: Bool
@@ -714,8 +874,16 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         case assignedResources = "resources"
         case resource
         case account
+        case agency
+        case productionCompany = "production_company"
         case descriptionText = "description"
         case instructions
+        case trafficInfo = "traffic_info"
+        case invoiceInfo = "invoice_info"
+        case bookedBy = "booked_by"
+        case clientPresent = "client_present"
+        case bookedOperator = "booked_operator"
+        case createdBy = "created_by"
         case eventType = "type"
         case completed
         case maintenance
@@ -751,8 +919,19 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         resourceName = resource?.name
         resourceCategory = resource?.category
         accountName = try container.decodeIfPresent(NamedRelation.self, forKey: .account)?.name
+        agencyName = try container.decodeIfPresent(NamedRelation.self, forKey: .agency)?.name
+        productionCompanyName = try container.decodeIfPresent(
+            NamedRelation.self,
+            forKey: .productionCompany
+        )?.name
         descriptionText = try container.decodeFlexibleStringIfPresent(forKey: .descriptionText)
         instructions = try container.decodeFlexibleStringIfPresent(forKey: .instructions)
+        trafficInfo = try container.decodeFlexibleStringIfPresent(forKey: .trafficInfo)
+        invoiceInfo = try container.decodeFlexibleStringIfPresent(forKey: .invoiceInfo)
+        bookedBy = try container.decodeFlexibleStringIfPresent(forKey: .bookedBy)
+        clientPresent = try container.decodeFlexibleStringIfPresent(forKey: .clientPresent)
+        bookedOperator = try container.decodeFlexibleStringIfPresent(forKey: .bookedOperator)
+        createdBy = try container.decodeFlexibleStringIfPresent(forKey: .createdBy)
         completed = try container.decodeFlexibleBoolIfPresent(forKey: .completed) ?? false
         maintenance = try container.decodeFlexibleBoolIfPresent(forKey: .maintenance) ?? false
         bookingOption = try container.decodeFlexibleBoolIfPresent(forKey: .bookingOption) ?? false
@@ -784,8 +963,20 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
     }
 
     var plainInstructions: String? {
-        guard let instructions else { return nil }
-        let text = plannerPlainCalendarText(instructions)
+        plainText(instructions)
+    }
+
+    var plainTrafficInfo: String? {
+        plainText(trafficInfo)
+    }
+
+    var plainInvoiceInfo: String? {
+        plainText(invoiceInfo)
+    }
+
+    private func plainText(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let text = plannerPlainCalendarText(value)
         return text.isEmpty ? nil : text
     }
 
@@ -917,7 +1108,9 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
 struct PlannerCalendarResource: Decodable, Identifiable, Hashable {
     let id: Int
     let name: String
+    let nameIsFallback: Bool
     let category: Int?
+    let allowEditing: Bool?
     let position: Int?
     let groupKey: String?
     let groupSortKey: String?
@@ -927,6 +1120,7 @@ struct PlannerCalendarResource: Decodable, Identifiable, Hashable {
         case id
         case name
         case category
+        case allowEditing = "allow_editing"
         case position
         case groupKey = "group_key"
         case groupSortKey = "group_sort_key"
@@ -936,13 +1130,37 @@ struct PlannerCalendarResource: Decodable, Identifiable, Hashable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeFlexibleInt(forKey: .id)
-        name = try container.decodeFlexibleStringIfPresent(forKey: .name) ?? "Resource \(id)"
+        let decodedName = try container.decodeFlexibleStringIfPresent(forKey: .name)
+        name = decodedName ?? "Resource \(id)"
+        nameIsFallback = decodedName == nil
         category = try container.decodeFlexibleIntIfPresent(forKey: .category)
+        allowEditing = try container.decodeFlexibleBoolIfPresent(forKey: .allowEditing)
         position = try container.decodeFlexibleIntIfPresent(forKey: .position)
         groupKey = try container.decodeFlexibleStringIfPresent(forKey: .groupKey)
         groupSortKey = try container.decodeFlexibleStringIfPresent(forKey: .groupSortKey)
         groupLabel = try container.decodeFlexibleStringIfPresent(forKey: .groupLabel)
     }
+}
+
+func plannerCalendarEmployeeEventRequestFields(
+    event: PlannerCalendarEvent?,
+    start: Date,
+    end: Date,
+    resourceID: Int,
+    worktype: Int
+) -> [String: Any] {
+    let startText = PlannerAPI.apiDateString(start)
+    let endText = PlannerAPI.apiDateString(end)
+    return [
+        "type": 3,
+        "resource_id": resourceID,
+        "resources": String(resourceID),
+        "booked_start": startText,
+        "booked_end": endText,
+        "org_booked_start": event.map { PlannerAPI.apiDateString($0.start) } ?? startText,
+        "org_booked_end": event.map { PlannerAPI.apiDateString($0.end) } ?? endText,
+        "worktype": worktype
+    ]
 }
 
 struct PlannerCalendarEventsEnvelope: Decodable {
@@ -1088,7 +1306,7 @@ private func plannerPlainCalendarText(_ value: String) -> String {
         .trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
-private func plannerCalendarDatesShareMonthAndDay(_ lhs: Date, _ rhs: Date) -> Bool {
+func plannerCalendarDatesShareMonthAndDay(_ lhs: Date, _ rhs: Date) -> Bool {
     let calendar = Calendar.current
     return calendar.component(.month, from: lhs) == calendar.component(.month, from: rhs)
         && calendar.component(.day, from: lhs) == calendar.component(.day, from: rhs)
@@ -1130,6 +1348,14 @@ private struct MessageEnvelope: Decodable {
     let message: String
 }
 
+private struct VerificationStatusEnvelope: Decodable {
+    let status: String
+}
+
+private struct PlannerUserEnvelope: Decodable {
+    let user: PlannerUser
+}
+
 private struct PlannerEventValidationEnvelope: Decodable {
     let status: String
 }
@@ -1157,7 +1383,13 @@ private struct SavedRecordEnvelope: Decodable {
 }
 
 struct PlannerAPI {
-    private static let baseURL = URL(string: "https://dev.hansplanner.com")!
+    static let baseURL: URL = {
+#if DEBUG
+        return URL(string: "https://dev.hansplanner.com")!
+#else
+        return URL(string: "https://hansplanner.com")!
+#endif
+    }()
     private var baseURL: URL { Self.baseURL }
     private let session: URLSession
 
@@ -1172,7 +1404,12 @@ struct PlannerAPI {
             .appendingPathComponent(filename)
     }
 
-    func login(email: String, password: String, code: String?) async throws -> PlannerSession {
+    func login(
+        email: String,
+        password: String,
+        code: String?,
+        recoveryCode: String? = nil
+    ) async throws -> PlannerSession {
         var request = URLRequest(url: try makeURL(path: "api/v1/auth/login"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1185,8 +1422,64 @@ struct PlannerAPI {
         if let code, !code.isEmpty {
             body["code"] = code
         }
+        if let recoveryCode, !recoveryCode.isEmpty {
+            body["recovery_code"] = recoveryCode
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return try await perform(request)
+    }
+
+    func registerAccount(
+        name: String,
+        email: String,
+        password: String,
+        passwordConfirmation: String
+    ) async throws -> String {
+        var request = URLRequest(url: try makeURL(path: "api/v1/auth/register"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let language = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
+        let body = [
+            "name": name,
+            "email": email,
+            "password": password,
+            "password_confirmation": passwordConfirmation,
+            "browser_timezone": TimeZone.current.identifier,
+            "browser_language": language,
+            "browser_regional_format": language
+        ]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let response: MessageEnvelope = try await perform(request)
+        return response.message
+    }
+
+    func resendVerificationEmail(for session: PlannerSession) async throws -> String {
+        var request = URLRequest(
+            url: try makeURL(path: "api/v1/auth/email/verification-notification")
+        )
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(session.token)", forHTTPHeaderField: "Authorization")
+        let response: VerificationStatusEnvelope = try await perform(request)
+        guard response.status == "verification-link-sent" ||
+            response.status == "already_verified" else {
+            throw PlannerAPIError.invalidResponse(
+                "The server returned an unexpected email verification status."
+            )
+        }
+        return response.status
+    }
+
+    func getCurrentUser(for session: PlannerSession) async throws -> PlannerUser {
+        var request = URLRequest(url: try makeURL(path: "api/v1/auth/user"))
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(session.token)", forHTTPHeaderField: "Authorization")
+        if let companyID = session.activeCompany?.id {
+            request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        }
+        let response: PlannerUserEnvelope = try await perform(request)
+        return response.user
     }
 
     func getCalendarEvents(
@@ -1305,6 +1598,205 @@ struct PlannerAPI {
         let _: MessageEnvelope = try await perform(saveRequest)
     }
 
+    func saveCalendarEmployeeEvent(
+        session: PlannerSession,
+        companyID: Int,
+        event: PlannerCalendarEvent?,
+        start: Date,
+        end: Date,
+        resourceID: Int,
+        worktype: Int
+    ) async throws {
+        if let event, event.eventType != 3 {
+            throw PlannerAPIError.requestFailed("Only employee events can be edited here.")
+        }
+        guard resourceID > 0 else {
+            throw PlannerAPIError.requestFailed("Select an employee resource.")
+        }
+        guard (0...3).contains(worktype) else {
+            throw PlannerAPIError.requestFailed("Select a valid employee event type.")
+        }
+        guard end > start else {
+            throw PlannerAPIError.requestFailed("The employee event end must be after its start.")
+        }
+
+        let payload = plannerCalendarEmployeeEventRequestFields(
+            event: event,
+            start: start,
+            end: end,
+            resourceID: resourceID,
+            worktype: worktype
+        )
+        let requestPayload = try event.map {
+            try versionedMutationPayload(
+                payload,
+                updatedAt: $0.updatedAt,
+                recordName: "Calendar employee event"
+            )
+        } ?? payload
+        let body = try JSONSerialization.data(withJSONObject: requestPayload)
+
+        var validationRequest = URLRequest(
+            url: try makeURL(path: "api/v1/planner/events/\(event?.id ?? 0)/validate")
+        )
+        validationRequest.httpMethod = "POST"
+        validationRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        validationRequest.setValue(
+            "application/json; charset=utf-8",
+            forHTTPHeaderField: "Content-Type"
+        )
+        validationRequest.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        validationRequest.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        validationRequest.httpBody = body
+        let validation: PlannerEventValidationEnvelope = try await perform(validationRequest)
+        guard validation.status == "success" else {
+            throw PlannerAPIError.requestFailed("The employee event could not be validated.")
+        }
+
+        var saveRequest = URLRequest(
+            url: try makeURL(
+                path: event.map { "api/v1/planner/events/\($0.id)" } ?? "api/v1/planner/events"
+            )
+        )
+        saveRequest.httpMethod = event == nil ? "POST" : "PUT"
+        saveRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        saveRequest.setValue(
+            "application/json; charset=utf-8",
+            forHTTPHeaderField: "Content-Type"
+        )
+        saveRequest.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        saveRequest.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        saveRequest.httpBody = body
+        let _: MessageEnvelope = try await perform(saveRequest)
+    }
+
+    func saveCalendarBookingEvent(
+        session: PlannerSession,
+        companyID: Int,
+        eventType: Int,
+        bookingNumber: Int,
+        projectNumber: Int,
+        projectID: Int?,
+        facilityID: Int?,
+        resourceID: Int,
+        start: Date,
+        end: Date,
+        title: String,
+        product: String,
+        advertiser: String,
+        description: String,
+        option: Bool,
+        maintenance: Bool,
+        leadTimeMinutes: Int,
+        bumperTimeMinutes: Int,
+        cleanupTimeMinutes: Int,
+        incrementBookingNumber: Bool,
+        accountID: Int?,
+        agencyID: Int?,
+        productionCompanyID: Int?,
+        rateID: Int?
+    ) async throws {
+        guard eventType == 1 || eventType == 5 else {
+            throw PlannerAPIError.requestFailed("Choose a room booking or equipment event.")
+        }
+        guard bookingNumber > 0, projectNumber > 0 else {
+            throw PlannerAPIError.requestFailed("Enter valid booking and project numbers.")
+        }
+        guard resourceID > 0 else {
+            throw PlannerAPIError.requestFailed("Select a Calendar resource.")
+        }
+        guard end > start else {
+            throw PlannerAPIError.requestFailed("The event end must be after its start.")
+        }
+
+        func nullableText(_ value: String) -> Any {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? NSNull() : trimmed
+        }
+
+        var payload: [String: Any] = [
+            "type": eventType,
+            "book_nr": bookingNumber,
+            "project_nr": projectNumber,
+            "resource_id": resourceID,
+            "resources": String(resourceID),
+            "booked_start": Self.apiDateString(start),
+            "booked_end": Self.apiDateString(end),
+            "title": nullableText(title),
+            "product": nullableText(product),
+            "advertiser": nullableText(advertiser),
+            "description": nullableText(description),
+            "option": option,
+            "maintenance": maintenance,
+            "leadtime": Self.apiDurationString(leadTimeMinutes),
+            "bumpertime": Self.apiDurationString(bumperTimeMinutes),
+            "cleanuptime": Self.apiDurationString(cleanupTimeMinutes)
+        ]
+        if let projectID, projectID > 0 {
+            payload["project_id"] = projectID
+        }
+        if let facilityID, facilityID > 0 {
+            payload["facility_id"] = facilityID
+        }
+        if let accountID, accountID > 0 {
+            payload["account_id"] = accountID
+        }
+        if let agencyID, agencyID > 0 {
+            payload["agency_id"] = agencyID
+        }
+        if let productionCompanyID, productionCompanyID > 0 {
+            payload["production_company_id"] = productionCompanyID
+        }
+        if let rateID, rateID > 0 {
+            payload["rate_id"] = rateID
+        }
+        if incrementBookingNumber {
+            payload["incrementLastNr"] = true
+        }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+
+        var validationRequest = URLRequest(
+            url: try makeURL(path: "api/v1/planner/events/0/validate")
+        )
+        validationRequest.httpMethod = "POST"
+        validationRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        validationRequest.setValue(
+            "application/json; charset=utf-8",
+            forHTTPHeaderField: "Content-Type"
+        )
+        validationRequest.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        validationRequest.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        validationRequest.httpBody = body
+        let validation: PlannerEventValidationEnvelope = try await perform(validationRequest)
+        guard validation.status == "success" else {
+            throw PlannerAPIError.requestFailed("The booking event could not be validated.")
+        }
+
+        var saveRequest = URLRequest(url: try makeURL(path: "api/v1/planner/events"))
+        saveRequest.httpMethod = "POST"
+        saveRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        saveRequest.setValue(
+            "application/json; charset=utf-8",
+            forHTTPHeaderField: "Content-Type"
+        )
+        saveRequest.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        saveRequest.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        saveRequest.httpBody = body
+        let _: MessageEnvelope = try await perform(saveRequest)
+    }
+
     func updateCalendarEvent(
         session: PlannerSession,
         companyID: Int,
@@ -1330,6 +1822,9 @@ struct PlannerAPI {
             "bumpertime": Self.apiDurationString(event.bumperTimeMinutes),
             "cleanuptime": Self.apiDurationString(event.cleanupTimeMinutes)
         ]
+        if event.eventType == 3 {
+            payload["worktype"] = event.worktype
+        }
         if (event.eventType ?? -1) == 1 || (event.eventType ?? -1) == 5 {
             guard let bookingNumber = event.bookingNumber.flatMap({ Int($0) }),
                   bookingNumber > 0,
@@ -1360,6 +1855,31 @@ struct PlannerAPI {
         let _: MessageEnvelope = try await perform(request)
     }
 
+    func deleteCalendarEvent(
+        session: PlannerSession,
+        companyID: Int,
+        event: PlannerCalendarEvent
+    ) async throws {
+        let body = try versionedMutationPayload(
+            [:],
+            updatedAt: event.updatedAt,
+            recordName: "Calendar item"
+        )
+        var request = URLRequest(
+            url: try makeURL(path: "api/v1/planner/events/\(event.id)")
+        )
+        request.httpMethod = "DELETE"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let _: MessageEnvelope = try await perform(request)
+    }
+
     func getCalendarResources(
         session: PlannerSession,
         companyID: Int
@@ -1375,17 +1895,85 @@ struct PlannerAPI {
         return try await perform(request)
     }
 
+    func getCalendarSubFacilities(
+        session: PlannerSession,
+        companyID: Int,
+        resourceID: Int
+    ) async throws -> [PlannerFacility] {
+        guard resourceID > 0 else {
+            throw PlannerAPIError.requestFailed("Choose a room before loading facilities.")
+        }
+        var request = URLRequest(
+            url: try makeURL(path: "api/v1/planner/resources/\(resourceID)/sub-facilities")
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        return try await perform(request)
+    }
+
+    func getCalendarBookingChoices(
+        session: PlannerSession,
+        companyID: Int,
+        search: String,
+        page: Int = 1
+    ) async throws -> PlannerBookingChoices {
+        var request = URLRequest(
+            url: try makeURL(
+                path: "api/v1/planner/events/bookings",
+                queryItems: [
+                    URLQueryItem(name: "search", value: search),
+                    URLQueryItem(name: "page", value: String(max(1, page)))
+                ]
+            )
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        return try await perform(request)
+    }
+
+    func getCalendarNextBookingNumber(
+        session: PlannerSession,
+        companyID: Int
+    ) async throws -> Int {
+        var request = URLRequest(
+            url: try makeURL(path: "api/v1/planner/events/bookings/next-number")
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        let response: [String: Int] = try await perform(request)
+        guard let number = response["book_nr"], number > 0 else {
+            throw PlannerAPIError.invalidResponse("The next booking number preview was invalid.")
+        }
+        return number
+    }
+
     func getProjects(
         session: PlannerSession,
         companyID: Int,
-        search: String
+        search: String,
+        page: Int = 1
     ) async throws -> PlannerProjectPage {
         var request = URLRequest(
             url: try makeURL(
                 path: "api/v1/projects",
                 queryItems: [
                     URLQueryItem(name: "q", value: search),
-                    URLQueryItem(name: "page", value: "1")
+                    URLQueryItem(name: "page", value: String(max(1, page)))
                 ]
             )
         )
@@ -1779,7 +2367,10 @@ struct PlannerAPI {
             let errors = payload?["errors"] as? [String: Any]
             let message = payload?["message"] as? String
                 ?? validationMessage(errors)
-                ?? "Request failed (HTTP \(response.statusCode))."
+                ?? String(
+                    localized: "Request failed (HTTP \(String(response.statusCode))).",
+                    locale: PlannerApplicationLanguage.currentLocale
+                )
             if isConflict(statusCode: response.statusCode, payload: payload) {
                 throw PlannerAPIError.conflict(formatBackendMessage(message))
             }

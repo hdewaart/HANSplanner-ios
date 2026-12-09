@@ -5,16 +5,22 @@ struct ContentView: View {
     @StateObject private var authStore: AuthStore
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearanceMode") private var appearanceMode = "system"
+    @AppStorage("applicationLanguage") private var applicationLanguage =
+        PlannerApplicationLanguage.followDevice.rawValue
+    @AppStorage("rememberSession") private var rememberSession = true
     @AppStorage("biometricUnlockEnabled") private var biometricUnlockEnabled = false
     @AppStorage("defaultCalendarPeriod") private var defaultCalendarPeriod =
         PlannerCalendarPeriod.week.rawValue
     @AppStorage("defaultCalendarStartMinutes") private var defaultCalendarStartMinutes = 8 * 60
+    @AppStorage("calendarWorkdayStartMinutes") private var calendarWorkdayStartMinutes = -1
+    @AppStorage("calendarWorkdayEndMinutes") private var calendarWorkdayEndMinutes = -1
     @AppStorage("hiddenCalendarResourceIDs") private var hiddenCalendarResourceIDsRaw = ""
     @AppStorage("showDeletedCalendarEvents") private var showDeletedCalendarEvents = false
     @State private var biometricUnlocked = false
     @State private var hasRequestedBiometricThisForeground = false
     @State private var isAuthenticatingBiometric = false
     @State private var biometricUnlockError: String?
+    @State private var selectedTab = "calendar"
 
     init() {
         let resetSession = ProcessInfo.processInfo.arguments.contains("--uitesting-reset-session")
@@ -32,57 +38,77 @@ struct ContentView: View {
                         onSignOut: signOutFromBiometricLock
                     )
                 } else {
-                    TabView {
+                    TabView(selection: $selectedTab) {
                         PlannerCalendarView(
                             session: session,
                             defaultPeriod: PlannerCalendarPeriod(rawValue: defaultCalendarPeriod) ?? .week,
                             defaultStartMinutes: defaultCalendarStartMinutes,
+                            calendarWorkdayStartMinutes: validWorkdayMinutes(
+                                calendarWorkdayStartMinutes
+                            ),
+                            calendarWorkdayEndMinutes: validWorkdayMinutes(
+                                calendarWorkdayEndMinutes
+                            ),
                             hiddenResourceIDs: hiddenCalendarResourceIDs,
-                            showDeletedEvents: showDeletedCalendarEvents
+                            showDeletedEvents: showDeletedCalendarEvents,
+                            isVisible: selectedTab == "calendar"
                         )
                         .tabItem {
                             Label("Calendar", systemImage: "calendar")
                         }
+                        .tag("calendar")
 
-                        ProjectsView(session: session) {
-                            try authStore.signOut()
+                        ProjectsView(session: session, isVisible: selectedTab == "projects") {
+                            try signOutFromAccount()
                         }
                         .tabItem {
                             Label("Projects", systemImage: "folder")
                         }
+                        .tag("projects")
 
                         RelationsView(session: session)
                             .tabItem {
                                 Label("Relations", systemImage: "person.2")
                             }
+                            .tag("relations")
 
                         AppSettingsView(
                             session: session,
                             appearanceMode: $appearanceMode,
+                            applicationLanguage: $applicationLanguage,
                             defaultCalendarPeriod: $defaultCalendarPeriod,
                             defaultCalendarStartMinutes: $defaultCalendarStartMinutes,
+                            calendarWorkdayStartMinutes: workdayStartMinutesSetting,
+                            calendarWorkdayEndMinutes: workdayEndMinutesSetting,
                             hiddenResourceIDsRaw: $hiddenCalendarResourceIDsRaw,
                             showDeletedEvents: $showDeletedCalendarEvents
                         )
                         .tabItem {
                             Label("Settings", systemImage: "gearshape")
                         }
+                        .tag("settings")
 
                         AccountView(session: session) {
-                            try authStore.signOut()
+                            try signOutFromAccount()
                         }
                         .tabItem {
                             Label("Account", systemImage: "person.crop.circle")
                         }
+                        .tag("account")
                     }
                 }
             } else {
-                LoginView(startupError: authStore.loadError) { session in
-                    try authStore.save(session)
+                LoginView(
+                    startupError: authStore.loadError,
+                    rememberSession: $rememberSession
+                ) { session in
+                    try authStore.save(session, rememberSession: rememberSession)
+                    selectedTab = "calendar"
                     biometricUnlocked = true
                 }
             }
         }
+        .environment(\.locale, PlannerApplicationLanguage.locale(forPreference: applicationLanguage))
         .tint(PlannerPalette.primary)
         .preferredColorScheme(preferredColorScheme)
         .onChange(of: scenePhase, initial: true) { _, phase in
@@ -110,6 +136,24 @@ struct ContentView: View {
         default:
             return nil
         }
+    }
+
+    private var workdayStartMinutesSetting: Binding<Int?> {
+        Binding(
+            get: { validWorkdayMinutes(calendarWorkdayStartMinutes) },
+            set: { calendarWorkdayStartMinutes = $0 ?? -1 }
+        )
+    }
+
+    private var workdayEndMinutesSetting: Binding<Int?> {
+        Binding(
+            get: { validWorkdayMinutes(calendarWorkdayEndMinutes) },
+            set: { calendarWorkdayEndMinutes = $0 ?? -1 }
+        )
+    }
+
+    private func validWorkdayMinutes(_ minutes: Int) -> Int? {
+        (0..<24 * 60).contains(minutes) ? minutes : nil
     }
 
     private var hiddenCalendarResourceIDs: Set<Int> {
@@ -145,7 +189,12 @@ struct ContentView: View {
         biometricUnlockError = nil
         defer { isAuthenticatingBiometric = false }
         do {
-            try await BiometricAuthenticator.authenticate(reason: "Unlock HANSplanner.")
+            try await BiometricAuthenticator.authenticate(
+                reason: String(
+                    localized: "Unlock HANSplanner.",
+                    locale: PlannerApplicationLanguage.locale(forPreference: applicationLanguage)
+                )
+            )
             biometricUnlocked = true
             biometricUnlockError = nil
         } catch {
@@ -156,6 +205,7 @@ struct ContentView: View {
     private func signOutFromBiometricLock() {
         do {
             try authStore.signOut()
+            selectedTab = "calendar"
             biometricUnlockEnabled = false
             biometricUnlocked = true
             biometricUnlockError = nil
@@ -163,18 +213,26 @@ struct ContentView: View {
             biometricUnlockError = error.localizedDescription
         }
     }
+
+    private func signOutFromAccount() throws {
+        try authStore.signOut()
+        selectedTab = "calendar"
+    }
 }
 
 private struct LoginView: View {
     let startupError: String?
+    @Binding var rememberSession: Bool
     let onLogin: (PlannerSession) throws -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var email = ""
     @State private var password = ""
     @State private var verificationCode = ""
+    @State private var useRecoveryCode = false
     @State private var needsTwoFactor = false
     @State private var isLoading = false
+    @State private var isRegistering = false
     @State private var errorMessage: String?
     private let api = PlannerAPI()
 
@@ -221,18 +279,30 @@ private struct LoginView: View {
                                     .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
                             }
                             .accessibilityIdentifier("login.password")
+                        Toggle("Remember me on this device", isOn: $rememberSession)
+                            .font(.subheadline)
+                            .accessibilityIdentifier("login.rememberSession")
                         if needsTwoFactor {
+                            Picker("Two-factor method", selection: $useRecoveryCode) {
+                                Text("Authenticator").tag(false)
+                                Text("Recovery code").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("login.twoFactorMethod")
                             PlannerOutlinedTextField(
-                                title: "Verification code",
+                                title: useRecoveryCode ? "Recovery code" : "Authentication code",
                                 text: $verificationCode,
-                                keyboardType: .numberPad,
+                                keyboardType: useRecoveryCode ? .default : .numberPad,
                                 capitalization: .never,
-                                contentType: .oneTimeCode,
+                                contentType: useRecoveryCode ? nil : .oneTimeCode,
                                 accessibilityIdentifier: "login.verificationCode"
                             )
+                            .onChange(of: useRecoveryCode) { _, _ in
+                                verificationCode = ""
+                            }
                         }
                         if let errorMessage {
-                            Text(errorMessage)
+                            Text(LocalizedStringKey(errorMessage))
                                 .font(.footnote)
                                 .foregroundStyle(.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,6 +318,11 @@ private struct LoginView: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(isLoading || email.isEmpty || password.isEmpty)
                         .accessibilityIdentifier("login.signIn")
+                        Button("Create an account") {
+                            isRegistering = true
+                        }
+                        .disabled(isLoading)
+                        .accessibilityIdentifier("login.createAccount")
                     }
                     .padding(24)
                     .frame(maxWidth: 440)
@@ -257,6 +332,12 @@ private struct LoginView: View {
                 .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
             }
             .toolbar(.hidden, for: .navigationBar)
+        }
+        .sheet(isPresented: $isRegistering) {
+            NavigationStack {
+                AccountRegistrationView()
+            }
+            .presentationDetents([.medium, .large])
         }
     }
 
@@ -269,7 +350,10 @@ private struct LoginView: View {
                 let session = try await api.login(
                     email: email,
                     password: password,
-                    code: verificationCode.isEmpty ? nil : verificationCode
+                    code: useRecoveryCode || verificationCode.isEmpty ? nil : verificationCode,
+                    recoveryCode: useRecoveryCode && !verificationCode.isEmpty
+                        ? verificationCode
+                        : nil
                 )
                 try onLogin(session)
             } catch let error as PlannerAPIError {
@@ -286,22 +370,32 @@ private struct LoginView: View {
 
 private struct ProjectsView: View {
     let session: PlannerSession
+    let isVisible: Bool
     let onSignOut: () throws -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedCompanyID: Int?
     @State private var search = ""
     @State private var projects: [PlannerProject] = []
+    @State private var projectPath: [Int] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var isCreatingProject = false
     @State private var refreshID = 0
+    @State private var detailsRefreshID = 0
+    @State private var hasEstablishedProjectRealtime = false
     @State private var conflictMessage = ""
     @State private var showConflictAlert = false
     private let api = PlannerAPI()
 
-    init(session: PlannerSession, onSignOut: @escaping () throws -> Void) {
+    init(
+        session: PlannerSession,
+        isVisible: Bool,
+        onSignOut: @escaping () throws -> Void
+    ) {
         self.session = session
+        self.isVisible = isVisible
         self.onSignOut = onSignOut
         _selectedCompanyID = State(
             initialValue: session.activeCompany?.id ?? session.companies.first?.id
@@ -312,8 +406,12 @@ private struct ProjectsView: View {
         session.companies.first { $0.id == selectedCompanyID }
     }
 
+    private var selectedProjectID: Int? {
+        projectPath.last
+    }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $projectPath) {
             VStack(spacing: 12) {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
@@ -353,7 +451,7 @@ private struct ProjectsView: View {
                     ContentUnavailableView {
                         Label("Couldn’t load projects", systemImage: "exclamationmark.triangle")
                     } description: {
-                        Text(errorMessage)
+                        Text(LocalizedStringKey(errorMessage))
                     } actions: {
                         Button("Try again") {
                             Task { await loadProjects() }
@@ -374,7 +472,7 @@ private struct ProjectsView: View {
                                 .buttonStyle(.plain)
                             }
                             if let errorMessage {
-                                Text(errorMessage)
+                                Text(LocalizedStringKey(errorMessage))
                                     .font(.footnote)
                                     .foregroundStyle(.red)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -424,6 +522,7 @@ private struct ProjectsView: View {
                     session: session,
                     companyID: selectedCompanyID,
                     projectID: projectID,
+                    realtimeRefreshID: detailsRefreshID,
                     onMutation: { refreshID += 1 }
                 )
             }
@@ -447,7 +546,7 @@ private struct ProjectsView: View {
                     Task { await loadProjects() }
                 }
             } message: {
-                Text(conflictMessage)
+                Text(LocalizedStringKey(conflictMessage))
             }
             .background(PlannerPalette.background(for: colorScheme))
             .task(id: "\(selectedCompanyID ?? 0):\(search):\(refreshID)") {
@@ -456,6 +555,23 @@ private struct ProjectsView: View {
                 }
                 guard !Task.isCancelled else { return }
                 await loadProjects()
+            }
+            .task(id: "\(selectedCompanyID ?? 0):\(isVisible):\(scenePhase == .active)") {
+                guard isVisible,
+                      scenePhase == .active,
+                      let companyID = selectedCompanyID,
+                      let url = PlannerCalendarRealtimeConfiguration.currentURL() else {
+                    return
+                }
+                if hasEstablishedProjectRealtime {
+                    refreshID += 1
+                    detailsRefreshID += 1
+                } else {
+                    hasEstablishedProjectRealtime = true
+                }
+                await listenForProjectChanges(url: url) { change in
+                    await applyProjectChange(change, companyID: companyID)
+                }
             }
         }
     }
@@ -476,9 +592,15 @@ private struct ProjectsView: View {
         } label: {
             HStack(spacing: 6) {
                 PlannerCompanyLogo(company: selectedCompany)
-                Text(selectedCompany?.name ?? "Select company")
+                if let selectedCompany {
+                    Text(verbatim: selectedCompany.name)
+                } else {
+                    Text("Select company")
+                }
             }
-            .accessibilityLabel(selectedCompany?.name ?? "Select company")
+            .accessibilityLabel(
+                selectedCompany.map { Text(verbatim: $0.name) } ?? Text("Select company")
+            )
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -508,6 +630,69 @@ private struct ProjectsView: View {
             errorMessage = error.localizedDescription
         }
     }
+
+    @MainActor
+    private func applyProjectChange(
+        _ change: PlannerProjectBroadcastChange?,
+        companyID: Int
+    ) async {
+        guard selectedCompanyID == companyID else { return }
+        guard let change else {
+            refreshID += 1
+            detailsRefreshID += 1
+            return
+        }
+
+        if change.action == .deleted {
+            projects.removeAll { $0.id == change.projectID }
+            if selectedProjectID == change.projectID {
+                detailsRefreshID += 1
+            }
+            errorMessage = nil
+            return
+        }
+
+        do {
+            let details = try await api.getProjectDetails(
+                session: session,
+                companyID: companyID,
+                projectID: change.projectID
+            )
+            guard selectedCompanyID == companyID else { return }
+            let updatedProject = PlannerProject(details: details)
+            let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+            projects.removeAll { $0.id == change.projectID }
+            if matchesProjectSearch(updatedProject, query: query) {
+                projects.append(updatedProject)
+                projects.sort {
+                    if $0.projectNumber == $1.projectNumber {
+                        return $0.id > $1.id
+                    }
+                    return $0.projectNumber > $1.projectNumber
+                }
+            }
+            if selectedProjectID == change.projectID {
+                detailsRefreshID += 1
+            }
+            errorMessage = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func matchesProjectSearch(_ project: PlannerProject, query: String) -> Bool {
+        guard !query.isEmpty else { return true }
+        return [
+            String(project.projectNumber),
+            project.product,
+            project.title,
+            project.accountName
+        ]
+        .compactMap { $0 }
+        .contains { $0.localizedCaseInsensitiveContains(query) }
+    }
 }
 
 private struct ProjectCard: View {
@@ -524,16 +709,22 @@ private struct ProjectCard: View {
         project.isConfirmed ? PlannerPalette.confirmedText : PlannerPalette.unconfirmedText
     }
 
-    private var statusLabel: String {
+    private var statusLabel: LocalizedStringKey {
         project.isConfirmed ? "Confirmed" : "Unconfirmed"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .top, spacing: 8) {
-                Text(project.displayTitle)
-                    .font(.headline)
-                    .lineLimit(1)
+                if let title = project.title ?? project.product {
+                    Text(verbatim: title)
+                        .font(.headline)
+                        .lineLimit(1)
+                } else {
+                    Text("Untitled project")
+                        .font(.headline)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 0)
                 Text(statusLabel)
                     .font(.caption.weight(.semibold))
@@ -542,13 +733,25 @@ private struct ProjectCard: View {
                     .background(statusColor, in: Capsule())
                     .foregroundStyle(statusTextColor)
             }
-            Text(project.product.map { "Project #\(project.projectNumber) · \($0)" } ?? "Project #\(project.projectNumber)")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            HStack {
-                Text(project.accountName ?? "No account")
+            if let product = project.product {
+                Text("Project #\(String(project.projectNumber)) · \(product)")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
+            } else {
+                Text("Project #\(String(project.projectNumber))")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            HStack {
+                if let accountName = project.accountName {
+                    Text(verbatim: accountName)
+                        .lineLimit(1)
+                } else {
+                    Text("No account")
+                        .lineLimit(1)
+                }
                 Spacer()
                 if let created = PlannerDateFormatting.displayDate(project.created, locale: locale) {
                     Text(created)

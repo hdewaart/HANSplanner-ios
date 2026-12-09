@@ -57,6 +57,17 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertTrue(page.data[0].isConfirmed)
     }
 
+    func testDecodesProjectBroadcastChangesAndRejectsInvalidPayloads() {
+        let change = decodeProjectBroadcastChange(#"{"id":"42","action":"updated"}"#)
+
+        XCTAssertEqual(
+            change,
+            PlannerProjectBroadcastChange(projectID: 42, action: .updated)
+        )
+        XCTAssertNil(decodeProjectBroadcastChange(["id": 0, "action": "deleted"]))
+        XCTAssertNil(decodeProjectBroadcastChange(["id": 42, "action": "renamed"]))
+    }
+
     func testFormatsProjectDatesInLocaleWithoutTime() {
         let locale = Locale(identifier: "en_GB")
 
@@ -67,6 +78,48 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(
             PlannerDateFormatting.displayDate("2026-12-01", locale: locale),
             "01/12/2026"
+        )
+    }
+
+    func testCalendarFullWorkdayUsesConfiguredLocalTimesOnEachDate() throws {
+        let calendar = Calendar.current
+        let start = try XCTUnwrap(
+            calendar.date(from: DateComponents(year: 2026, month: 6, day: 8, hour: 7, minute: 30))
+        )
+        let end = try XCTUnwrap(
+            calendar.date(from: DateComponents(year: 2026, month: 6, day: 9, hour: 18, minute: 45))
+        )
+
+        let schedule = try XCTUnwrap(
+            plannerCalendarApplyingFullWorkday(
+                start: start,
+                end: end,
+                workdayStartMinutes: 9 * 60,
+                workdayEndMinutes: 17 * 60
+            )
+        )
+
+        XCTAssertEqual(calendar.component(.day, from: schedule.start), 8)
+        XCTAssertEqual(calendar.component(.hour, from: schedule.start), 9)
+        XCTAssertEqual(calendar.component(.minute, from: schedule.start), 0)
+        XCTAssertEqual(calendar.component(.day, from: schedule.end), 9)
+        XCTAssertEqual(calendar.component(.hour, from: schedule.end), 17)
+        XCTAssertEqual(calendar.component(.minute, from: schedule.end), 0)
+        XCTAssertTrue(
+            plannerCalendarIsFullWorkday(
+                start: schedule.start,
+                end: schedule.end,
+                workdayStartMinutes: 9 * 60,
+                workdayEndMinutes: 17 * 60
+            )
+        )
+        XCTAssertFalse(
+            plannerCalendarIsFullWorkday(
+                start: schedule.start,
+                end: schedule.end,
+                workdayStartMinutes: nil,
+                workdayEndMinutes: 17 * 60
+            )
         )
     }
 
@@ -84,6 +137,15 @@ final class PlannerProjectTests: XCTestCase {
           "booked_operator_id": "17",
           "resource": { "id": 16, "name": "Studio A", "category": "0" },
           "account": { "name": "Example client" },
+          "agency": { "name": "Example agency" },
+          "production_company": { "name": "Example production" },
+          "booked_by": "Planner",
+          "client_present": "On set",
+          "booked_operator": "Alex Operator",
+          "created_by": "Coordinator",
+          "traffic_info": "Load in<br>09:00",
+          "invoice_info": "Deposit paid",
+          "instructions": "Bring camera<br/>kit",
           "type": "1",
           "completed": "0",
           "maintenance": 1,
@@ -100,6 +162,17 @@ final class PlannerProjectTests: XCTestCase {
             "{\"events\":[\(event)]}",
             "{\"data\":{\"data\":[\(event)]}}"
         ]
+        let searchResources = try JSONDecoder().decode(
+            [PlannerCalendarResource].self,
+            from: Data(
+                """
+                [
+                  {"id": 16, "name": "Studio A", "category": 0},
+                  {"id": 17, "name": "Loading bay", "category": 1}
+                ]
+                """.utf8
+            )
+        )
 
         for payload in payloads {
             let data = try XCTUnwrap(payload.data(using: .utf8))
@@ -116,6 +189,43 @@ final class PlannerProjectTests: XCTestCase {
             XCTAssertEqual(decodedEvent.resourceName, "Studio A")
             XCTAssertEqual(decodedEvent.resourceCategory, 0)
             XCTAssertEqual(decodedEvent.accountName, "Example client")
+            XCTAssertEqual(decodedEvent.agencyName, "Example agency")
+            XCTAssertEqual(decodedEvent.productionCompanyName, "Example production")
+            XCTAssertEqual(decodedEvent.bookedBy, "Planner")
+            XCTAssertEqual(decodedEvent.clientPresent, "On set")
+            XCTAssertEqual(decodedEvent.bookedOperator, "Alex Operator")
+            XCTAssertEqual(decodedEvent.createdBy, "Coordinator")
+            XCTAssertEqual(decodedEvent.plainInstructions, "Bring camera\nkit")
+            XCTAssertEqual(decodedEvent.plainTrafficInfo, "Load in\n09:00")
+            XCTAssertEqual(decodedEvent.plainInvoiceInfo, "Deposit paid")
+            XCTAssertTrue(
+                plannerCalendarEventMatchesSearch(
+                    decodedEvent,
+                    resources: searchResources,
+                    query: "Example agency"
+                )
+            )
+            XCTAssertTrue(
+                plannerCalendarEventMatchesSearch(
+                    decodedEvent,
+                    resources: searchResources,
+                    query: "Loading bay"
+                )
+            )
+            XCTAssertTrue(
+                plannerCalendarEventMatchesSearch(
+                    decodedEvent,
+                    resources: searchResources,
+                    query: "17"
+                )
+            )
+            XCTAssertFalse(
+                plannerCalendarEventMatchesSearch(
+                    decodedEvent,
+                    resources: searchResources,
+                    query: "unmatched term"
+                )
+            )
             XCTAssertEqual(decodedEvent.eventType, 1)
             XCTAssertFalse(decodedEvent.completed)
             XCTAssertTrue(decodedEvent.maintenance)
@@ -133,6 +243,7 @@ final class PlannerProjectTests: XCTestCase {
             "id": "16",
             "name": "Studio A",
             "category": "0",
+            "allow_editing": "1",
             "position": 3,
             "group_key": "custom:2:Studios",
             "group_sort_key": "002:custom:2:Studios",
@@ -147,10 +258,99 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(resource.id, 16)
         XCTAssertEqual(resource.name, "Studio A")
         XCTAssertEqual(resource.category, 0)
+        XCTAssertEqual(resource.allowEditing, true)
         XCTAssertEqual(resource.position, 3)
         XCTAssertEqual(resource.groupKey, "custom:2:Studios")
         XCTAssertEqual(resource.groupSortKey, "002:custom:2:Studios")
         XCTAssertEqual(resource.groupLabel, "Studios")
+        XCTAssertFalse(resource.nameIsFallback)
+
+        let fallbackJSON = """
+        [{"id": 17}]
+        """.data(using: .utf8)!
+        let fallbackResource = try XCTUnwrap(
+            JSONDecoder().decode([PlannerCalendarResource].self, from: fallbackJSON).first
+        )
+
+        XCTAssertEqual(fallbackResource.name, "Resource 17")
+        XCTAssertTrue(fallbackResource.nameIsFallback)
+    }
+
+    func testDecodesCalendarBookingChoicesForCopyWorkflow() throws {
+        let json = """
+        {
+          "data": [
+            {
+              "id": 91,
+              "book_nr": "1204",
+              "product": "Studio shoot",
+              "title": "Product launch",
+              "created": "2026-12-01",
+              "project_nr": 2026007,
+              "project_id": "71",
+              "facility_id": "18",
+              "description": "Original description",
+              "advertiser": "Example advertiser",
+              "rate_id": 8,
+              "account": {"id": 4, "name": "Example client"},
+              "agency": {"id": 5, "name": "Example agency"},
+              "production_company": {"id": 6, "name": "Example production"}
+            }
+          ],
+          "hasMore": true
+        }
+        """.data(using: .utf8)!
+
+        let result = try JSONDecoder().decode(PlannerBookingChoices.self, from: json)
+        let booking = try XCTUnwrap(result.data.first)
+
+        XCTAssertTrue(result.hasMore)
+        XCTAssertEqual(booking.id, 91)
+        XCTAssertEqual(booking.number, 1204)
+        XCTAssertEqual(booking.projectNumber, 2026007)
+        XCTAssertEqual(booking.projectID, 71)
+        XCTAssertEqual(booking.facilityID, 18)
+        XCTAssertEqual(booking.accountID, 4)
+        XCTAssertEqual(booking.agencyID, 5)
+        XCTAssertEqual(booking.productionCompanyID, 6)
+        XCTAssertEqual(booking.rateID, 8)
+        XCTAssertEqual(booking.displayTitle, "Studio shoot")
+    }
+
+    func testEmployeeEventRequestKeepsOriginalTimesForValidation() throws {
+        let formatter = ISO8601DateFormatter()
+        let originalStart = try XCTUnwrap(formatter.date(from: "2026-12-08T09:00:00Z"))
+        let originalEnd = try XCTUnwrap(formatter.date(from: "2026-12-08T17:00:00Z"))
+        let eventData = """
+        {
+          "id": 31,
+          "type": 3,
+          "start": "2026-12-08T09:00:00Z",
+          "end": "2026-12-08T17:00:00Z",
+          "resource_id": 44,
+          "updated_at": "2026-12-01T10:00:00Z"
+        }
+        """.data(using: .utf8)!
+        let event = try JSONDecoder().decode(PlannerCalendarEvent.self, from: eventData)
+        let requestedStart = try XCTUnwrap(formatter.date(from: "2026-12-09T10:00:00Z"))
+        let requestedEnd = try XCTUnwrap(formatter.date(from: "2026-12-09T18:00:00Z"))
+
+        let fields = plannerCalendarEmployeeEventRequestFields(
+            event: event,
+            start: requestedStart,
+            end: requestedEnd,
+            resourceID: 45,
+            worktype: 1
+        )
+
+        XCTAssertEqual(fields["type"] as? Int, 3)
+        XCTAssertEqual(fields["resource_id"] as? Int, 45)
+        XCTAssertEqual(fields["resources"] as? String, "45")
+        XCTAssertEqual(fields["worktype"] as? Int, 1)
+        XCTAssertEqual(fields["booked_start"] as? String, PlannerAPI.apiDateString(requestedStart))
+        XCTAssertEqual(fields["booked_end"] as? String, PlannerAPI.apiDateString(requestedEnd))
+        XCTAssertEqual(fields["org_booked_start"] as? String, PlannerAPI.apiDateString(originalStart))
+        XCTAssertEqual(fields["org_booked_end"] as? String, PlannerAPI.apiDateString(originalEnd))
     }
 
     func testCalendarEventAppearanceUsesWebStatusPrecedence() throws {
@@ -579,6 +779,11 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(project.agencyID, 72)
         XCTAssertEqual(project.productionCompanyID, nil)
         XCTAssertEqual(project.updatedAt, "2026-12-01T12:34:56.000000Z")
+
+        let card = PlannerProject(details: project)
+        XCTAssertEqual(card.id, 42)
+        XCTAssertEqual(card.projectNumber, 2026007)
+        XCTAssertEqual(card.accountName, nil)
     }
 
     func testDecodesRateListWithLaravelBooleanFormats() throws {
@@ -593,6 +798,20 @@ final class PlannerProjectTests: XCTestCase {
 
         XCTAssertEqual(rates.map(\.id), [8, 9])
         XCTAssertEqual(rates.map(\.isDefault), [true, false])
+    }
+
+    func testDecodesCalendarSubFacilities() throws {
+        let json = """
+        [
+          { "id": "18", "name": "Green room" },
+          { "id": 19, "name": "Make-up room" }
+        ]
+        """.data(using: .utf8)!
+
+        let facilities = try JSONDecoder().decode([PlannerFacility].self, from: json)
+
+        XCTAssertEqual(facilities.map(\.id), [18, 19])
+        XCTAssertEqual(facilities.map(\.name), ["Green room", "Make-up room"])
     }
 
     func testRecognizesConflictEnvelopeOnSuccessfulHTTPStatus() {
@@ -654,6 +873,7 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(page.lastPage, 2)
         XCTAssertEqual(page.data[0].relationNumber, 4207)
         XCTAssertEqual(page.data[0].city, "Amsterdam")
+        XCTAssertFalse(page.data[0].nameIsFallback)
 
         let detailsJSON = """
         {
@@ -682,6 +902,8 @@ final class PlannerProjectTests: XCTestCase {
         ).data
 
         XCTAssertEqual(details.contacts.first?.name, "Alex Example")
+        XCTAssertFalse(details.nameIsFallback)
+        XCTAssertFalse(details.contacts.first?.nameIsFallback ?? true)
         XCTAssertEqual(details.contacts.first?.mobile, "+31 6 12345678")
         XCTAssertEqual(details.updatedAt, "2026-12-01T10:20:30.000000Z")
 
@@ -712,7 +934,47 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(contactPage.data.first?.firstName, "Alex")
         XCTAssertEqual(contactPage.data.first?.lastName, "Example")
         XCTAssertEqual(contactPage.data.first?.relationID, 71)
+        XCTAssertFalse(contactPage.data.first?.nameIsFallback ?? true)
         XCTAssertEqual(contactPage.data.first?.updatedAt, "2026-12-01T10:20:30.000000Z")
+    }
+
+    func testMissingClientAndContactNamesAreMarkedAsFallbacks() throws {
+        let clientsJSON = """
+        {
+          "data": [{"id": 701}],
+          "current_page": 1,
+          "last_page": 1
+        }
+        """.data(using: .utf8)!
+        let client = try JSONDecoder().decode(PlannerClientPage.self, from: clientsJSON).data[0]
+
+        XCTAssertEqual(client.name, "Client 701")
+        XCTAssertTrue(client.nameIsFallback)
+
+        let clientDetailsJSON = """
+        {
+          "data": {"id": 702}
+        }
+        """.data(using: .utf8)!
+        let clientDetails = try JSONDecoder().decode(
+            TestClientDetailsEnvelope.self,
+            from: clientDetailsJSON
+        ).data
+
+        XCTAssertEqual(clientDetails.name, "Client 702")
+        XCTAssertTrue(clientDetails.nameIsFallback)
+
+        let contactsJSON = """
+        {
+          "data": [{"id": 901}],
+          "current_page": 1,
+          "last_page": 1
+        }
+        """.data(using: .utf8)!
+        let contact = try JSONDecoder().decode(PlannerContactPage.self, from: contactsJSON).data[0]
+
+        XCTAssertEqual(contact.name, "Contact 901")
+        XCTAssertTrue(contact.nameIsFallback)
     }
 
     func testDecodesCountryListForClientEditor() throws {
@@ -742,6 +1004,7 @@ final class PlannerProjectTests: XCTestCase {
         let session = PlannerSession(
             token: "session-token",
             tokenType: "Bearer",
+            user: nil,
             companies: [company],
             activeCompany: company
         )
@@ -753,6 +1016,52 @@ final class PlannerProjectTests: XCTestCase {
 
         XCTAssertEqual(restored.token, "session-token")
         XCTAssertEqual(restored.activeCompany, company)
+        XCTAssertNil(restored.user)
+    }
+
+    func testPlannerSessionPersistsAccountProfile() throws {
+        let company = PlannerCompany(id: 7, name: "Example", shortName: "EX", imageFilename: nil)
+        let user = PlannerUser(
+            id: 12,
+            name: "Alex Example",
+            email: "alex@example.test",
+            emailVerified: true
+        )
+        let session = PlannerSession(
+            token: "session-token",
+            tokenType: "Bearer",
+            user: user,
+            companies: [company],
+            activeCompany: company
+        )
+
+        let restored = try JSONDecoder().decode(
+            PlannerSession.self,
+            from: JSONEncoder().encode(session)
+        )
+
+        XCTAssertEqual(restored.user?.name, "Alex Example")
+        XCTAssertEqual(restored.user?.email, "alex@example.test")
+        XCTAssertEqual(restored.user?.emailVerified, true)
+    }
+
+    func testCalendarRealtimeUsesTLSAndDisablesCustomAPIHostsByDefault() throws {
+        let defaultURL = PlannerCalendarRealtimeConfiguration.webSocketURL(
+            apiBaseURL: URL(string: "https://dev.hansplanner.com")!,
+            info: [:],
+            defaultHost: "dev.hansplanner.com"
+        )
+        XCTAssertEqual(defaultURL?.scheme, "wss")
+        XCTAssertEqual(defaultURL?.host, "dev.hansplanner.com")
+        XCTAssertEqual(defaultURL?.port, 443)
+        XCTAssertEqual(defaultURL?.path, "/app/\(PlannerCalendarRealtimeConfiguration.publicClientKey)")
+
+        let customURL = PlannerCalendarRealtimeConfiguration.webSocketURL(
+            apiBaseURL: URL(string: "https://planner.local")!,
+            info: [:],
+            defaultHost: "dev.hansplanner.com"
+        )
+        XCTAssertNil(customURL)
     }
 }
 

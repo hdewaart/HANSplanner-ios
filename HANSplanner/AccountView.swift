@@ -5,15 +5,76 @@ struct AccountView: View {
     let onSignOut: () throws -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @AppStorage("biometricUnlockEnabled") private var biometricUnlockEnabled = false
     @State private var isConfirmingSignOut = false
     @State private var signOutError: String?
     @State private var biometricSettingsError: String?
     @State private var isUpdatingBiometricSetting = false
+    @State private var emailVerified: Bool?
+    @State private var accountUser: PlannerUser?
+    @State private var isLoadingAccountProfile = false
+    @State private var accountProfileError: String?
+    @State private var isCheckingEmailVerification = false
+    @State private var isSendingVerification = false
+    @State private var verificationMessage: LocalizedStringKey?
+    @State private var verificationError: String?
 
     var body: some View {
         NavigationStack {
             Form {
+                if let user = accountUser {
+                    Section("Profile") {
+                        LabeledContent("Name", value: user.name)
+                        LabeledContent("Email", value: user.email)
+                        LabeledContent("Email verification") {
+                            Text((emailVerified ?? user.emailVerified) ? "Verified" : "Not verified")
+                        }
+                        if !(emailVerified ?? user.emailVerified) {
+                            Button(action: checkEmailVerification) {
+                                if isCheckingEmailVerification {
+                                    ProgressView()
+                                } else {
+                                    Text("Check verification status")
+                                }
+                            }
+                            .disabled(isSendingVerification || isCheckingEmailVerification)
+                            Button(action: resendVerificationEmail) {
+                                if isSendingVerification {
+                                    ProgressView()
+                                } else {
+                                    Text("Resend verification email")
+                                }
+                            }
+                            .disabled(isSendingVerification || isCheckingEmailVerification)
+                        }
+                        if let verificationMessage {
+                            Text(verificationMessage)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let verificationError {
+                            Text(LocalizedStringKey(verificationError))
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                } else if isLoadingAccountProfile {
+                    Section("Profile") {
+                        ProgressView("Loading account details")
+                    }
+                } else if let accountProfileError {
+                    Section("Profile") {
+                        Text(LocalizedStringKey(accountProfileError))
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                        Button("Retry") {
+                            Task { await loadAccountProfile() }
+                        }
+                        .disabled(isLoadingAccountProfile)
+                    }
+                }
+
                 Section("Session") {
                     Label("Signed in", systemImage: "checkmark.shield")
                     Text("Your session is stored securely on this device.")
@@ -46,7 +107,7 @@ struct AccountView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     if let biometricSettingsError {
-                        Text(biometricSettingsError)
+                        Text(LocalizedStringKey(biometricSettingsError))
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
@@ -65,6 +126,12 @@ struct AccountView: View {
             .scrollContentBackground(.hidden)
             .background(PlannerPalette.background(for: colorScheme))
             .navigationTitle("Account")
+            .task(id: session.token) {
+                accountUser = session.user
+                emailVerified = session.user?.emailVerified
+                guard session.user == nil else { return }
+                await loadAccountProfile()
+            }
             .confirmationDialog(
                 "Sign out of HANSplanner?",
                 isPresented: $isConfirmingSignOut,
@@ -90,7 +157,7 @@ struct AccountView: View {
                     signOutError = nil
                 }
             } message: {
-                Text(signOutError ?? "")
+                Text(LocalizedStringKey(signOutError ?? ""))
             }
         }
     }
@@ -105,6 +172,66 @@ struct AccountView: View {
                 Text("Active")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func checkEmailVerification() {
+        guard !isCheckingEmailVerification && !isSendingVerification else { return }
+        isCheckingEmailVerification = true
+        verificationMessage = nil
+        verificationError = nil
+        Task {
+            defer { isCheckingEmailVerification = false }
+            do {
+                let user = try await PlannerAPI().getCurrentUser(for: session)
+                accountUser = user
+                emailVerified = user.emailVerified
+                verificationMessage = user.emailVerified
+                    ? "Your email address is verified."
+                    : "Your email address is not verified yet."
+            } catch {
+                verificationError = error.localizedDescription
+            }
+        }
+    }
+
+    @MainActor
+    private func loadAccountProfile() async {
+        guard !isLoadingAccountProfile else { return }
+        accountProfileError = nil
+        isLoadingAccountProfile = true
+        defer { isLoadingAccountProfile = false }
+        do {
+            let user = try await PlannerAPI().getCurrentUser(for: session)
+            accountUser = user
+            emailVerified = user.emailVerified
+        } catch {
+            accountProfileError = error.localizedDescription
+        }
+    }
+
+    private func resendVerificationEmail() {
+        guard !isSendingVerification && !isCheckingEmailVerification else { return }
+        isSendingVerification = true
+        verificationMessage = nil
+        verificationError = nil
+        Task {
+            defer { isSendingVerification = false }
+            do {
+                let status = try await PlannerAPI().resendVerificationEmail(for: session)
+                if status == "already_verified" {
+                    emailVerified = true
+                    verificationMessage = "Your email address is already verified."
+                } else {
+                    if let email = accountUser?.email {
+                        verificationMessage = "A verification link has been sent to \(email)."
+                    } else {
+                        verificationMessage = "A verification link has been sent."
+                    }
+                }
+            } catch {
+                verificationError = error.localizedDescription
             }
         }
     }
@@ -127,9 +254,12 @@ struct AccountView: View {
 
             do {
                 try await BiometricAuthenticator.authenticate(
-                    reason: enabled
-                        ? "Enable biometric unlock for HANSplanner."
-                        : "Disable biometric unlock for HANSplanner."
+                    reason: String(
+                        localized: enabled
+                            ? "Enable biometric unlock for HANSplanner."
+                            : "Disable biometric unlock for HANSplanner.",
+                        locale: locale
+                    )
                 )
                 biometricUnlockEnabled = enabled
             } catch {

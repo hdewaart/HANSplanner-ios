@@ -47,7 +47,7 @@ struct ClientsView: View {
                 ContentUnavailableView {
                     Label("Couldn’t load clients", systemImage: "exclamationmark.triangle")
                 } description: {
-                    Text(errorMessage)
+                    Text(LocalizedStringKey(errorMessage))
                 } actions: {
                     Button("Try again") {
                         Task { await loadClients() }
@@ -66,7 +66,7 @@ struct ClientsView: View {
                             .buttonStyle(.plain)
                         }
                         if let errorMessage {
-                            Text(errorMessage)
+                            Text(LocalizedStringKey(errorMessage))
                                 .font(.footnote)
                                 .foregroundStyle(.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -134,7 +134,7 @@ struct ClientsView: View {
                 Task { await loadClients() }
             }
         } message: {
-            Text(conflictMessage)
+            Text(LocalizedStringKey(conflictMessage))
         }
         .task(id: "\(selectedCompanyID ?? 0):\(search):\(refreshID)") {
             if !search.isEmpty {
@@ -164,7 +164,9 @@ struct ClientsView: View {
                 PlannerCompanyLogo(company: selectedCompany)
                 Image(systemName: "building.2")
             }
-            .accessibilityLabel(selectedCompany?.name ?? "Select company")
+            .accessibilityLabel(
+                selectedCompany.map { Text(verbatim: $0.name) } ?? Text("Select company")
+            )
         }
     }
 
@@ -200,12 +202,12 @@ private struct ClientRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(client.name)
+            plannerClientNameText(client)
                 .font(.headline)
                 .foregroundStyle(.primary)
             HStack(spacing: 6) {
                 if let number = client.relationNumber {
-                    Text("Client #\(number)")
+                    Text("Client #\(String(number))")
                 }
                 if let city = client.city, !city.isEmpty {
                     if client.relationNumber != nil {
@@ -262,7 +264,7 @@ private struct ClientDetailsView: View {
                 ContentUnavailableView {
                     Label("Couldn’t load client", systemImage: "exclamationmark.triangle")
                 } description: {
-                    Text(errorMessage ?? "The client could not be loaded.")
+                    Text(LocalizedStringKey(errorMessage ?? "The client could not be loaded."))
                 } actions: {
                     Button("Try again") {
                         Task { await loadClient() }
@@ -271,7 +273,7 @@ private struct ClientDetailsView: View {
                 }
             }
         }
-        .navigationTitle(client?.name ?? "Client")
+        .navigationTitle(client.map(plannerClientNameText) ?? Text("Client"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if client != nil {
@@ -328,7 +330,7 @@ private struct ClientDetailsView: View {
                 Task { await loadClient() }
             }
         } message: {
-            Text(conflictMessage)
+            Text(LocalizedStringKey(conflictMessage))
         }
         .task(id: "\(companyID ?? 0):\(clientID)") {
             await loadClient()
@@ -340,7 +342,7 @@ private struct ClientDetailsView: View {
         ScrollView {
             VStack(spacing: 12) {
                 if let errorMessage {
-                    Text(errorMessage)
+                    Text(LocalizedStringKey(errorMessage))
                         .font(.footnote)
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -356,7 +358,13 @@ private struct ClientDetailsView: View {
                     detailRow("Phone", value: client.phone)
                     detailRow("Other phone", value: client.secondPhone)
                     detailRow("Website", value: client.website)
-                    detailRow("Rate", value: client.rateID.map { "Rate #\($0)" })
+                    if let rateID = client.rateID {
+                        PlannerDetailRow(
+                            label: "Rate",
+                            value: "",
+                            valueText: Text("Rate #\(String(rateID))")
+                        )
+                    }
                     detailRow("Alternate currency", value: client.alternateCurrencyCode)
                 }
                 PlannerDetailCard(title: "Address") {
@@ -402,7 +410,7 @@ private struct ClientDetailsView: View {
                     } else {
                         ForEach(client.contacts) { contact in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(contact.name)
+                                plannerContactNameText(contact)
                                     .font(.system(.body, weight: .semibold))
                                 if let function = contact.function, !function.isEmpty {
                                     Text(function)
@@ -438,7 +446,7 @@ private struct ClientDetailsView: View {
     }
 
     @ViewBuilder
-    private func detailRow(_ title: String, value: String?) -> some View {
+    private func detailRow(_ title: LocalizedStringKey, value: String?) -> some View {
         if let value, !value.isEmpty {
             PlannerDetailRow(label: title, value: value)
         }

@@ -24,7 +24,7 @@ struct BiometricLockView: View {
                 .multilineTextAlignment(.center)
 
             if let error {
-                Text(error)
+                Text(LocalizedStringKey(error))
                     .font(.footnote)
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)

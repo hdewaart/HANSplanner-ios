@@ -28,8 +28,12 @@ final class AuthStore: ObservableObject {
         }
     }
 
-    func save(_ session: PlannerSession) throws {
-        try secureStore.save(session)
+    func save(_ session: PlannerSession, rememberSession: Bool = true) throws {
+        if rememberSession {
+            try secureStore.save(session)
+        } else {
+            try secureStore.delete()
+        }
         self.session = session
         loadError = nil
     }

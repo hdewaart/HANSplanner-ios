@@ -58,6 +58,143 @@ final class LoginScreenTests: XCTestCase {
 
         XCTAssertTrue(calendarToday.waitForExistence(timeout: 45))
         attachScreenshot(named: "HANSplanner Calendar screen")
+
+        let periodPicker = app.segmentedControls["calendar.period"]
+        XCTAssertTrue(periodPicker.waitForExistence(timeout: 10))
+        for period in ["Day", "Week", "Month"] {
+            let periodButton = periodPicker.buttons[period]
+            XCTAssertTrue(periodButton.waitForExistence(timeout: 5))
+            periodButton.tap()
+            attachScreenshot(named: "HANSplanner Calendar \(period) view")
+        }
+
+        let createEventButton = app.buttons["calendar.createEvent"]
+        if createEventButton.waitForExistence(timeout: 5), createEventButton.isEnabled {
+            createEventButton.tap()
+            let employeeEventButton = app.buttons["calendar.createEmployee"]
+            XCTAssertTrue(employeeEventButton.waitForExistence(timeout: 5))
+            employeeEventButton.tap()
+            XCTAssertTrue(app.navigationBars["Create employee event"].waitForExistence(timeout: 5))
+            attachScreenshot(named: "HANSplanner Calendar employee event editor")
+            app.buttons["Cancel"].tap()
+
+            for (identifier, title, screenshotName) in [
+                (
+                    "calendar.createRoomBooking",
+                    "Create room booking",
+                    "HANSplanner Calendar room booking editor"
+                ),
+                (
+                    "calendar.createEquipment",
+                    "Create equipment event",
+                    "HANSplanner Calendar equipment editor"
+                )
+            ] {
+                createEventButton.tap()
+                let eventTypeButton = app.buttons[identifier]
+                XCTAssertTrue(eventTypeButton.waitForExistence(timeout: 5))
+                eventTypeButton.tap()
+                XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+                attachScreenshot(named: screenshotName)
+                if identifier == "calendar.createRoomBooking" {
+                    app.buttons["calendar.booking.search"].tap()
+                    XCTAssertTrue(app.navigationBars["Find booking"].waitForExistence(timeout: 5))
+                    attachScreenshot(named: "HANSplanner Calendar booking lookup")
+                    app.buttons["Cancel"].tap()
+                    app.buttons["calendar.project.search"].tap()
+                    XCTAssertTrue(app.navigationBars["Find project"].waitForExistence(timeout: 5))
+                    attachScreenshot(named: "HANSplanner Calendar project lookup")
+                    app.buttons["Cancel"].tap()
+                    let accountRelationButton = app.buttons["calendar.booking.relation.account"]
+                    XCTAssertTrue(accountRelationButton.waitForExistence(timeout: 5))
+                    XCTAssertTrue(app.buttons["calendar.booking.relation.agency"].exists)
+                    XCTAssertTrue(app.buttons["calendar.booking.relation.productionCompany"].exists)
+                    accountRelationButton.tap()
+                    XCTAssertTrue(app.navigationBars["Find relation"].waitForExistence(timeout: 5))
+                    attachScreenshot(named: "HANSplanner Calendar relation lookup")
+                    app.buttons["Cancel"].tap()
+                }
+                app.buttons["Cancel"].tap()
+            }
+        }
+
+        let searchToggle = app.buttons["calendar.search.toggle"]
+        XCTAssertTrue(searchToggle.waitForExistence(timeout: 5))
+        searchToggle.tap()
+        let searchField = app.textFields["calendar.search.field"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+        searchField.typeText("unmatched calendar query")
+        attachScreenshot(named: "HANSplanner Calendar search")
+        searchToggle.tap()
+        XCTAssertFalse(searchField.waitForExistence(timeout: 1))
+
+        let tabBar = app.tabBars
+        let projectsTab = tabBar.buttons["Projects"]
+        XCTAssertTrue(projectsTab.waitForExistence(timeout: 5))
+        projectsTab.tap()
+        XCTAssertTrue(app.navigationBars["Projects"].waitForExistence(timeout: 10))
+        attachScreenshot(named: "HANSplanner Projects screen")
+
+        let relationsTab = tabBar.buttons["Relations"]
+        XCTAssertTrue(relationsTab.waitForExistence(timeout: 5))
+        relationsTab.tap()
+        XCTAssertTrue(app.navigationBars["Relations"].waitForExistence(timeout: 10))
+        attachScreenshot(named: "HANSplanner Relations screen")
+
+        let clientsLink = app.buttons["relations.clients"]
+        XCTAssertTrue(clientsLink.waitForExistence(timeout: 5))
+        clientsLink.tap()
+        XCTAssertTrue(app.navigationBars["Clients"].waitForExistence(timeout: 10))
+        attachScreenshot(named: "HANSplanner Clients screen")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let contactsLink = app.buttons["relations.contacts"]
+        XCTAssertTrue(contactsLink.waitForExistence(timeout: 5))
+        contactsLink.tap()
+        XCTAssertTrue(app.navigationBars["Contacts"].waitForExistence(timeout: 10))
+        attachScreenshot(named: "HANSplanner Contacts screen")
+
+        let settingsTab = tabBar.buttons["Settings"]
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 5))
+        settingsTab.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        attachScreenshot(named: "HANSplanner Settings screen")
+
+        let applicationLanguagePicker = app.descendants(matching: .any)
+            .matching(identifier: "settings.applicationLanguage")
+            .firstMatch
+        XCTAssertTrue(applicationLanguagePicker.waitForExistence(timeout: 5))
+        applicationLanguagePicker.tap()
+        let dutchLanguage = app.descendants(matching: .any)
+            .matching(identifier: "settings.applicationLanguage.nl")
+            .firstMatch
+        XCTAssertTrue(dutchLanguage.waitForExistence(timeout: 5))
+        dutchLanguage.tap()
+        XCTAssertTrue(tabBar.buttons["Kalender"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Instellingen"].waitForExistence(timeout: 5))
+
+        let accountTabInDutch = tabBar.buttons["Account"]
+        XCTAssertTrue(accountTabInDutch.waitForExistence(timeout: 5))
+        accountTabInDutch.tap()
+        XCTAssertTrue(app.staticTexts["Sessie"].waitForExistence(timeout: 5))
+        let settingsTabInDutch = tabBar.buttons["Instellingen"]
+        XCTAssertTrue(settingsTabInDutch.waitForExistence(timeout: 5))
+        settingsTabInDutch.tap()
+
+        applicationLanguagePicker.tap()
+        let systemLanguage = app.descendants(matching: .any)
+            .matching(identifier: "settings.applicationLanguage.system")
+            .firstMatch
+        XCTAssertTrue(systemLanguage.waitForExistence(timeout: 5))
+        systemLanguage.tap()
+        XCTAssertTrue(tabBar.buttons["Calendar"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+
+        let accountTab = tabBar.buttons["Account"]
+        XCTAssertTrue(accountTab.waitForExistence(timeout: 5))
+        accountTab.tap()
+        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 10))
+        attachScreenshot(named: "HANSplanner Account screen")
     }
 
     private func attachScreenshot(named name: String) {

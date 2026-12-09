@@ -46,8 +46,8 @@ struct RelationsView: View {
 }
 
 private struct RelationCategoryCard: View {
-    let title: String
-    let description: String
+    let title: LocalizedStringKey
+    let description: LocalizedStringKey
     let symbol: String
 
     @Environment(\.colorScheme) private var colorScheme
