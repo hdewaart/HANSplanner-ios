@@ -62,16 +62,21 @@ final class LoginScreenTests: XCTestCase {
         let periodPicker = app.segmentedControls["calendar.period"]
         XCTAssertTrue(periodPicker.waitForExistence(timeout: 10))
         let periods = ["Day", "Week", "Month"]
-        for (index, period) in periods.enumerated() {
+        for period in periods {
             let periodButton = periodPicker.buttons[period]
             XCTAssertTrue(periodButton.waitForExistence(timeout: 5))
-            let segmentCenter = periodPicker.coordinate(
+            let pickerFrame = periodPicker.frame
+            let buttonFrame = periodButton.frame
+            XCTAssertFalse(pickerFrame.isEmpty)
+            XCTAssertFalse(buttonFrame.isEmpty)
+            let appFrame = app.frame
+            let buttonCenter = app.coordinate(
                 withNormalizedOffset: CGVector(
-                    dx: (CGFloat(index) + 0.5) / CGFloat(periods.count),
-                    dy: 0.5
+                    dx: (buttonFrame.midX - appFrame.minX) / appFrame.width,
+                    dy: (buttonFrame.midY - appFrame.minY) / appFrame.height
                 )
             )
-            segmentCenter.tap()
+            buttonCenter.tap()
             XCTAssertTrue(periodButton.isSelected)
             attachScreenshot(named: "HANSplanner Calendar \(period) view")
         }

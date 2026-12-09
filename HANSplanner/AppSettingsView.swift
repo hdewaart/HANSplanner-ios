@@ -135,6 +135,7 @@ struct AppSettingsView: View {
                 await loadResources()
             }
         }
+        .id(applicationLanguage)
     }
 
     private var localizedSettingsTitle: String {
