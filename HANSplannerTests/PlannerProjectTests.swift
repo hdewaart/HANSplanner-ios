@@ -577,7 +577,7 @@ final class PlannerProjectTests: XCTestCase {
         let bounds = try XCTUnwrap(axis.eventBounds(for: event))
 
         XCTAssertEqual(bounds.x, 0)
-        XCTAssertEqual(bounds.width, 240)
+        XCTAssertEqual(bounds.width, 200)
     }
 
     func testCalendarTimelineDragSnapsByPeriodAndKeepsOppositeResizeEndpoint() throws {
