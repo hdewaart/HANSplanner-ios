@@ -112,23 +112,22 @@ final class LoginScreenTests: XCTestCase {
         zoomOut.tap()
         zoomOut.tap()
 
-        let booking = app.buttons.matching(
-            NSPredicate(
-                format: "identifier == %@ AND isHittable == true",
-                "calendar.event.booking.150"
-            )
-        ).firstMatch
-        for _ in 0..<10 where !booking.exists {
+        let bookings = app.buttons.matching(identifier: "calendar.event.booking.150")
+        func hittableBooking() -> XCUIElement? {
+            bookings.allElementsBoundByIndex.first { $0.isHittable }
+        }
+
+        var booking = hittableBooking()
+        for _ in 0..<10 where booking == nil {
             timeline.swipeLeft()
+            booking = hittableBooking()
         }
-        if !booking.exists {
-            app.buttons["calendar.today"].tap()
-            for _ in 0..<10 where !booking.exists {
-                timeline.swipeRight()
-            }
+        for _ in 0..<20 where booking == nil {
+            timeline.swipeRight()
+            booking = hittableBooking()
         }
-        XCTAssertTrue(booking.waitForExistence(timeout: 5), "Room booking B#150 should be visible.")
-        booking.tap()
+        let visibleBooking = try XCTUnwrap(booking, "Could not find a tappable B#150 in the selected month.")
+        visibleBooking.tap()
 
         let bookingReference = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@", "B#150")
