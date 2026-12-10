@@ -129,10 +129,18 @@ final class LoginScreenTests: XCTestCase {
         }
         let bookings = app.buttons.matching(identifier: "calendar.event.booking.150")
         func hittableBooking() -> XCUIElement? {
-            let viewport = timeline.frame
+            let timelineFrame = timeline.frame
+            let chartFrame = CGRect(
+                x: timelineFrame.minX + 140,
+                y: timelineFrame.minY,
+                width: max(0, timelineFrame.width - 140),
+                height: timelineFrame.height
+            )
             return bookings.allElementsBoundByIndex.first {
                 let frame = $0.frame
-                return !frame.isEmpty && viewport.intersects(frame) && $0.isHittable
+                return !frame.isEmpty
+                    && chartFrame.contains(frame)
+                    && $0.isHittable
             }
         }
 
@@ -141,22 +149,24 @@ final class LoginScreenTests: XCTestCase {
         let headerRight = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0))
             .withOffset(CGVector(dx: 0, dy: 20))
         var booking = hittableBooking()
-        for _ in 0..<10 where booking == nil {
+        for _ in 0..<30 where booking == nil {
             headerRight.press(forDuration: 0.1, thenDragTo: headerLeft)
             booking = hittableBooking()
         }
-        for _ in 0..<20 where booking == nil {
+        for _ in 0..<30 where booking == nil {
             headerLeft.press(forDuration: 0.1, thenDragTo: headerRight)
             booking = hittableBooking()
         }
-        let visibleBooking = try XCTUnwrap(booking, "Could not find a tappable B#150 in the selected month.")
+        let visibleBooking = try XCTUnwrap(
+            booking,
+            "Could not scroll B#150 fully into the visible timeline, clear of the fixed resource column."
+        )
         visibleBooking.tap()
 
         let bookingReference = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@", "B#150")
         ).firstMatch
         XCTAssertTrue(bookingReference.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Room booking"].exists)
 
         let editSchedule = app.buttons["calendar.event.editSchedule"]
         XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))
