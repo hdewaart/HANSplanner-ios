@@ -17,7 +17,37 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner login screen")
     }
 
-    func testDemoLoginOpensCalendarWhenSecretsAreConfigured() throws {
+    func testDemoLoginOpensDayView() throws {
+        let app = try signInToDemoCalendar()
+        let dayButton = app.buttons["calendar.period.day"]
+        let hittable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isHittable == true"),
+            object: dayButton
+        )
+        guard XCTWaiter.wait(for: [hittable], timeout: 5) == .completed else {
+            attachScreenshot(named: "HANSplanner Calendar Day button unavailable")
+            XCTFail("The Day button was not available.")
+            return
+        }
+        dayButton.tap()
+        let timelineGrid = app.scrollViews["calendar.timeline.grid"]
+        let hourLabel = app.staticTexts["calendar.timeline.hour.8"]
+        let dayOpened = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                dayButton.isSelected && timelineGrid.exists
+                    && self.isAtDayStart(hourLabel, in: timelineGrid)
+            },
+            object: nil
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [dayOpened], timeout: 15),
+            .completed,
+            "Day view should open at 08:00."
+        )
+        attachScreenshot(named: "HANSplanner Calendar Day view")
+    }
+
+    private func signInToDemoCalendar() throws -> XCUIApplication {
         let environment = ProcessInfo.processInfo.environment
         guard
             let email = environment["HANSPLANNER_DEMO_EMAIL"], !email.isEmpty,
@@ -33,7 +63,7 @@ final class LoginScreenTests: XCTestCase {
         let passwordField = app.secureTextFields["login.password"]
         let signInButton = app.buttons["login.signIn"]
 
-        XCTAssertTrue(emailField.waitForExistence(timeout: 5))
+        try XCTUnwrap(emailField.waitForExistence(timeout: 5) ? emailField : nil, "The login form should open.")
         emailField.tap()
         emailField.typeText(email)
         passwordField.tap()
@@ -62,10 +92,19 @@ final class LoginScreenTests: XCTestCase {
                 ? loginError.label
                 : "Calendar did not open after signing in."
             attachScreenshot(named: "HANSplanner demo login failure")
-            XCTFail("Demo login failed: \(message)")
-            return
+            return try XCTUnwrap(nil, "Demo login failed: \(message)")
         }
         dismissPasswordSavePrompt(in: app)
+        return app
+    }
+
+    private func isAtDayStart(_ hourLabel: XCUIElement, in timelineGrid: XCUIElement) -> Bool {
+        hourLabel.exists && abs(hourLabel.frame.midX - timelineGrid.frame.minX - 12) < 2
+    }
+
+    func testDemoLoginOpensCalendarWhenSecretsAreConfigured() throws {
+        let app = try signInToDemoCalendar()
+        let calendarToday = app.buttons["calendar.today"]
         attachScreenshot(named: "HANSplanner Calendar screen")
 
         for period in ["day", "week", "month"] {
@@ -99,7 +138,7 @@ final class LoginScreenTests: XCTestCase {
                 let nextHourLabel = app.staticTexts["calendar.timeline.hour.9"]
                 let quarterLabel = app.staticTexts["calendar.timeline.minute.8.15"]
                 let isAtStartTime = NSPredicate { _, _ in
-                    hourLabel.exists && abs(hourLabel.frame.midX - timelineGrid.frame.minX - 12) < 2
+                    self.isAtDayStart(hourLabel, in: timelineGrid)
                 }
                 let startTime = XCTNSPredicateExpectation(predicate: isAtStartTime, object: nil)
                 guard XCTWaiter.wait(for: [startTime], timeout: 5) == .completed else {

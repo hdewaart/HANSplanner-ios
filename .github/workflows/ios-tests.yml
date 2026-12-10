@@ -4,6 +4,14 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      test_scope:
+        description: Tests to run
+        type: choice
+        default: full
+        options:
+          - full
+          - day-view-only
 
 jobs:
   test:
@@ -30,6 +38,7 @@ jobs:
 
       - name: Build and test on iOS Simulator
         env:
+          TEST_SCOPE: ${{ inputs.test_scope || 'full' }}
           HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL || '' }}
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
           HANSPLANNER_DEMO_2FA_CODE: ${{ secrets.HANSPLANNER_DEMO_2FA_CODE || '' }}
@@ -55,11 +64,18 @@ jobs:
             wait "$recording_pid" 2>/dev/null || true
           }
           trap stop_recording EXIT
+          day_view_test="HANSplannerUITests/LoginScreenTests/testDemoLoginOpensDayView"
+          if [ "$TEST_SCOPE" = "day-view-only" ]; then
+            test_filter="-only-testing:$day_view_test"
+          else
+            test_filter="-skip-testing:$day_view_test"
+          fi
           xcodebuild test \
             -project HANSplanner.xcodeproj \
             -scheme HANSplanner \
             -destination "platform=iOS Simulator,id=$simulator_id" \
             -resultBundlePath "$RUNNER_TEMP/HANSplanner.xcresult" \
+            "$test_filter" \
             CODE_SIGNING_ALLOWED=YES \
             CODE_SIGN_IDENTITY=-
 
