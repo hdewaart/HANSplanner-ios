@@ -738,18 +738,18 @@ struct PlannerCalendarView: View {
         withAnimation(.easeInOut(duration: 0.2)) {
             zoomScale = plannerCalendarZoomScale(current: zoomScale, action: action)
         }
+    }
 
-        private func jumpToDate(_ date: Date) {
-            selectedDate = date
-            visibleTimelineDate = nil
-            timelineWindowAnchor = nil
-        }
+    private func jumpToDate(_ date: Date) {
+        selectedDate = date
+        visibleTimelineDate = nil
+        timelineWindowAnchor = nil
+    }
 
-        private func selectPeriod(_ newPeriod: PlannerCalendarPeriod) {
-            guard period != newPeriod else { return }
-            jumpToDate(visibleTimelineDate ?? selectedDate)
-            period = newPeriod
-        }
+    private func selectPeriod(_ newPeriod: PlannerCalendarPeriod) {
+        guard period != newPeriod else { return }
+        jumpToDate(visibleTimelineDate ?? selectedDate)
+        period = newPeriod
     }
 
     private var companyPicker: some View {

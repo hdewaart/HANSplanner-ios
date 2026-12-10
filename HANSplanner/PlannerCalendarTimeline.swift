@@ -558,44 +558,6 @@ struct PlannerCalendarTimeline: View {
                 }
             }
 
-            private func updateScrollWindow(_ geometry: PlannerCalendarTimelineScrollGeometry, proxy: ScrollViewProxy) {
-                guard geometry.key == initialScrollKey, let offset = geometry.offset,
-                      let viewportWidth = geometry.viewportWidth, viewportWidth > 0 else { return }
-                let maxOffset = max(0, axis.contentWidth - viewportWidth)
-                if requestedScrollKey != initialScrollKey {
-                    requestedScrollKey = initialScrollKey
-                    positionedScrollKey = nil
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
-                        proxy.scrollTo(initialScrollKey, anchor: .topLeading)
-                    }
-                }
-                if positionedScrollKey != initialScrollKey {
-                    let target = min(initialScrollTargetX, maxOffset)
-                    // Ignore the old scroll position until the new window is positioned.
-                    guard abs(offset - target) < 2 else { return }
-                    positionedScrollKey = initialScrollKey
-                }
-                guard activeDrag == nil, !isSaving else { return }
-
-                let dateOffset = max(0, offset + (period == .day ? hourLabelWidth / 2 : 0))
-                let visibleColumn = min(axis.columnCount - 1, Int(dateOffset / axis.columnWidth))
-                onVisibleDateChange(axis.date(atColumn: visibleColumn))
-
-                let boundedOffset = min(max(0, offset), maxOffset)
-                guard let anchor = axis.windowShiftAnchor(offset: boundedOffset, viewportWidth: viewportWidth) else {
-                    return
-                }
-                let nextWindow = period.timelineWindow(around: anchor)
-                guard nextWindow.start != start else { return }
-                rebasedTarget = (
-                    windowKey(nextWindow.start),
-                    max(0, axis.rebasedScrollOffset(boundedOffset, newStart: nextWindow.start)) / axis.columnWidth
-                )
-                onWindowShift(anchor)
-            }
-
             VStack(spacing: 0) {
                 Color.clear
                     .frame(height: headerHeight)
@@ -624,6 +586,46 @@ struct PlannerCalendarTimeline: View {
                 }
             }
         }
+    }
+
+    private func updateScrollWindow(
+        _ geometry: PlannerCalendarTimelineScrollGeometry,
+        proxy: ScrollViewProxy
+    ) {
+        guard geometry.key == initialScrollKey, let offset = geometry.offset,
+              let viewportWidth = geometry.viewportWidth, viewportWidth > 0 else { return }
+        let maxOffset = max(0, axis.contentWidth - viewportWidth)
+        if requestedScrollKey != initialScrollKey {
+            requestedScrollKey = initialScrollKey
+            positionedScrollKey = nil
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                proxy.scrollTo(initialScrollKey, anchor: .topLeading)
+            }
+        }
+        if positionedScrollKey != initialScrollKey {
+            let target = min(initialScrollTargetX, maxOffset)
+            guard abs(offset - target) < 2 else { return }
+            positionedScrollKey = initialScrollKey
+        }
+        guard activeDrag == nil, !isSaving else { return }
+
+        let dateOffset = max(0, offset + (period == .day ? hourLabelWidth / 2 : 0))
+        let visibleColumn = min(axis.columnCount - 1, Int(dateOffset / axis.columnWidth))
+        onVisibleDateChange(axis.date(atColumn: visibleColumn))
+
+        let boundedOffset = min(max(0, offset), maxOffset)
+        guard let anchor = axis.windowShiftAnchor(offset: boundedOffset, viewportWidth: viewportWidth) else {
+            return
+        }
+        let nextWindow = period.timelineWindow(around: anchor)
+        guard nextWindow.start != start else { return }
+        rebasedTarget = (
+            windowKey(nextWindow.start),
+            max(0, axis.rebasedScrollOffset(boundedOffset, newStart: nextWindow.start)) / axis.columnWidth
+        )
+        onWindowShift(anchor)
     }
 
     private func timelineGridLines(height: CGFloat, periodBoundariesOnly: Bool = false) -> some View {
