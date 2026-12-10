@@ -59,7 +59,7 @@ final class LoginScreenTests: XCTestCase {
         let zoomOut = app.buttons["calendar.zoomOut"]
         let zoomReset = app.buttons["calendar.zoomReset"]
         let zoomIn = app.buttons["calendar.zoomIn"]
-        revealCalendarZoomControls(in: app)
+        try revealCalendarZoomControls(in: app)
         XCTAssertTrue(zoomOut.waitForExistence(timeout: 5))
         XCTAssertTrue(zoomReset.waitForExistence(timeout: 5))
         XCTAssertTrue(zoomIn.waitForExistence(timeout: 5))
@@ -77,9 +77,9 @@ final class LoginScreenTests: XCTestCase {
 
         zoomIn.tap()
         XCTAssertTrue(waitForHourSpacing(120, between: hour8, and: hour9))
-        XCTAssertTrue(zoomReset.isEnabled)
+        XCTAssertFalse(zoomReset.isEnabled)
 
-        for _ in 0..<3 {
+        for _ in 0..<4 {
             zoomIn.tap()
         }
         XCTAssertTrue(waitForHourSpacing(216, between: hour8, and: hour9))
@@ -128,13 +128,17 @@ final class LoginScreenTests: XCTestCase {
             return
         }
         let zoomOut = app.buttons["calendar.zoomOut"]
-        revealCalendarZoomControls(in: app)
+        try revealCalendarZoomControls(in: app)
         zoomOut.tap()
         zoomOut.tap()
 
         let bookings = app.buttons.matching(identifier: "calendar.event.booking.150")
         func hittableBooking() -> XCUIElement? {
-            bookings.allElementsBoundByIndex.first { $0.isHittable }
+            let viewport = timeline.frame
+            return bookings.allElementsBoundByIndex.first {
+                let frame = $0.frame
+                return !frame.isEmpty && viewport.intersects(frame) && $0.isHittable
+            }
         }
 
         let headerLeft = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0))
@@ -178,12 +182,29 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(bookingReference.exists)
     }
 
-    private func revealCalendarZoomControls(in app: XCUIApplication) {
+    private func revealCalendarZoomControls(in app: XCUIApplication) throws {
         let controls = app.scrollViews["calendar.controls"]
-        let zoomIn = app.buttons["calendar.zoomIn"]
-        for _ in 0..<3 where !zoomIn.isHittable {
+        _ = try XCTUnwrap(controls.waitForExistence(timeout: 5) ? controls : nil, "The calendar controls row should exist.")
+        let zoomButtons = ["calendar.zoomOut", "calendar.zoomReset", "calendar.zoomIn"].map {
+            app.buttons[$0]
+        }
+        func zoomButtonsAreVisible() -> Bool {
+            let viewport = controls.frame
+            return zoomButtons.allSatisfy { button in
+                guard button.exists else { return false }
+                let frame = button.frame
+                return !frame.isEmpty && viewport.contains(frame)
+            }
+        }
+
+        for _ in 0..<3 {
+            if zoomButtonsAreVisible() { return }
             controls.swipeLeft()
         }
+        _ = try XCTUnwrap(
+            zoomButtonsAreVisible() ? controls : nil,
+            "The zoom buttons should be visible after scrolling the calendar controls row."
+        )
     }
 
     private func signInToDemoCalendar() throws -> XCUIApplication {
