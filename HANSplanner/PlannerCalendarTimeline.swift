@@ -9,6 +9,30 @@ func plannerCalendarEventHeight(for eventType: Int?) -> CGFloat {
     }
 }
 
+enum PlannerCalendarZoomAction {
+    case zoomIn
+    case zoomOut
+    case reset
+}
+
+let plannerCalendarMinimumZoomScale: CGFloat = 0.6
+let plannerCalendarMaximumZoomScale: CGFloat = 1.8
+let plannerCalendarDefaultZoomScale: CGFloat = 1
+
+func plannerCalendarZoomScale(
+    current: CGFloat,
+    action: PlannerCalendarZoomAction
+) -> CGFloat {
+    switch action {
+    case .zoomIn:
+        min(CGFloat((current * 5).rounded() + 1) / 5, plannerCalendarMaximumZoomScale)
+    case .zoomOut:
+        max(CGFloat((current * 5).rounded() - 1) / 5, plannerCalendarMinimumZoomScale)
+    case .reset:
+        plannerCalendarDefaultZoomScale
+    }
+}
+
 enum PlannerCalendarTimelineDragMode: Equatable {
     case move
     case resizeStart
@@ -107,13 +131,15 @@ struct PlannerCalendarTimelineAxis {
     let period: PlannerCalendarPeriod
     let start: Date
     let end: Date
+    var zoomScale: CGFloat = plannerCalendarDefaultZoomScale
 
     var columnWidth: CGFloat {
-        switch period {
+        let baseWidth: CGFloat = switch period {
         case .day: 120
         case .week: 124
         case .month: 80
         }
+        return baseWidth * zoomScale
     }
 
     var columnCount: Int {
@@ -291,6 +317,7 @@ struct PlannerCalendarTimeline: View {
     let end: Date
     let initialScrollDate: Date
     let defaultStartMinutes: Int
+    let zoomScale: CGFloat
     let locale: Locale
     let isSaving: Bool
     let onEventSelected: (PlannerCalendarEvent) -> Void
@@ -320,7 +347,12 @@ struct PlannerCalendarTimeline: View {
     }
 
     private var axis: PlannerCalendarTimelineAxis {
-        PlannerCalendarTimelineAxis(period: period, start: start, end: end)
+        PlannerCalendarTimelineAxis(
+            period: period,
+            start: start,
+            end: end,
+            zoomScale: zoomScale
+        )
     }
 
     private var initialScrollPosition: (column: Int, fraction: CGFloat) {

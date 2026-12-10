@@ -130,6 +130,7 @@ struct PlannerCalendarView: View {
     @State private var selectedCompanyID: Int?
     @State private var selectedDate = Date()
     @State private var period: PlannerCalendarPeriod = .week
+    @State private var zoomScale = plannerCalendarDefaultZoomScale
     @State private var isCalendarSearchVisible = false
     @State private var calendarSearchQuery = ""
     @State private var events: [PlannerCalendarEvent] = []
@@ -265,6 +266,55 @@ struct PlannerCalendarView: View {
                 }
                 .padding(4)
                 .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .padding(.horizontal, 16)
+
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            zoomScale = plannerCalendarZoomScale(
+                                current: zoomScale,
+                                action: .zoomOut
+                            )
+                        }
+                    } label: {
+                        Image(systemName: "minus.magnifyingglass")
+                            .frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Zoom out")
+                    .accessibilityIdentifier("calendar.zoomOut")
+                    .disabled(zoomScale <= plannerCalendarMinimumZoomScale + 0.1)
+
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            zoomScale = plannerCalendarDefaultZoomScale
+                        }
+                    } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                            .frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Reset zoom")
+                    .accessibilityIdentifier("calendar.zoomReset")
+                    .disabled(zoomScale == plannerCalendarDefaultZoomScale)
+
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            zoomScale = plannerCalendarZoomScale(
+                                current: zoomScale,
+                                action: .zoomIn
+                            )
+                        }
+                    } label: {
+                        Image(systemName: "plus.magnifyingglass")
+                            .frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Zoom in")
+                    .accessibilityIdentifier("calendar.zoomIn")
+                    .disabled(zoomScale >= plannerCalendarMaximumZoomScale - 0.1)
+                }
                 .padding(.horizontal, 16)
 
                 eventContent
@@ -792,6 +842,7 @@ struct PlannerCalendarView: View {
                         end: selectedRange.end,
                         initialScrollDate: selectedDate,
                         defaultStartMinutes: defaultStartMinutes,
+                        zoomScale: zoomScale,
                         locale: locale,
                         isSaving: isSavingCalendarEvent,
                         onEventSelected: { navigationPath.append($0.id) },

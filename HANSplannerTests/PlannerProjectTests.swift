@@ -509,6 +509,63 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(weekAxis.contentWidth, 868)
         XCTAssertEqual(monthAxis.columnCount, 31)
         XCTAssertEqual(monthAxis.contentWidth, 2_480)
+
+        let zoomedDayAxis = PlannerCalendarTimelineAxis(
+            period: .day,
+            start: start,
+            end: dayEnd,
+            zoomScale: 1.5
+        )
+        let zoomedWeekAxis = PlannerCalendarTimelineAxis(
+            period: .week,
+            start: start,
+            end: weekEnd,
+            zoomScale: 1.5
+        )
+        let zoomedMonthAxis = PlannerCalendarTimelineAxis(
+            period: .month,
+            start: monthStart,
+            end: nextMonth,
+            zoomScale: 1.5
+        )
+
+        XCTAssertEqual(zoomedDayAxis.columnWidth, 180)
+        XCTAssertEqual(zoomedWeekAxis.columnWidth, 186)
+        XCTAssertEqual(zoomedMonthAxis.columnWidth, 120)
+    }
+
+    func testCalendarTimelineZoomActionsStepResetAndClamp() {
+        var zoomScale = plannerCalendarDefaultZoomScale
+
+        zoomScale = plannerCalendarZoomScale(current: zoomScale, action: .zoomIn)
+        XCTAssertEqual(zoomScale, 1.2, accuracy: 0.0001)
+        zoomScale = plannerCalendarZoomScale(current: zoomScale, action: .zoomOut)
+        XCTAssertEqual(zoomScale, plannerCalendarDefaultZoomScale, accuracy: 0.0001)
+
+        for _ in 0..<5 {
+            zoomScale = plannerCalendarZoomScale(current: zoomScale, action: .zoomOut)
+        }
+        XCTAssertEqual(zoomScale, plannerCalendarMinimumZoomScale, accuracy: 0.0001)
+        XCTAssertEqual(
+            plannerCalendarZoomScale(current: zoomScale, action: .zoomOut),
+            plannerCalendarMinimumZoomScale,
+            accuracy: 0.0001
+        )
+
+        for _ in 0..<10 {
+            zoomScale = plannerCalendarZoomScale(current: zoomScale, action: .zoomIn)
+        }
+        XCTAssertEqual(zoomScale, plannerCalendarMaximumZoomScale, accuracy: 0.0001)
+        XCTAssertEqual(
+            plannerCalendarZoomScale(current: zoomScale, action: .zoomIn),
+            plannerCalendarMaximumZoomScale,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            plannerCalendarZoomScale(current: zoomScale, action: .reset),
+            plannerCalendarDefaultZoomScale,
+            accuracy: 0.0001
+        )
     }
 
     func testCalendarTimelineNowPositionOnlyAppearsWithinSelectedDay() throws {

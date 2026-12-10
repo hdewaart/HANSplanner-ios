@@ -47,6 +47,47 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner Calendar Day view")
     }
 
+    func testDemoCalendarZoomButtonsAdjustAndResetTimelineScale() throws {
+        let app = try signInToDemoCalendar()
+        let dayButton = app.buttons["calendar.period.day"]
+        XCTAssertTrue(dayButton.waitForExistence(timeout: 5))
+        dayButton.tap()
+
+        let hour8 = app.staticTexts["calendar.timeline.hour.8"]
+        let hour9 = app.staticTexts["calendar.timeline.hour.9"]
+        XCTAssertTrue(hour9.waitForExistence(timeout: 5))
+        let zoomOut = app.buttons["calendar.zoomOut"]
+        let zoomReset = app.buttons["calendar.zoomReset"]
+        let zoomIn = app.buttons["calendar.zoomIn"]
+        XCTAssertTrue(zoomOut.waitForExistence(timeout: 5))
+        XCTAssertTrue(zoomReset.exists)
+        XCTAssertTrue(zoomIn.exists)
+        XCTAssertFalse(zoomReset.isEnabled)
+
+        zoomOut.tap()
+        XCTAssertTrue(waitForHourSpacing(96, between: hour8, and: hour9))
+        XCTAssertTrue(zoomReset.isEnabled)
+
+        zoomIn.tap()
+        XCTAssertTrue(waitForHourSpacing(120, between: hour8, and: hour9))
+        XCTAssertTrue(zoomReset.isEnabled)
+
+        for _ in 0..<3 {
+            zoomIn.tap()
+        }
+        XCTAssertTrue(waitForHourSpacing(216, between: hour8, and: hour9))
+        XCTAssertFalse(zoomIn.isEnabled)
+
+        zoomReset.tap()
+        XCTAssertTrue(waitForHourSpacing(120, between: hour8, and: hour9))
+        XCTAssertFalse(zoomReset.isEnabled)
+
+        zoomOut.tap()
+        zoomOut.tap()
+        XCTAssertTrue(waitForHourSpacing(72, between: hour8, and: hour9))
+        XCTAssertFalse(zoomOut.isEnabled)
+    }
+
     private func signInToDemoCalendar() throws -> XCUIApplication {
         let environment = ProcessInfo.processInfo.environment
         guard
@@ -96,6 +137,23 @@ final class LoginScreenTests: XCTestCase {
         }
         dismissPasswordSavePrompt(in: app)
         return app
+    }
+
+    private func waitForHourSpacing(
+        _ expected: CGFloat,
+        between firstHour: XCUIElement,
+        and secondHour: XCUIElement,
+        accuracy: CGFloat = 2
+    ) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                firstHour.exists
+                    && secondHour.exists
+                    && abs(secondHour.frame.midX - firstHour.frame.midX - expected) <= accuracy
+            },
+            object: nil
+        )
+        return XCTWaiter.wait(for: [expectation], timeout: 5) == .completed
     }
 
     private func isAtDayStart(_ hourLabel: XCUIElement, in timelineGrid: XCUIElement) -> Bool {

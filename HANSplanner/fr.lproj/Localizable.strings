@@ -92,6 +92,9 @@
 "Agenda event" = "Événement d’agenda";
 "Booking details" = "Détails de la réservation";
 "Calendar period" = "Période du calendrier";
+"Zoom in" = "Zoom avant";
+"Zoom out" = "Zoom arrière";
+"Reset zoom" = "Réinitialiser le zoom";
 "Check verification status" = "Vérifier l’état de la validation";
 "Check your email" = "Consultez votre e-mail";
 "Choose" = "Choisir";
