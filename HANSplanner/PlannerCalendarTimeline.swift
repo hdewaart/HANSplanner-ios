@@ -972,6 +972,10 @@ struct PlannerCalendarTimeline: View {
             timelineEventBlock(block, width: width, start: start, end: end)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(
+            block.event.bookingNumber.map { "calendar.event.booking.\($0)" }
+                ?? "calendar.event.\(block.event.id)"
+        )
         .overlay(alignment: .leading) {
             if !isDragging {
                 RoundedRectangle(cornerRadius: 2)

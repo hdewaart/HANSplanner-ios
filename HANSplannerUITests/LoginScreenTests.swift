@@ -88,6 +88,73 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertFalse(zoomOut.isEnabled)
     }
 
+    func testOptInEditsAndSavesRoomBooking150() throws {
+        guard ProcessInfo.processInfo.environment["HANSPLANNER_ALLOW_BOOKING_SAVE_TEST"] == "1" else {
+            throw XCTSkip("Set HANSPLANNER_ALLOW_BOOKING_SAVE_TEST=1 to update demo booking B#150.")
+        }
+
+        let app = try signInToDemoCalendar()
+        let monthButton = app.buttons["calendar.period.month"]
+        XCTAssertTrue(monthButton.waitForExistence(timeout: 5))
+        monthButton.tap()
+
+        let searchToggle = app.buttons["calendar.search.toggle"]
+        XCTAssertTrue(searchToggle.waitForExistence(timeout: 5))
+        searchToggle.tap()
+        let searchField = app.textFields["calendar.search.field"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+        searchField.tap()
+        searchField.typeText("150")
+
+        let timeline = app.scrollViews["calendar.timeline.grid"]
+        XCTAssertTrue(timeline.waitForExistence(timeout: 10))
+        let zoomOut = app.buttons["calendar.zoomOut"]
+        zoomOut.tap()
+        zoomOut.tap()
+
+        let booking = app.buttons.matching(
+            NSPredicate(
+                format: "identifier == %@ AND isHittable == true",
+                "calendar.event.booking.150"
+            )
+        ).firstMatch
+        for _ in 0..<10 where !booking.exists {
+            timeline.swipeLeft()
+        }
+        if !booking.exists {
+            app.buttons["calendar.today"].tap()
+            for _ in 0..<10 where !booking.exists {
+                timeline.swipeRight()
+            }
+        }
+        XCTAssertTrue(booking.waitForExistence(timeout: 5), "Room booking B#150 should be visible.")
+        booking.tap()
+
+        let bookingReference = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "B#150")
+        ).firstMatch
+        XCTAssertTrue(bookingReference.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Room booking"].exists)
+
+        let editSchedule = app.buttons["calendar.event.editSchedule"]
+        XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))
+        editSchedule.tap()
+
+        let save = app.buttons["calendar.event.saveSchedule"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+
+        let editor = app.navigationBars["Edit schedule"]
+        let editorDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: editor
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [editorDismissed], timeout: 30), .completed)
+        XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))
+        XCTAssertTrue(bookingReference.exists)
+    }
+
     private func signInToDemoCalendar() throws -> XCUIApplication {
         let environment = ProcessInfo.processInfo.environment
         guard
