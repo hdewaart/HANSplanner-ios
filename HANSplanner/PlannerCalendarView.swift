@@ -36,13 +36,13 @@ enum PlannerCalendarPeriod: String, CaseIterable, Identifiable {
                 end: calendar.date(byAdding: .month, value: 1, to: start)!
             )
         }
+    }
 
-        func timelineWindow(around date: Date) -> PlannerCalendarDateRange {
-            PlannerCalendarDateRange(
-                start: range(containing: advance(date, by: -1)).start,
-                end: range(containing: advance(date, by: 1)).end
-            )
-        }
+    func timelineWindow(around date: Date) -> PlannerCalendarDateRange {
+        PlannerCalendarDateRange(
+            start: range(containing: advance(date, by: -1)).start,
+            end: range(containing: advance(date, by: 1)).end
+        )
     }
 
     func advance(_ date: Date, by amount: Int) -> Date {

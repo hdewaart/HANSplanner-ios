@@ -157,26 +157,26 @@ struct PlannerCalendarTimelineAxis {
         if period == .day {
             return start.addingTimeInterval(Double(index) * 3_600)
         }
-
-        func columnOffset(to date: Date) -> CGFloat {
-            if period == .day {
-                return CGFloat(date.timeIntervalSince(start) / 3_600)
-            }
-            return CGFloat(Calendar.current.dateComponents([.day], from: start, to: date).day ?? 0)
-        }
-
-        func rebasedScrollOffset(_ offset: CGFloat, newStart: Date) -> CGFloat {
-            offset - columnOffset(to: newStart) * columnWidth
-        }
-
-        func windowShiftAnchor(offset: CGFloat, viewportWidth: CGFloat) -> Date? {
-            let maxOffset = contentWidth - viewportWidth
-            guard maxOffset > columnWidth * 2 else { return nil }
-            if offset <= columnWidth { return start }
-            if maxOffset - offset <= columnWidth { return date(atColumn: columnCount - 1) }
-            return nil
-        }
         return Calendar.current.date(byAdding: .day, value: index, to: start) ?? start
+    }
+
+    func columnOffset(to date: Date) -> CGFloat {
+        if period == .day {
+            return CGFloat(date.timeIntervalSince(start) / 3_600)
+        }
+        return CGFloat(Calendar.current.dateComponents([.day], from: start, to: date).day ?? 0)
+    }
+
+    func rebasedScrollOffset(_ offset: CGFloat, newStart: Date) -> CGFloat {
+        offset - columnOffset(to: newStart) * columnWidth
+    }
+
+    func windowShiftAnchor(offset: CGFloat, viewportWidth: CGFloat) -> Date? {
+        let maxOffset = contentWidth - viewportWidth
+        guard maxOffset > columnWidth * 2 else { return nil }
+        if offset <= columnWidth { return start }
+        if maxOffset - offset <= columnWidth { return date(atColumn: columnCount - 1) }
+        return nil
     }
 
     func nowPosition(for date: Date) -> CGFloat? {
