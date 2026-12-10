@@ -127,11 +127,6 @@ final class LoginScreenTests: XCTestCase {
             XCTFail("No calendar timeline after searching for 150 in the selected month.")
             return
         }
-        let zoomOut = app.buttons["calendar.zoomOut"]
-        try revealCalendarZoomControls(in: app)
-        zoomOut.tap()
-        zoomOut.tap()
-
         let bookings = app.buttons.matching(identifier: "calendar.event.booking.150")
         func hittableBooking() -> XCUIElement? {
             let viewport = timeline.frame
@@ -197,9 +192,11 @@ final class LoginScreenTests: XCTestCase {
             }
         }
 
+        let trailingPoint = controls.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        let leadingPoint = controls.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         for _ in 0..<3 {
             if zoomButtonsAreVisible() { return }
-            controls.swipeLeft()
+            trailingPoint.press(forDuration: 0.1, thenDragTo: leadingPoint)
         }
         _ = try XCTUnwrap(
             zoomButtonsAreVisible() ? controls : nil,
