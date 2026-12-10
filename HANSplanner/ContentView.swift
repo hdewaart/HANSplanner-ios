@@ -251,7 +251,7 @@ private struct LoginView: View {
                         Image("HANSplannerLogo")
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 88, height: 88)
+                            .frame(width: 78, height: 78)
                             .accessibilityLabel("HANSplanner logo")
                         Text("HANSplanner")
                             .font(.largeTitle.bold())
