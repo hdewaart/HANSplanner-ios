@@ -6,12 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       test_scope:
-        description: Tests to run
+        description: Tests to run (booking-save-b150 submits an update to demo booking B#150)
         type: choice
         default: full
         options:
           - full
           - day-view-only
+          - booking-save-b150
 
 jobs:
   test:
@@ -65,8 +66,12 @@ jobs:
           }
           trap stop_recording EXIT
           day_view_test="HANSplannerUITests/LoginScreenTests/testDemoLoginOpensDayView"
+          booking_save_test="HANSplannerUITests/LoginScreenTests/testOptInEditsAndSavesRoomBooking150"
           if [ "$TEST_SCOPE" = "day-view-only" ]; then
             test_filter="-only-testing:$day_view_test"
+          elif [ "$TEST_SCOPE" = "booking-save-b150" ]; then
+            test_filter="-only-testing:$booking_save_test"
+            export HANSPLANNER_ALLOW_BOOKING_SAVE_TEST=1
           else
             test_filter="-skip-testing:$day_view_test"
           fi

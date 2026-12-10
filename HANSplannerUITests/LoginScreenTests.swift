@@ -60,8 +60,8 @@ final class LoginScreenTests: XCTestCase {
         let zoomReset = app.buttons["calendar.zoomReset"]
         let zoomIn = app.buttons["calendar.zoomIn"]
         XCTAssertTrue(zoomOut.waitForExistence(timeout: 5))
-        XCTAssertTrue(zoomReset.exists)
-        XCTAssertTrue(zoomIn.exists)
+        XCTAssertTrue(zoomReset.waitForExistence(timeout: 5))
+        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5))
         XCTAssertFalse(zoomReset.isEnabled)
 
         zoomOut.tap()

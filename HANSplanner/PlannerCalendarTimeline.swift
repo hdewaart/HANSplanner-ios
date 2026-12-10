@@ -376,7 +376,7 @@ struct PlannerCalendarTimeline: View {
 
     private var initialScrollKey: String {
         let dayStart = period == .day ? defaultStartMinutes : -1
-        return "\(companyID ?? -1)-\(period.rawValue)-\(start.timeIntervalSince1970)-\(initialScrollDate.timeIntervalSince1970)-\(dayStart)"
+        return "\(companyID ?? -1)-\(period.rawValue)-\(start.timeIntervalSince1970)-\(initialScrollDate.timeIntervalSince1970)-\(dayStart)-\(zoomScale)"
     }
 
     private var rows: [PlannerCalendarTimelineRow] {
