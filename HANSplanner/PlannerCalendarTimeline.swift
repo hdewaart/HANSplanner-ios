@@ -507,22 +507,33 @@ struct PlannerCalendarTimeline: View {
         }
     }
 
-    private func timelineGridLines(height: CGFloat) -> some View {
+    private func timelineGridLines(height: CGFloat, periodBoundariesOnly: Bool = false) -> some View {
         let subdivisions = period == .day ? 4 : 1
         let tickCount = axis.columnCount * subdivisions
         let nowX = liveTimeX
         return Canvas { context, size in
-            for tick in 0...tickCount {
-                let isColumnBoundary = tick % subdivisions == 0
-                let x = CGFloat(tick) * axis.columnWidth / CGFloat(subdivisions)
-                context.stroke(
-                    verticalLine(x: x, height: size.height),
-                    with: .color(
-                        PlannerPalette.outline(for: colorScheme)
-                            .opacity(isColumnBoundary ? 1 : 0.45)
-                    ),
-                    lineWidth: 1
-                )
+            if periodBoundariesOnly {
+                // Each iOS timeline spans one complete day, week, or month.
+                for x in [0.5, size.width - 0.5] {
+                    context.stroke(
+                        verticalLine(x: x, height: size.height),
+                        with: .color(PlannerPalette.calendarPeriodBoundary(for: colorScheme)),
+                        lineWidth: 1
+                    )
+                }
+            } else {
+                for tick in 0...tickCount {
+                    let isColumnBoundary = tick % subdivisions == 0
+                    let x = CGFloat(tick) * axis.columnWidth / CGFloat(subdivisions)
+                    context.stroke(
+                        verticalLine(x: x, height: size.height),
+                        with: .color(
+                            PlannerPalette.outline(for: colorScheme)
+                                .opacity(isColumnBoundary ? 1 : 0.45)
+                        ),
+                        lineWidth: 1
+                    )
+                }
             }
             if let nowX {
                 context.stroke(
@@ -592,20 +603,11 @@ struct PlannerCalendarTimeline: View {
                     }
                 }
                 .frame(width: axis.columnWidth, height: headerHeight)
-                .overlay(alignment: .leading) {
-                    if period != .day {
-                        Rectangle()
-                            .fill(PlannerPalette.outline(for: colorScheme).opacity(0.5))
-                            .frame(width: 1, height: headerHeight)
-                    }
-                }
             }
         }
         .frame(height: headerHeight)
         .background {
-            if period == .day {
-                timelineGridLines(height: headerHeight)
-            }
+            timelineGridLines(height: headerHeight, periodBoundariesOnly: true)
         }
         .background(PlannerPalette.calendarTimelineHeaderBackground(for: colorScheme))
         .overlay(alignment: .topLeading) {

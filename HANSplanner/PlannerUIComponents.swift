@@ -40,6 +40,10 @@ enum PlannerPalette {
             : Color(red: 229.0 / 255.0, green: 231.0 / 255.0, blue: 235.0 / 255.0)
     }
 
+    static func calendarPeriodBoundary(for colorScheme: ColorScheme) -> Color {
+        color(hex: colorScheme == .dark ? 0xFFD740 : 0xB88A00)
+    }
+
     static func calendarGroupHeaderBackground(for colorScheme: ColorScheme) -> Color {
         colorScheme == .dark
             ? Color(
