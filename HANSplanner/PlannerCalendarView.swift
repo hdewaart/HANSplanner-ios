@@ -9,7 +9,7 @@ enum PlannerCalendarPeriod: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
 
-    fileprivate func range(containing date: Date) -> PlannerCalendarDateRange {
+    func range(containing date: Date) -> PlannerCalendarDateRange {
         var calendar = Calendar.current
         calendar.firstWeekday = 2
         let day = calendar.startOfDay(for: date)
@@ -36,6 +36,13 @@ enum PlannerCalendarPeriod: String, CaseIterable, Identifiable {
                 end: calendar.date(byAdding: .month, value: 1, to: start)!
             )
         }
+
+        func timelineWindow(around date: Date) -> PlannerCalendarDateRange {
+            PlannerCalendarDateRange(
+                start: range(containing: advance(date, by: -1)).start,
+                end: range(containing: advance(date, by: 1)).end
+            )
+        }
     }
 
     func advance(_ date: Date, by amount: Int) -> Date {
@@ -59,7 +66,7 @@ enum PlannerCalendarPeriod: String, CaseIterable, Identifiable {
     }
 }
 
-private struct PlannerCalendarDateRange {
+struct PlannerCalendarDateRange: Equatable {
     let start: Date
     let end: Date
 }
@@ -129,6 +136,9 @@ struct PlannerCalendarView: View {
     @FocusState private var isCalendarSearchFocused: Bool
     @State private var selectedCompanyID: Int?
     @State private var selectedDate = Date()
+    @State private var timelineWindowAnchor: Date?
+    @State private var visibleTimelineDate: Date?
+    @State private var calendarLoadID: UUID?
     @State private var period: PlannerCalendarPeriod = .week
     @State private var zoomScale = plannerCalendarDefaultZoomScale
     @State private var isCalendarSearchVisible = false
@@ -185,11 +195,15 @@ struct PlannerCalendarView: View {
     }
 
     private var selectedRange: PlannerCalendarDateRange {
-        period.range(containing: selectedDate)
+        period.range(containing: visibleTimelineDate ?? selectedDate)
+    }
+
+    private var timelineWindow: PlannerCalendarDateRange {
+        period.timelineWindow(around: timelineWindowAnchor ?? selectedDate)
     }
 
     private var loadKey: String {
-        "\(selectedCompanyID ?? -1)-\(period.rawValue)-\(selectedRange.start.timeIntervalSince1970)-deleted:\(showDeletedEvents)"
+        "\(selectedCompanyID ?? -1)-\(period.rawValue)-\(timelineWindow.start.timeIntervalSince1970)-deleted:\(showDeletedEvents)"
     }
 
     private var visibleResources: [PlannerCalendarResource] {
@@ -392,7 +406,7 @@ struct PlannerCalendarView: View {
                     PlannerAgendaEditorView(
                         resources: resources,
                         event: agendaEventToEdit,
-                        selectedDate: selectedDate,
+                        selectedDate: visibleTimelineDate ?? selectedDate,
                         defaultStartMinutes: defaultStartMinutes,
                         workdayStartMinutes: calendarWorkdayStartMinutes,
                         workdayEndMinutes: calendarWorkdayEndMinutes
@@ -412,7 +426,7 @@ struct PlannerCalendarView: View {
                     PlannerCalendarEmployeeEditorView(
                         event: employeeEventToEdit,
                         resources: resources,
-                        selectedDate: selectedDate,
+                        selectedDate: visibleTimelineDate ?? selectedDate,
                         defaultStartMinutes: defaultStartMinutes,
                         workdayStartMinutes: calendarWorkdayStartMinutes,
                         workdayEndMinutes: calendarWorkdayEndMinutes
@@ -484,7 +498,7 @@ struct PlannerCalendarView: View {
             }
         }
         .onChange(of: defaultPeriod) { _, newPeriod in
-            period = newPeriod
+            selectPeriod(newPeriod)
         }
         .onChange(of: isCalendarSearchVisible) { _, visible in
             if visible {
@@ -500,7 +514,7 @@ struct PlannerCalendarView: View {
         PlannerCalendarBookingEditorView(
             eventType: bookingEventType,
             resources: resources,
-            selectedDate: selectedDate,
+            selectedDate: visibleTimelineDate ?? selectedDate,
             defaultStartMinutes: defaultStartMinutes,
             searchBookings: { search, page in
                 guard let companyID = selectedCompanyID else {
@@ -634,11 +648,11 @@ struct PlannerCalendarView: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 4) {
                     calendarControlButton("Previous period", icon: "chevron.left", id: "calendar.previous") {
-                        selectedDate = period.advance(selectedDate, by: -1)
+                        jumpToDate(period.advance(visibleTimelineDate ?? selectedDate, by: -1))
                     }
 
                     Button {
-                        selectedDate = Date()
+                        jumpToDate(Date())
                     } label: {
                         Text("Today")
                             .font(.subheadline.weight(.semibold))
@@ -649,13 +663,13 @@ struct PlannerCalendarView: View {
                     .accessibilityIdentifier("calendar.today")
 
                     calendarControlButton("Next period", icon: "chevron.right", id: "calendar.next") {
-                        selectedDate = period.advance(selectedDate, by: 1)
+                        jumpToDate(period.advance(visibleTimelineDate ?? selectedDate, by: 1))
                     }
 
                     HStack(spacing: 0) {
                         ForEach(PlannerCalendarPeriod.allCases) { value in
                             Button {
-                                period = value
+                                selectPeriod(value)
                             } label: {
                                 Text(LocalizedStringKey(value.title))
                                     .font(.subheadline.weight(period == value ? .semibold : .regular))
@@ -724,6 +738,18 @@ struct PlannerCalendarView: View {
         withAnimation(.easeInOut(duration: 0.2)) {
             zoomScale = plannerCalendarZoomScale(current: zoomScale, action: action)
         }
+
+        private func jumpToDate(_ date: Date) {
+            selectedDate = date
+            visibleTimelineDate = nil
+            timelineWindowAnchor = nil
+        }
+
+        private func selectPeriod(_ newPeriod: PlannerCalendarPeriod) {
+            guard period != newPeriod else { return }
+            jumpToDate(visibleTimelineDate ?? selectedDate)
+            period = newPeriod
+        }
     }
 
     private var companyPicker: some View {
@@ -757,10 +783,10 @@ struct PlannerCalendarView: View {
     private var eventContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if isLoading && events.isEmpty {
+                if isLoading && events.isEmpty && visibleResources.isEmpty {
                     ProgressView("Loading calendar…")
                         .frame(maxWidth: .infinity, minHeight: 180)
-                } else if let errorMessage, events.isEmpty {
+                } else if let errorMessage, events.isEmpty && visibleResources.isEmpty {
                     ContentUnavailableView {
                         Label("Couldn’t load calendar", systemImage: "exclamationmark.triangle")
                     } description: {
@@ -771,30 +797,6 @@ struct PlannerCalendarView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    .frame(minHeight: 220)
-                } else if events.isEmpty {
-                    ContentUnavailableView(
-                        "No events",
-                        systemImage: "calendar",
-                        description: Text("There are no events in this period.")
-                    )
-                    .frame(minHeight: 220)
-                } else if visibleEvents.isEmpty {
-                    ContentUnavailableView(
-                        LocalizedStringKey(
-                            resourceVisibleEvents.isEmpty
-                                ? "No visible events"
-                                : "No matching events"
-                        ),
-                        systemImage: resourceVisibleEvents.isEmpty ? "eye.slash" : "magnifyingglass",
-                        description: Text(
-                            LocalizedStringKey(
-                                resourceVisibleEvents.isEmpty
-                                    ? "All events belong to hidden resources. Change this in Settings."
-                                    : "Try another search term."
-                            )
-                        )
-                    )
                     .frame(minHeight: 220)
                 } else {
                     if let errorMessage {
@@ -814,15 +816,22 @@ struct PlannerCalendarView: View {
                     PlannerCalendarTimeline(
                         events: visibleEvents,
                         resources: visibleResources,
-                        companyID: session.activeCompany?.id,
+                        companyID: selectedCompanyID,
                         period: period,
-                        start: selectedRange.start,
-                        end: selectedRange.end,
+                        start: timelineWindow.start,
+                        end: timelineWindow.end,
                         initialScrollDate: selectedDate,
                         defaultStartMinutes: defaultStartMinutes,
                         zoomScale: zoomScale,
                         locale: locale,
                         isSaving: isSavingCalendarEvent,
+                        onVisibleDateChange: { date in
+                            let day = Calendar.current.startOfDay(for: date)
+                            if Calendar.current.startOfDay(for: visibleTimelineDate ?? selectedDate) != day {
+                                visibleTimelineDate = day
+                            }
+                        },
+                        onWindowShift: { timelineWindowAnchor = $0 },
                         onEventSelected: { navigationPath.append($0.id) },
                         onEventTimeChange: { event, start, end, resourceID, assignedResources in
                             await saveCalendarEvent(
@@ -834,6 +843,17 @@ struct PlannerCalendarView: View {
                             )
                         }
                     )
+                    if !isLoading && errorMessage == nil && visibleEvents.isEmpty {
+                        Text(
+                            LocalizedStringKey(
+                                events.isEmpty ? "No events"
+                                    : resourceVisibleEvents.isEmpty ? "No visible events" : "No matching events"
+                            )
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                    }
                 }
             }
             .padding(.vertical, 8)
@@ -868,49 +888,59 @@ struct PlannerCalendarView: View {
     }
 
     private func loadCalendar() async {
+        let requestID = UUID()
+        calendarLoadID = requestID
+        let requestKey = loadKey
+        let window = timelineWindow
         guard let companyID = selectedCompanyID else {
             events = []
             resources = []
             errorMessage = "Select a company to load its calendar."
             resourceError = nil
+            isLoading = false
             return
         }
 
         isLoading = true
         errorMessage = nil
         resourceError = nil
-        defer { isLoading = false }
+        defer {
+            if calendarLoadID == requestID { isLoading = false }
+        }
 
         do {
             let fetchedEvents = try await api.getCalendarEvents(
                 session: session,
                 companyID: companyID,
-                start: selectedRange.start,
-                end: selectedRange.end,
+                start: window.start,
+                end: window.end,
                 showDeletedEvents: showDeletedEvents
             )
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, calendarLoadID == requestID, loadKey == requestKey else { return }
             events = fetchedEvents
                 .filter {
-                    $0.start < selectedRange.end &&
-                        ($0.end > selectedRange.start || $0.start >= selectedRange.start)
+                    $0.start < window.end &&
+                        ($0.end > window.start || $0.start >= window.start)
                 }
                 .sorted { $0.start < $1.start }
             do {
-                resources = try await api.getCalendarResources(
+                let fetchedResources = try await api.getCalendarResources(
                     session: session,
                     companyID: companyID
                 )
+                guard !Task.isCancelled, calendarLoadID == requestID, loadKey == requestKey else { return }
+                resources = fetchedResources
                 resourceError = nil
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                resources = []
+                guard !Task.isCancelled, calendarLoadID == requestID, loadKey == requestKey else { return }
                 resourceError = error.localizedDescription
             }
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, calendarLoadID == requestID, loadKey == requestKey else { return }
             errorMessage = error.localizedDescription
         }
     }

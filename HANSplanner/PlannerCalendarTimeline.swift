@@ -157,6 +157,25 @@ struct PlannerCalendarTimelineAxis {
         if period == .day {
             return start.addingTimeInterval(Double(index) * 3_600)
         }
+
+        func columnOffset(to date: Date) -> CGFloat {
+            if period == .day {
+                return CGFloat(date.timeIntervalSince(start) / 3_600)
+            }
+            return CGFloat(Calendar.current.dateComponents([.day], from: start, to: date).day ?? 0)
+        }
+
+        func rebasedScrollOffset(_ offset: CGFloat, newStart: Date) -> CGFloat {
+            offset - columnOffset(to: newStart) * columnWidth
+        }
+
+        func windowShiftAnchor(offset: CGFloat, viewportWidth: CGFloat) -> Date? {
+            let maxOffset = contentWidth - viewportWidth
+            guard maxOffset > columnWidth * 2 else { return nil }
+            if offset <= columnWidth { return start }
+            if maxOffset - offset <= columnWidth { return date(atColumn: columnCount - 1) }
+            return nil
+        }
         return Calendar.current.date(byAdding: .day, value: index, to: start) ?? start
     }
 
@@ -212,7 +231,7 @@ func plannerCalendarTimelineInitialPosition(
             bySettingHour: startMinutes / 60,
             minute: startMinutes % 60,
             second: 0,
-            of: start,
+            of: anchor,
             matchingPolicy: .nextTimePreservingSmallerComponents
         )
         position = (startTime ?? start).timeIntervalSince(start) / 3_600
@@ -300,11 +319,18 @@ private struct PlannerCalendarTimelineDropTarget {
     let validationMessage: String?
 }
 
-private struct PlannerCalendarTimelineScrollTargetKey: PreferenceKey {
-    static let defaultValue: String? = nil
+private struct PlannerCalendarTimelineScrollGeometry: Equatable, PreferenceKey {
+    var key: String?
+    var offset: CGFloat?
+    var viewportWidth: CGFloat?
 
-    static func reduce(value: inout String?, nextValue: () -> String?) {
-        value = nextValue() ?? value
+    static let defaultValue = Self()
+
+    static func reduce(value: inout Self, nextValue: () -> Self) {
+        let next = nextValue()
+        value.key = next.key ?? value.key
+        value.offset = next.offset ?? value.offset
+        value.viewportWidth = next.viewportWidth ?? value.viewportWidth
     }
 }
 
@@ -320,6 +346,8 @@ struct PlannerCalendarTimeline: View {
     let zoomScale: CGFloat
     let locale: Locale
     let isSaving: Bool
+    let onVisibleDateChange: (Date) -> Void
+    let onWindowShift: (Date) -> Void
     let onEventSelected: (PlannerCalendarEvent) -> Void
     let onEventTimeChange: (PlannerCalendarEvent, Date, Date, Int?, String?) async -> Void
 
@@ -328,6 +356,10 @@ struct PlannerCalendarTimeline: View {
     @State private var activeDrag: PlannerCalendarTimelineDragState?
     @State private var collapsedResourceGroups: Set<String> = []
     @State private var currentTime: Date?
+    @State private var positionedScrollKey: String?
+    @State private var requestedScrollKey: String?
+    @State private var rebasedTarget: (key: String, column: CGFloat)?
+    @Namespace private var scrollSpace
 
     private let resourceColumnWidth: CGFloat = 140
     private let groupHeaderHeight: CGFloat = 20
@@ -375,8 +407,12 @@ struct PlannerCalendarTimeline: View {
     }
 
     private var initialScrollKey: String {
+        "\(windowKey(start))-\(zoomScale)"
+    }
+
+    private func windowKey(_ windowStart: Date) -> String {
         let dayStart = period == .day ? defaultStartMinutes : -1
-        return "\(companyID ?? -1)-\(period.rawValue)-\(start.timeIntervalSince1970)-\(initialScrollDate.timeIntervalSince1970)-\(dayStart)-\(zoomScale)"
+        return "\(companyID ?? -1)-\(period.rawValue)-\(windowStart.timeIntervalSince1970)-\(initialScrollDate.timeIntervalSince1970)-\(dayStart)"
     }
 
     private var rows: [PlannerCalendarTimelineRow] {
@@ -496,17 +532,68 @@ struct PlannerCalendarTimeline: View {
                         }
                     }
                     .frame(width: axis.contentWidth, alignment: .leading)
+                    .background {
+                        GeometryReader { geometry in
+                            Color.clear.preference(
+                                key: PlannerCalendarTimelineScrollGeometry.self,
+                                value: .init(key: initialScrollKey, offset: -geometry.frame(in: .named(scrollSpace)).minX)
+                            )
+                        }
+                    }
                 }
+                .coordinateSpace(name: scrollSpace)
                 .accessibilityIdentifier("calendar.timeline.grid")
                 .scrollIndicators(.visible)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .onPreferenceChange(PlannerCalendarTimelineScrollTargetKey.self) { target in
-                    guard let target else { return }
-                    proxy.scrollTo(
-                        target,
-                        anchor: period == .day ? .topLeading : UnitPoint(x: -0.06, y: 0)
-                    )
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(
+                            key: PlannerCalendarTimelineScrollGeometry.self,
+                            value: .init(viewportWidth: geometry.size.width)
+                        )
+                    }
                 }
+                .onPreferenceChange(PlannerCalendarTimelineScrollGeometry.self) { geometry in
+                    updateScrollWindow(geometry, proxy: proxy)
+                }
+            }
+
+            private func updateScrollWindow(_ geometry: PlannerCalendarTimelineScrollGeometry, proxy: ScrollViewProxy) {
+                guard geometry.key == initialScrollKey, let offset = geometry.offset,
+                      let viewportWidth = geometry.viewportWidth, viewportWidth > 0 else { return }
+                let maxOffset = max(0, axis.contentWidth - viewportWidth)
+                if requestedScrollKey != initialScrollKey {
+                    requestedScrollKey = initialScrollKey
+                    positionedScrollKey = nil
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        proxy.scrollTo(initialScrollKey, anchor: .topLeading)
+                    }
+                }
+                if positionedScrollKey != initialScrollKey {
+                    let target = min(initialScrollTargetX, maxOffset)
+                    // Ignore the old scroll position until the new window is positioned.
+                    guard abs(offset - target) < 2 else { return }
+                    positionedScrollKey = initialScrollKey
+                }
+                guard activeDrag == nil, !isSaving else { return }
+
+                let dateOffset = max(0, offset + (period == .day ? hourLabelWidth / 2 : 0))
+                let visibleColumn = min(axis.columnCount - 1, Int(dateOffset / axis.columnWidth))
+                onVisibleDateChange(axis.date(atColumn: visibleColumn))
+
+                let boundedOffset = min(max(0, offset), maxOffset)
+                guard let anchor = axis.windowShiftAnchor(offset: boundedOffset, viewportWidth: viewportWidth) else {
+                    return
+                }
+                let nextWindow = period.timelineWindow(around: anchor)
+                guard nextWindow.start != start else { return }
+                rebasedTarget = (
+                    windowKey(nextWindow.start),
+                    max(0, axis.rebasedScrollOffset(boundedOffset, newStart: nextWindow.start)) / axis.columnWidth
+                )
+                onWindowShift(anchor)
             }
 
             VStack(spacing: 0) {
@@ -545,8 +632,12 @@ struct PlannerCalendarTimeline: View {
         let nowX = liveTimeX
         return Canvas { context, size in
             if periodBoundariesOnly {
-                // Each iOS timeline spans one complete day, week, or month.
-                for x in [0.5, size.width - 0.5] {
+                let boundaries = (1..<axis.columnCount).compactMap { column -> CGFloat? in
+                    let date = axis.date(atColumn: column)
+                    guard period.range(containing: date).start == date else { return nil }
+                    return CGFloat(column) * axis.columnWidth
+                }
+                for x in [0.5] + boundaries + [size.width - 0.5] {
                     context.stroke(
                         verticalLine(x: x, height: size.height),
                         with: .color(PlannerPalette.calendarPeriodBoundary(for: colorScheme)),
@@ -600,13 +691,15 @@ struct PlannerCalendarTimeline: View {
             Color.clear
                 .frame(width: 1, height: 1)
                 .id(target)
-                .preference(key: PlannerCalendarTimelineScrollTargetKey.self, value: target)
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
 
     private var initialScrollTargetX: CGFloat {
+        if let rebasedTarget, rebasedTarget.key == windowKey(start) {
+            return rebasedTarget.column * axis.columnWidth
+        }
         let position = initialScrollPosition
         let x = (CGFloat(position.column) + position.fraction) * axis.columnWidth
         // Leave just enough room for the label centered on the opening tick.
@@ -619,7 +712,8 @@ struct PlannerCalendarTimeline: View {
                 let date = axis.date(atColumn: index)
                 Group {
                     if period == .day {
-                        dayTimelineHeaderColumn(date, hourIndex: index)
+                        let anchorDay = Calendar.current.startOfDay(for: initialScrollDate)
+                        dayTimelineHeaderColumn(date, hourIndex: index - Int(axis.columnOffset(to: anchorDay)))
                     } else {
                         VStack(spacing: 1) {
                             if period == .month && weekCalendar.component(.weekday, from: date) == 2 {
@@ -994,7 +1088,7 @@ struct PlannerCalendarTimeline: View {
         }
         .offset(x: x, y: block.y + translationY)
         .zIndex(isDragging ? 1 : 0)
-        .highPriorityGesture(eventDragGesture(for: block, resource: resource, rowID: rowID))
+        .simultaneousGesture(eventDragGesture(for: block, resource: resource, rowID: rowID))
     }
 
     private func eventDragGesture(

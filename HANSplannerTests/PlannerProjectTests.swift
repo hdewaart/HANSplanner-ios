@@ -618,6 +618,47 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(weekPosition.fraction, 0, accuracy: 0.0001)
     }
 
+    func testCalendarTimelineRebasesAcrossMonthEdgesWithoutMovingTheVisibleDate() throws {
+        let calendar = Calendar.current
+        let anchor = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 15)))
+        let range = PlannerCalendarPeriod.month.timelineWindow(around: anchor)
+        let axis = PlannerCalendarTimelineAxis(period: .month, start: range.start, end: range.end)
+        let viewportWidth: CGFloat = 400
+        let maxOffset = axis.contentWidth - viewportWidth
+
+        XCTAssertNil(axis.windowShiftAnchor(offset: maxOffset / 2, viewportWidth: viewportWidth))
+        for offset in [45, maxOffset - 45] as [CGFloat] {
+            let nextAnchor = try XCTUnwrap(axis.windowShiftAnchor(offset: offset, viewportWidth: viewportWidth))
+            let nextRange = PlannerCalendarPeriod.month.timelineWindow(around: nextAnchor)
+            let nextAxis = PlannerCalendarTimelineAxis(period: .month, start: nextRange.start, end: nextRange.end)
+            let newOffset = axis.rebasedScrollOffset(offset, newStart: nextRange.start)
+            let oldColumn = offset / axis.columnWidth
+            let newColumn = newOffset / nextAxis.columnWidth
+
+            XCTAssertNotEqual(nextRange.start, range.start)
+            XCTAssertEqual(axis.date(atColumn: Int(oldColumn)), nextAxis.date(atColumn: Int(newColumn)))
+            XCTAssertEqual(oldColumn - oldColumn.rounded(.down), newColumn - newColumn.rounded(.down), accuracy: 0.001)
+            XCTAssertNil(nextAxis.windowShiftAnchor(offset: newOffset, viewportWidth: viewportWidth))
+        }
+    }
+
+    func testDayTimelineStillStartsAtConfiguredHourWithPreviousDayInWindow() throws {
+        let calendar = Calendar.current
+        let anchor = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 8)))
+        let range = PlannerCalendarPeriod.day.timelineWindow(around: anchor)
+        let axis = PlannerCalendarTimelineAxis(period: .day, start: range.start, end: range.end)
+        let position = plannerCalendarTimelineInitialPosition(
+            period: .day,
+            start: range.start,
+            end: range.end,
+            anchor: anchor,
+            defaultStartMinutes: 8 * 60 + 30
+        )
+        let expected = try XCTUnwrap(calendar.date(bySettingHour: 8, minute: 30, second: 0, of: anchor))
+
+        XCTAssertEqual(axis.date(atColumn: position.column).addingTimeInterval(Double(position.fraction) * 3_600), expected)
+    }
+
     func testCalendarTimelineAxisClipsEventsToVisiblePeriod() throws {
         let payload = """
         {

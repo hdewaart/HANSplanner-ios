@@ -163,13 +163,12 @@ final class LoginScreenTests: XCTestCase {
         )
         visibleBooking.tap()
 
-        let bookingReference = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS %@", "B#150")
-        ).firstMatch
-        XCTAssertTrue(bookingReference.waitForExistence(timeout: 5))
-
         let editSchedule = app.buttons["calendar.event.editSchedule"]
         XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))
+        XCTAssertFalse(
+            app.buttons["calendar.event.booking.150"].exists,
+            "The booking event should be replaced by its detail screen after tapping."
+        )
         editSchedule.tap()
 
         let save = app.buttons["calendar.event.saveSchedule"]
@@ -184,7 +183,7 @@ final class LoginScreenTests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [editorDismissed], timeout: 30), .completed)
         XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))
-        XCTAssertTrue(bookingReference.exists)
+        XCTAssertTrue(app.staticTexts["Booking number"].exists)
     }
 
     private func revealCalendarZoomControls(in app: XCUIApplication) throws {
