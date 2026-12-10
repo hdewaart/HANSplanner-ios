@@ -182,7 +182,14 @@ func plannerCalendarTimelineInitialPosition(
     let position: Double
     if period == .day {
         let startMinutes = min(max(defaultStartMinutes, 0), 24 * 60 - 1)
-        position = Double(startMinutes) / 60
+        let startTime = Calendar.current.date(
+            bySettingHour: startMinutes / 60,
+            minute: startMinutes % 60,
+            second: 0,
+            of: start,
+            matchingPolicy: .nextTimePreservingSmallerComponents
+        )
+        position = (startTime ?? start).timeIntervalSince(start) / 3_600
     } else {
         let calendar = Calendar.current
         let startOfRange = calendar.startOfDay(for: start)
@@ -292,6 +299,7 @@ struct PlannerCalendarTimeline: View {
     private let groupHeaderHeight: CGFloat = 20
     private let trackGap: CGFloat = 2
     private let rowVerticalPadding: CGFloat = 6
+    private let hourLabelWidth: CGFloat = 24
 
     private var headerHeight: CGFloat {
         period == .month ? 44 : 30
@@ -489,16 +497,12 @@ struct PlannerCalendarTimeline: View {
         }
     }
 
-    private func timelineGridLines(
-        height: CGFloat,
-        includingColumnBoundaries: Bool
-    ) -> some View {
+    private func timelineGridLines(height: CGFloat) -> some View {
         let subdivisions = period == .day ? 4 : 1
         let tickCount = axis.columnCount * subdivisions
         return Canvas { context, size in
             for tick in 0...tickCount {
                 let isColumnBoundary = tick % subdivisions == 0
-                guard includingColumnBoundaries || !isColumnBoundary else { continue }
                 let x = CGFloat(tick) * axis.columnWidth / CGFloat(subdivisions)
                 var path = Path()
                 path.move(to: CGPoint(x: x, y: 0))
@@ -537,10 +541,17 @@ struct PlannerCalendarTimeline: View {
 
     private func scrollToInitialPosition(using proxy: ScrollViewProxy) {
         proxy.scrollTo(
-            initialScrollPosition.column,
-            anchor: UnitPoint(x: -0.06, y: 0)
+            "calendar.timeline.initial",
+            anchor: period == .day ? .topLeading : UnitPoint(x: -0.06, y: 0)
         )
         hasAppliedInitialScroll = true
+    }
+
+    private var initialScrollTargetX: CGFloat {
+        let position = initialScrollPosition
+        let x = (CGFloat(position.column) + position.fraction) * axis.columnWidth
+        // Leave just enough room for the label centered on the opening tick.
+        return period == .day ? max(0, x - hourLabelWidth / 2) : x + axis.columnWidth / 2
     }
 
     private var timelineHeader: some View {
@@ -565,29 +576,30 @@ struct PlannerCalendarTimeline: View {
                     }
                 }
                 .frame(width: axis.columnWidth, height: headerHeight)
-                .background(PlannerPalette.calendarTimelineHeaderBackground(for: colorScheme))
                 .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(PlannerPalette.outline(for: colorScheme).opacity(0.5))
-                        .frame(width: 1)
-                }
-                .overlay(alignment: .leading) {
-                    HStack(spacing: 0) {
-                        Color.clear
-                            .frame(
-                                width: (initialScrollPosition.fraction + 0.5) * axis.columnWidth,
-                                height: 1
-                            )
-                        Color.clear
-                            .frame(width: 1, height: 1)
-                            .id(index)
+                    if period != .day {
+                        Rectangle()
+                            .fill(PlannerPalette.outline(for: colorScheme).opacity(0.5))
+                            .frame(width: 1, height: headerHeight)
                     }
-                    .frame(width: axis.columnWidth, height: 1, alignment: .leading)
-                    .accessibilityHidden(true)
                 }
             }
         }
         .frame(height: headerHeight)
+        .background {
+            if period == .day {
+                timelineGridLines(height: headerHeight)
+            }
+        }
+        .background(PlannerPalette.calendarTimelineHeaderBackground(for: colorScheme))
+        .overlay(alignment: .topLeading) {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .id("calendar.timeline.initial")
+                .padding(.leading, initialScrollTargetX)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
         .overlay(alignment: .topLeading) {
             if let position = liveTimePosition, let liveTime {
                 let nowX = axis.columnWidth * position
@@ -611,39 +623,39 @@ struct PlannerCalendarTimeline: View {
 
     private func dayTimelineHeaderColumn(_ date: Date, hourIndex: Int) -> some View {
         ZStack(alignment: .topLeading) {
+            Color.clear
+                .frame(width: axis.columnWidth, height: headerHeight)
+
             Text(columnTitle(date))
                 .font(.system(size: 12, weight: .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(width: 24, height: 16)
-                .offset(x: -12, y: 6)
+                .frame(width: hourLabelWidth, height: 16)
+                .offset(x: -hourLabelWidth / 2, y: 6)
                 .accessibilityIdentifier("calendar.timeline.hour.\(hourIndex)")
 
             ForEach([15, 30, 45], id: \.self) { minute in
                 Text(String(minute))
                     .font(.system(size: 10))
-                    .foregroundStyle(Color.secondary.opacity(0.65))
+                    .foregroundStyle(Color.secondary)
                     .frame(width: 20, height: 12)
                     .offset(
                         x: axis.columnWidth * CGFloat(minute) / 60 - 10,
                         y: 8
                     )
+                    .accessibilityIdentifier("calendar.timeline.minute.\(hourIndex).\(minute)")
             }
 
             ForEach([0, 15, 30, 45], id: \.self) { minute in
-                Path { path in
-                    path.move(to: .zero)
-                    path.addLine(to: CGPoint(x: 8, y: 0))
-                    path.addLine(to: CGPoint(x: 4, y: 5))
-                    path.closeSubpath()
-                }
-                .fill(Color.secondary.opacity(0.65))
-                .accessibilityHidden(true)
-                .frame(width: 8, height: 5)
-                .offset(
-                    x: axis.columnWidth * CGFloat(minute) / 60 - 4,
-                    y: 24
-                )
+                Image(systemName: "arrowtriangle.down.fill")
+                    .resizable()
+                    .foregroundStyle(Color.secondary)
+                    .accessibilityHidden(true)
+                    .frame(width: 8, height: 5)
+                    .offset(
+                        x: axis.columnWidth * CGFloat(minute) / 60 - 4,
+                        y: 24
+                    )
             }
         }
         .frame(width: axis.columnWidth, height: headerHeight)
@@ -664,7 +676,7 @@ struct PlannerCalendarTimeline: View {
                         }
                     }
                 } label: {
-                    Image(systemName: isCollapsed ? "plus" : "minus")
+                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Color.white)
                         .frame(width: 18, height: 18)
@@ -759,7 +771,7 @@ struct PlannerCalendarTimeline: View {
         case .group:
             ZStack(alignment: .topLeading) {
                 Rectangle().fill(PlannerPalette.background(for: colorScheme))
-                timelineGridLines(height: groupHeaderHeight, includingColumnBoundaries: true)
+                timelineGridLines(height: groupHeaderHeight)
                 Rectangle().fill(PlannerPalette.calendarGroupHeaderBackground(for: colorScheme))
                 currentTimeIndicator(height: groupHeaderHeight)
             }
@@ -802,27 +814,30 @@ struct PlannerCalendarTimeline: View {
         let height = rowHeight(for: rowEvents)
         let isDraggingFromRow = activeDrag?.rowID == rowID
         return ZStack(alignment: .topLeading) {
-            HStack(spacing: 0) {
-                ForEach(0..<axis.columnCount, id: \.self) { index in
-                    let weekend = period != .day && [1, 7].contains(
-                        Calendar.current.component(.weekday, from: axis.date(atColumn: index))
-                    )
-                    Rectangle()
-                        .fill(
-                            weekend
-                                ? PlannerPalette.surface(for: colorScheme).opacity(0.7)
-                                : PlannerPalette.background(for: colorScheme)
-                        )
-                        .frame(width: axis.columnWidth, height: height)
-                        .overlay(alignment: .leading) {
-                            PlannerPalette.outline(for: colorScheme)
-                                .opacity(0.45)
-                                .frame(width: 1)
-                        }
-                }
-            }
             if period == .day {
-                timelineGridLines(height: height, includingColumnBoundaries: false)
+                PlannerPalette.background(for: colorScheme)
+                    .frame(width: axis.contentWidth, height: height)
+                timelineGridLines(height: height)
+            } else {
+                HStack(spacing: 0) {
+                    ForEach(0..<axis.columnCount, id: \.self) { index in
+                        let weekend = [1, 7].contains(
+                            Calendar.current.component(.weekday, from: axis.date(atColumn: index))
+                        )
+                        Rectangle()
+                            .fill(
+                                weekend
+                                    ? PlannerPalette.surface(for: colorScheme).opacity(0.7)
+                                    : PlannerPalette.background(for: colorScheme)
+                            )
+                            .frame(width: axis.columnWidth, height: height)
+                            .overlay(alignment: .leading) {
+                                PlannerPalette.outline(for: colorScheme)
+                                    .opacity(0.45)
+                                    .frame(width: 1)
+                            }
+                    }
+                }
             }
             currentTimeIndicator(height: height)
             ForEach(extensionPlacements) { placement in

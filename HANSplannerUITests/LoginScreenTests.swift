@@ -27,7 +27,7 @@ final class LoginScreenTests: XCTestCase {
         }
 
         let app = XCUIApplication()
-        app.launchArguments = ["--uitesting-reset-session"]
+        app.launchArguments = ["--uitesting-reset-session", "-defaultCalendarStartMinutes", "480"]
         app.launch()
         let emailField = app.textFields["login.email"]
         let passwordField = app.secureTextFields["login.password"]
@@ -95,37 +95,40 @@ final class LoginScreenTests: XCTestCase {
             if period == "day" {
                 let timelineGrid = app.scrollViews["calendar.timeline.grid"]
                 XCTAssertTrue(timelineGrid.waitForExistence(timeout: 5))
-                let hourLabels = app.staticTexts.matching(
-                    NSPredicate(
-                        format: "identifier BEGINSWITH %@",
-                        "calendar.timeline.hour."
-                    )
-                )
-                let timelineFrame = timelineGrid.frame
-                let hourLabel = try XCTUnwrap(
-                    hourLabels.allElementsBoundByIndex.first { label in
-                        let frame = label.frame
-                        return frame.width > 0
-                            && frame.height > 0
-                            && timelineFrame.contains(
-                                CGPoint(x: frame.midX, y: frame.midY)
-                            )
+                let hourLabel = app.staticTexts["calendar.timeline.hour.8"]
+                let nextHourLabel = app.staticTexts["calendar.timeline.hour.9"]
+                let quarterLabel = app.staticTexts["calendar.timeline.minute.8.15"]
+                let startTimeExpectation = XCTNSPredicateExpectation(
+                    predicate: NSPredicate { _, _ in
+                        hourLabel.exists && abs(hourLabel.frame.midX - timelineGrid.frame.minX - 12) < 2
                     },
-                    "The Day timeline should show at least one visible hour label."
+                    object: nil
                 )
-                let initialX = hourLabel.frame.minX
+                guard XCTWaiter.wait(for: [startTimeExpectation], timeout: 5) == .completed else {
+                    attachScreenshot(named: "HANSplanner Calendar Day start time")
+                    XCTFail("The configured 08:00 tick should open 12 points from the left edge.")
+                    return
+                }
+                XCTAssertEqual(hourLabel.label, "08")
+                XCTAssertTrue(quarterLabel.exists)
+                XCTAssertEqual(quarterLabel.frame.midX - hourLabel.frame.midX, 25, accuracy: 2)
+                XCTAssertTrue(nextHourLabel.exists)
+                XCTAssertEqual(nextHourLabel.frame.midX - hourLabel.frame.midX, 100, accuracy: 2)
+                let scrollProbe = app.staticTexts["calendar.timeline.hour.10"]
+                XCTAssertTrue(scrollProbe.exists)
+                let initialX = scrollProbe.frame.midX
 
                 // Swipe on the header so the gesture does not start on a draggable event.
                 let leftSwipeStart = timelineGrid.coordinate(
                     withNormalizedOffset: CGVector(dx: 0.8, dy: 0.03)
                 )
                 let leftSwipeEnd = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.2, dy: 0.03)
+                    withNormalizedOffset: CGVector(dx: 0.4, dy: 0.03)
                 )
                 leftSwipeStart.press(forDuration: 0.1, thenDragTo: leftSwipeEnd)
                 let movedLeftExpectation = XCTNSPredicateExpectation(
                     predicate: NSPredicate { _, _ in
-                        hourLabel.frame.minX < initialX - 20
+                        scrollProbe.frame.midX < initialX - 20
                     },
                     object: nil
                 )
@@ -136,7 +139,7 @@ final class LoginScreenTests: XCTestCase {
                 }
                 attachScreenshot(named: "HANSplanner Calendar Day swiped left")
 
-                let leftSwipeX = hourLabel.frame.minX
+                let leftSwipeX = scrollProbe.frame.midX
                 let rightSwipeStart = timelineGrid.coordinate(
                     withNormalizedOffset: CGVector(dx: 0.2, dy: 0.03)
                 )
@@ -146,7 +149,7 @@ final class LoginScreenTests: XCTestCase {
                 rightSwipeStart.press(forDuration: 0.1, thenDragTo: rightSwipeEnd)
                 let movedRightExpectation = XCTNSPredicateExpectation(
                     predicate: NSPredicate { _, _ in
-                        hourLabel.frame.minX > leftSwipeX + 20
+                        scrollProbe.frame.midX > leftSwipeX + 20
                     },
                     object: nil
                 )
