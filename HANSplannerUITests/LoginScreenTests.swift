@@ -128,40 +128,17 @@ final class LoginScreenTests: XCTestCase {
             return
         }
         let bookings = app.buttons.matching(identifier: "calendar.event.booking.150")
-        func hittableBooking() -> XCUIElement? {
-            let timelineFrame = timeline.frame
-            let chartFrame = CGRect(
-                x: timelineFrame.minX + 140,
-                y: timelineFrame.minY,
-                width: max(0, timelineFrame.width - 140),
-                height: timelineFrame.height
-            )
-            return bookings.allElementsBoundByIndex.first {
-                let frame = $0.frame
-                return !frame.isEmpty
-                    && chartFrame.contains(frame)
-                    && $0.isHittable
-            }
-        }
-
-        let headerLeft = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: 20))
-        let headerRight = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: 20))
-        var booking = hittableBooking()
-        for _ in 0..<30 where booking == nil {
-            headerRight.press(forDuration: 0.1, thenDragTo: headerLeft)
-            booking = hittableBooking()
-        }
-        for _ in 0..<30 where booking == nil {
-            headerLeft.press(forDuration: 0.1, thenDragTo: headerRight)
-            booking = hittableBooking()
-        }
-        let visibleBooking = try XCTUnwrap(
-            booking,
-            "Could not scroll B#150 fully into the visible timeline, clear of the fixed resource column."
+        let booking = bookings.firstMatch
+        let bookingVisible = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in booking.exists && booking.isHittable },
+            object: nil
         )
-        visibleBooking.tap()
+        guard XCTWaiter.wait(for: [bookingVisible], timeout: 30) == .completed else {
+            XCTFail("Searching for B#150 should jump to and reveal the booking.")
+            return
+        }
+        XCTAssertEqual(booking.value as? String, "Search result")
+        booking.tap()
 
         let editSchedule = app.buttons["calendar.event.editSchedule"]
         XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))

@@ -346,6 +346,7 @@ struct PlannerCalendarTimeline: View {
     let zoomScale: CGFloat
     let locale: Locale
     let isSaving: Bool
+    let highlightedSearchEventID: Int?
     let onVisibleDateChange: (Date) -> Void
     let onWindowShift: (Date) -> Void
     let onEventSelected: (PlannerCalendarEvent) -> Void
@@ -1072,6 +1073,9 @@ struct PlannerCalendarTimeline: View {
             block.event.bookingNumber.map { "calendar.event.booking.\($0)" }
                 ?? "calendar.event.\(block.event.id)"
         )
+        .accessibilityValue(
+            block.event.id == highlightedSearchEventID ? "Search result" : ""
+        )
         .overlay(alignment: .leading) {
             if !isDragging {
                 RoundedRectangle(cornerRadius: 2)
@@ -1086,6 +1090,13 @@ struct PlannerCalendarTimeline: View {
                     .fill(PlannerPalette.outline(for: colorScheme))
                     .frame(width: 4)
                     .padding(.vertical, 4)
+            }
+        }
+        .overlay {
+            if !isDragging && block.event.id == highlightedSearchEventID {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(Color.orange, lineWidth: 3)
+                    .shadow(color: .orange.opacity(0.55), radius: 5)
             }
         }
         .offset(x: x, y: block.y + translationY)

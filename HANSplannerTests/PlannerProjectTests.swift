@@ -227,6 +227,13 @@ final class PlannerProjectTests: XCTestCase {
                 )
             )
             XCTAssertEqual(decodedEvent.eventType, 1)
+            XCTAssertEqual(plannerCalendarBookingNumberSearch(" 1204 "), 1204)
+            XCTAssertNil(plannerCalendarBookingNumberSearch("0"))
+            XCTAssertNil(plannerCalendarBookingNumberSearch("1204x"))
+            XCTAssertEqual(
+                plannerCalendarFindBookingEvent([decodedEvent], bookingNumber: 1204)?.id,
+                decodedEvent.id
+            )
             XCTAssertFalse(decodedEvent.completed)
             XCTAssertTrue(decodedEvent.maintenance)
             XCTAssertEqual(decodedEvent.leadTimeMinutes, 75)
@@ -234,6 +241,15 @@ final class PlannerProjectTests: XCTestCase {
             XCTAssertEqual(decodedEvent.cleanupTimeMinutes, 20)
             XCTAssertEqual(decodedEvent.updatedAt, "2026-11-30T12:00:00.000000Z")
         }
+
+        let nonBookingEvent = try JSONDecoder().decode(
+            PlannerCalendarEventsEnvelope.self,
+            from: Data(
+                "{\"events\":[\(event.replacingOccurrences(of: "\"type\": \"1\"", with: "\"type\": \"2\""))]}"
+                    .utf8
+            )
+        ).events
+        XCTAssertNil(plannerCalendarFindBookingEvent(nonBookingEvent, bookingNumber: 1204))
     }
 
     func testDecodesCalendarResourcesFromLaravelArray() throws {

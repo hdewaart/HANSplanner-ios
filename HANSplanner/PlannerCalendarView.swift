@@ -79,6 +79,27 @@ private enum PlannerCalendarEditor: String, Identifiable {
     var id: String { rawValue }
 }
 
+func plannerCalendarBookingNumberSearch(_ query: String) -> Int? {
+    let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty,
+          value.allSatisfy(\.isNumber),
+          let number = Int(value),
+          number > 0 else {
+        return nil
+    }
+    return number
+}
+
+func plannerCalendarFindBookingEvent(
+    _ events: [PlannerCalendarEvent],
+    bookingNumber: Int
+) -> PlannerCalendarEvent? {
+    events.first {
+        $0.bookingNumber.flatMap(Int.init) == bookingNumber
+            && ($0.eventType == 1 || $0.eventType == 5)
+    }
+}
+
 func plannerCalendarEventMatchesSearch(
     _ event: PlannerCalendarEvent,
     resources: [PlannerCalendarResource],
@@ -143,6 +164,8 @@ struct PlannerCalendarView: View {
     @State private var zoomScale = plannerCalendarDefaultZoomScale
     @State private var isCalendarSearchVisible = false
     @State private var calendarSearchQuery = ""
+    @State private var highlightedSearchEventID: Int?
+    @State private var calendarSearchError: String?
     @State private var events: [PlannerCalendarEvent] = []
     @State private var resources: [PlannerCalendarResource] = []
     @State private var isLoading = false
@@ -462,6 +485,9 @@ struct PlannerCalendarView: View {
                 Task { await loadCalendar() }
             }
         }
+        .task(id: "\(calendarSearchQuery)|\(isVisible)|\(scenePhase)") {
+            await searchCalendarBooking()
+        }
         .alert(
             "Couldn’t change calendar item",
             isPresented: Binding(
@@ -611,35 +637,37 @@ struct PlannerCalendarView: View {
     }
 
     private var calendarSearchField: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField("Search events", text: $calendarSearchQuery)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($isCalendarSearchFocused)
-                .submitLabel(.search)
-                .onSubmit { isCalendarSearchFocused = false }
-                .accessibilityIdentifier("calendar.search.field")
-            if !calendarSearchQuery.isEmpty {
-                Button {
-                    calendarSearchQuery = ""
-                    isCalendarSearchFocused = true
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("Search events", text: $calendarSearchQuery)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($isCalendarSearchFocused)
+                    .submitLabel(.search)
+                    .onSubmit { isCalendarSearchFocused = false }
+                    .accessibilityIdentifier("calendar.search.field")
+                if !calendarSearchQuery.isEmpty {
+                    Button {
+                        calendarSearchQuery = ""
+                        isCalendarSearchFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityLabel("Clear calendar search")
                 }
-                .accessibilityLabel("Clear calendar search")
             }
-        }
-        .padding(12)
-        .background(
-            PlannerPalette.surface(for: colorScheme),
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
+            .padding(12)
+            .background(
+                PlannerPalette.surface(for: colorScheme),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
+            }
         }
     }
 
@@ -746,6 +774,44 @@ struct PlannerCalendarView: View {
         timelineWindowAnchor = nil
     }
 
+    private func searchCalendarBooking() async {
+        calendarSearchError = nil
+        highlightedSearchEventID = nil
+        guard let bookingNumber = plannerCalendarBookingNumberSearch(calendarSearchQuery),
+              isVisible,
+              scenePhase == .active else {
+            return
+        }
+
+        do {
+            try await Task.sleep(for: .milliseconds(500))
+            if let event = plannerCalendarFindBookingEvent(events, bookingNumber: bookingNumber) {
+                highlightedSearchEventID = event.id
+                jumpToDate(event.start)
+                return
+            }
+
+            guard let companyID = selectedCompanyID else { return }
+            let matches = try await api.getCalendarEventsByBookingNumber(
+                session: session,
+                companyID: companyID,
+                bookingNumber: bookingNumber,
+                showDeletedEvents: showDeletedEvents
+            )
+            try Task.checkCancellation()
+            guard plannerCalendarBookingNumberSearch(calendarSearchQuery) == bookingNumber,
+                  let event = plannerCalendarFindBookingEvent(matches, bookingNumber: bookingNumber) else {
+                return
+            }
+            highlightedSearchEventID = event.id
+            jumpToDate(event.start)
+        } catch is CancellationError {
+            return
+        } catch {
+            calendarSearchError = error.localizedDescription
+        }
+    }
+
     private func selectPeriod(_ newPeriod: PlannerCalendarPeriod) {
         guard period != newPeriod else { return }
         jumpToDate(visibleTimelineDate ?? selectedDate)
@@ -809,6 +875,11 @@ struct PlannerCalendarView: View {
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
+                    if let calendarSearchError {
+                        Text(calendarSearchError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
                     if isSavingCalendarEvent {
                         ProgressView("Saving calendar item…")
                             .frame(maxWidth: .infinity)
@@ -825,6 +896,7 @@ struct PlannerCalendarView: View {
                         zoomScale: zoomScale,
                         locale: locale,
                         isSaving: isSavingCalendarEvent,
+                        highlightedSearchEventID: highlightedSearchEventID,
                         onVisibleDateChange: { date in
                             let day = Calendar.current.startOfDay(for: date)
                             if Calendar.current.startOfDay(for: visibleTimelineDate ?? selectedDate) != day {
