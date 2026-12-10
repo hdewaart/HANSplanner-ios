@@ -98,22 +98,20 @@ final class LoginScreenTests: XCTestCase {
                 let hourLabel = app.staticTexts["calendar.timeline.hour.8"]
                 let nextHourLabel = app.staticTexts["calendar.timeline.hour.9"]
                 let quarterLabel = app.staticTexts["calendar.timeline.minute.8.15"]
-                let startTimeExpectation = XCTNSPredicateExpectation(
-                    predicate: NSPredicate { _, _ in
-                        hourLabel.exists && abs(hourLabel.frame.midX - timelineGrid.frame.minX - 12) < 2
-                    },
-                    object: nil
-                )
-                guard XCTWaiter.wait(for: [startTimeExpectation], timeout: 5) == .completed else {
+                let isAtStartTime = NSPredicate { _, _ in
+                    hourLabel.exists && abs(hourLabel.frame.midX - timelineGrid.frame.minX - 12) < 2
+                }
+                let startTime = XCTNSPredicateExpectation(predicate: isAtStartTime, object: nil)
+                guard XCTWaiter.wait(for: [startTime], timeout: 5) == .completed else {
                     attachScreenshot(named: "HANSplanner Calendar Day start time")
                     XCTFail("The configured 08:00 tick should open 12 points from the left edge.")
                     return
                 }
                 XCTAssertEqual(hourLabel.label, "08")
                 XCTAssertTrue(quarterLabel.exists)
-                XCTAssertEqual(quarterLabel.frame.midX - hourLabel.frame.midX, 25, accuracy: 2)
+                XCTAssertEqual(quarterLabel.frame.midX - hourLabel.frame.midX, 30, accuracy: 2)
                 XCTAssertTrue(nextHourLabel.exists)
-                XCTAssertEqual(nextHourLabel.frame.midX - hourLabel.frame.midX, 100, accuracy: 2)
+                XCTAssertEqual(nextHourLabel.frame.midX - hourLabel.frame.midX, 120, accuracy: 2)
                 let scrollProbe = app.staticTexts["calendar.timeline.hour.10"]
                 XCTAssertTrue(scrollProbe.exists)
                 let initialX = scrollProbe.frame.midX
@@ -139,17 +137,24 @@ final class LoginScreenTests: XCTestCase {
                 }
                 attachScreenshot(named: "HANSplanner Calendar Day swiped left")
 
-                let leftSwipeX = scrollProbe.frame.midX
+                calendarToday.tap()
+                let resetTime = XCTNSPredicateExpectation(predicate: isAtStartTime, object: nil)
+                guard XCTWaiter.wait(for: [resetTime], timeout: 5) == .completed else {
+                    attachScreenshot(named: "HANSplanner Calendar Day after tapping Today")
+                    XCTFail("Today should reset the Day timeline to the configured start time.")
+                    return
+                }
+
                 let rightSwipeStart = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.2, dy: 0.03)
+                    withNormalizedOffset: CGVector(dx: 0.4, dy: 0.03)
                 )
                 let rightSwipeEnd = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.8, dy: 0.03)
+                    withNormalizedOffset: CGVector(dx: 0.6, dy: 0.03)
                 )
                 rightSwipeStart.press(forDuration: 0.1, thenDragTo: rightSwipeEnd)
                 let movedRightExpectation = XCTNSPredicateExpectation(
                     predicate: NSPredicate { _, _ in
-                        scrollProbe.frame.midX > leftSwipeX + 20
+                        hourLabel.frame.midX > timelineGrid.frame.minX + 32
                     },
                     object: nil
                 )

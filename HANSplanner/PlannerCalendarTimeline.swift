@@ -110,7 +110,7 @@ struct PlannerCalendarTimelineAxis {
 
     var columnWidth: CGFloat {
         switch period {
-        case .day: 100
+        case .day: 120
         case .week: 124
         case .month: 80
         }
@@ -274,6 +274,14 @@ private struct PlannerCalendarTimelineDropTarget {
     let validationMessage: String?
 }
 
+private struct PlannerCalendarTimelineScrollTargetKey: PreferenceKey {
+    static let defaultValue: String? = nil
+
+    static func reduce(value: inout String?, nextValue: () -> String?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct PlannerCalendarTimeline: View {
     let events: [PlannerCalendarEvent]
     let resources: [PlannerCalendarResource]
@@ -291,14 +299,13 @@ struct PlannerCalendarTimeline: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @State private var activeDrag: PlannerCalendarTimelineDragState?
-    @State private var hasAppliedInitialScroll = false
     @State private var collapsedResourceGroups: Set<String> = []
     @State private var currentTime: Date?
 
-    private let resourceColumnWidth: CGFloat = 120
+    private let resourceColumnWidth: CGFloat = 140
     private let groupHeaderHeight: CGFloat = 20
     private let trackGap: CGFloat = 2
-    private let rowVerticalPadding: CGFloat = 6
+    private let rowVerticalPadding: CGFloat = 2
     private let hourLabelWidth: CGFloat = 24
 
     private var headerHeight: CGFloat {
@@ -330,14 +337,14 @@ struct PlannerCalendarTimeline: View {
         scenePhase == .active ? currentTime : nil
     }
 
-    private var liveTimePosition: CGFloat? {
+    private var liveTimeX: CGFloat? {
         guard let liveTime else { return nil }
-        return axis.nowPosition(for: liveTime)
+        return axis.nowPosition(for: liveTime).map { $0 * axis.columnWidth }
     }
 
     private var initialScrollKey: String {
         let dayStart = period == .day ? defaultStartMinutes : -1
-        return "\(period.rawValue)-\(start.timeIntervalSince1970)-\(initialScrollDate.timeIntervalSince1970)-\(dayStart)"
+        return "\(companyID ?? -1)-\(period.rawValue)-\(start.timeIntervalSince1970)-\(initialScrollDate.timeIntervalSince1970)-\(dayStart)"
     }
 
     private var rows: [PlannerCalendarTimelineRow] {
@@ -448,7 +455,10 @@ struct PlannerCalendarTimeline: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     VStack(spacing: 0) {
-                        timelineHeader
+                        ZStack(alignment: .topLeading) {
+                            timelineHeader
+                            timelineScrollTarget
+                        }
                         ForEach(visibleRows) { row in
                             timelineRow(for: row)
                         }
@@ -458,12 +468,12 @@ struct PlannerCalendarTimeline: View {
                 .accessibilityIdentifier("calendar.timeline.grid")
                 .scrollIndicators(.visible)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .onAppear {
-                    guard !hasAppliedInitialScroll else { return }
-                    scrollToInitialPosition(using: proxy)
-                }
-                .onChange(of: initialScrollKey) { _, _ in
-                    scrollToInitialPosition(using: proxy)
+                .onPreferenceChange(PlannerCalendarTimelineScrollTargetKey.self) { target in
+                    guard let target else { return }
+                    proxy.scrollTo(
+                        target,
+                        anchor: period == .day ? .topLeading : UnitPoint(x: -0.06, y: 0)
+                    )
                 }
             }
 
@@ -500,19 +510,24 @@ struct PlannerCalendarTimeline: View {
     private func timelineGridLines(height: CGFloat) -> some View {
         let subdivisions = period == .day ? 4 : 1
         let tickCount = axis.columnCount * subdivisions
+        let nowX = liveTimeX
         return Canvas { context, size in
             for tick in 0...tickCount {
                 let isColumnBoundary = tick % subdivisions == 0
                 let x = CGFloat(tick) * axis.columnWidth / CGFloat(subdivisions)
-                var path = Path()
-                path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: size.height))
                 context.stroke(
-                    path,
+                    verticalLine(x: x, height: size.height),
                     with: .color(
                         PlannerPalette.outline(for: colorScheme)
-                            .opacity(isColumnBoundary ? 0.45 : 0.2)
+                            .opacity(isColumnBoundary ? 1 : 0.45)
                     ),
+                    lineWidth: 1
+                )
+            }
+            if let nowX {
+                context.stroke(
+                    verticalLine(x: nowX, height: size.height),
+                    with: .color(PlannerPalette.calendarNowIndicator),
                     lineWidth: 1
                 )
             }
@@ -521,15 +536,11 @@ struct PlannerCalendarTimeline: View {
         .allowsHitTesting(false)
     }
 
-    @ViewBuilder
-    private func currentTimeIndicator(height: CGFloat) -> some View {
-        if let position = liveTimePosition {
-            Rectangle()
-                .fill(PlannerPalette.calendarNowIndicator)
-                .frame(width: 1, height: height)
-                .offset(x: axis.columnWidth * position)
-                .accessibilityHidden(true)
-        }
+    private func verticalLine(x: CGFloat, height: CGFloat) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: x, y: 0))
+        path.addLine(to: CGPoint(x: x, y: height))
+        return path
     }
 
     private func currentTimeLabel(_ date: Date) -> String {
@@ -539,12 +550,17 @@ struct PlannerCalendarTimeline: View {
         return formatter.string(from: date)
     }
 
-    private func scrollToInitialPosition(using proxy: ScrollViewProxy) {
-        proxy.scrollTo(
-            "calendar.timeline.initial",
-            anchor: period == .day ? .topLeading : UnitPoint(x: -0.06, y: 0)
-        )
-        hasAppliedInitialScroll = true
+    private var timelineScrollTarget: some View {
+        let target = initialScrollKey
+        return HStack(spacing: 0) {
+            Color.clear.frame(width: initialScrollTargetX, height: 1)
+            Color.clear
+                .frame(width: 1, height: 1)
+                .id(target)
+                .preference(key: PlannerCalendarTimelineScrollTargetKey.self, value: target)
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 
     private var initialScrollTargetX: CGFloat {
@@ -593,21 +609,11 @@ struct PlannerCalendarTimeline: View {
         }
         .background(PlannerPalette.calendarTimelineHeaderBackground(for: colorScheme))
         .overlay(alignment: .topLeading) {
-            Color.clear
-                .frame(width: 1, height: 1)
-                .id("calendar.timeline.initial")
-                .padding(.leading, initialScrollTargetX)
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
-        }
-        .overlay(alignment: .topLeading) {
-            if let position = liveTimePosition, let liveTime {
-                let nowX = axis.columnWidth * position
+            if let nowX = liveTimeX, let liveTime {
                 let labelX = min(
                     max(nowX - 18, 0),
                     max(0, axis.contentWidth - 36)
                 )
-                currentTimeIndicator(height: headerHeight)
                 Text(currentTimeLabel(liveTime))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(Color.white)
@@ -691,12 +697,11 @@ struct PlannerCalendarTimeline: View {
 
                 label
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(PlannerPalette.primary)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
             }
             .padding(.horizontal, 6)
             .frame(width: resourceColumnWidth, height: groupHeaderHeight, alignment: .leading)
-            .background(PlannerPalette.calendarGroupHeaderBackground(for: colorScheme))
         case let .resource(resource, rowEvents):
             resourceLabelBadge(
                 plannerCalendarResourceNameText(resource),
@@ -707,7 +712,7 @@ struct PlannerCalendarTimeline: View {
                 height: rowHeight(for: rowEvents),
                 alignment: .topLeading
             )
-            .background(PlannerPalette.background(for: colorScheme))
+            .allowsHitTesting(false)
         case let .unassigned(rowEvents):
             resourceLabelBadge(
                 Text("Unassigned"),
@@ -718,7 +723,7 @@ struct PlannerCalendarTimeline: View {
                 height: rowHeight(for: rowEvents),
                 alignment: .topLeading
             )
-            .background(PlannerPalette.background(for: colorScheme))
+            .allowsHitTesting(false)
         }
     }
 
@@ -728,7 +733,6 @@ struct PlannerCalendarTimeline: View {
             .foregroundStyle(Color.primary.opacity(0.6))
             .lineLimit(1)
             .truncationMode(.tail)
-            .frame(maxWidth: resourceColumnWidth - 12, alignment: .leading)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(fill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -773,7 +777,6 @@ struct PlannerCalendarTimeline: View {
                 Rectangle().fill(PlannerPalette.background(for: colorScheme))
                 timelineGridLines(height: groupHeaderHeight)
                 Rectangle().fill(PlannerPalette.calendarGroupHeaderBackground(for: colorScheme))
-                currentTimeIndicator(height: groupHeaderHeight)
             }
             .frame(height: groupHeaderHeight)
             .overlay(alignment: .bottom) {
@@ -839,7 +842,6 @@ struct PlannerCalendarTimeline: View {
                     }
                 }
             }
-            currentTimeIndicator(height: height)
             ForEach(extensionPlacements) { placement in
                 extensionBandView(placement.band, event: placement.event)
                     .frame(width: placement.width, height: placement.height)
@@ -914,7 +916,7 @@ struct PlannerCalendarTimeline: View {
         }
         .frame(width: axis.contentWidth, height: height, alignment: .topLeading)
         .overlay(alignment: .bottom) {
-            PlannerPalette.outline(for: colorScheme).opacity(0.6).frame(height: 1)
+            PlannerPalette.outline(for: colorScheme).frame(height: 1)
         }
         .zIndex(isDraggingFromRow ? 2 : 0)
     }
@@ -1407,11 +1409,14 @@ struct PlannerCalendarTimeline: View {
             trackOffsets.append(nextOffset)
             nextOffset += height + trackGap
         }
+        let contentBottom = nextOffset - trackGap
+        let rowCenterOffset = (rowHeight(contentBottom: contentBottom) - contentBottom - rowVerticalPadding) / 2
         return placements.map { placement in
             PlannerCalendarTimelineBlock(
                 event: placement.event,
                 x: placement.x,
-                y: trackOffsets[placement.track],
+                y: rowCenterOffset + trackOffsets[placement.track]
+                    + (trackHeights[placement.track] - placement.height) / 2,
                 width: placement.width,
                 height: placement.height
             )
@@ -1421,7 +1426,11 @@ struct PlannerCalendarTimeline: View {
     private func rowHeight(for rowEvents: [PlannerCalendarEvent]) -> CGFloat {
         let blocks = timelineBlocks(for: rowEvents)
         let contentBottom = blocks.map { $0.y + $0.height }.max() ?? 0
-        return max(60, contentBottom + rowVerticalPadding)
+        return rowHeight(contentBottom: contentBottom)
+    }
+
+    private func rowHeight(contentBottom: CGFloat) -> CGFloat {
+        max(plannerCalendarEventHeight(for: nil) + 2 * rowVerticalPadding, contentBottom + rowVerticalPadding)
     }
 
     private func eventHeight(for event: PlannerCalendarEvent) -> CGFloat {
