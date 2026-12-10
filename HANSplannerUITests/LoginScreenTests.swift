@@ -59,9 +59,16 @@ final class LoginScreenTests: XCTestCase {
         let zoomOut = app.buttons["calendar.zoomOut"]
         let zoomReset = app.buttons["calendar.zoomReset"]
         let zoomIn = app.buttons["calendar.zoomIn"]
+        revealCalendarZoomControls(in: app)
         XCTAssertTrue(zoomOut.waitForExistence(timeout: 5))
         XCTAssertTrue(zoomReset.waitForExistence(timeout: 5))
         XCTAssertTrue(zoomIn.waitForExistence(timeout: 5))
+        XCTAssertEqual(
+            app.buttons["calendar.period.month"].frame.midY,
+            zoomOut.frame.midY,
+            accuracy: 2,
+            "The period selector and zoom controls should share one row."
+        )
         XCTAssertFalse(zoomReset.isEnabled)
 
         zoomOut.tap()
@@ -104,11 +111,24 @@ final class LoginScreenTests: XCTestCase {
         let searchField = app.textFields["calendar.search.field"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5))
         searchField.tap()
-        searchField.typeText("150")
+        searchField.typeText("150\n")
+        let keyboardDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in !app.keyboards.firstMatch.exists },
+            object: nil
+        )
+        guard XCTWaiter.wait(for: [keyboardDismissed], timeout: 5) == .completed else {
+            XCTFail("Submitting the booking search should dismiss the keyboard.")
+            return
+        }
+        XCTAssertEqual(searchField.value as? String, "150")
 
         let timeline = app.scrollViews["calendar.timeline.grid"]
-        XCTAssertTrue(timeline.waitForExistence(timeout: 10))
+        guard timeline.waitForExistence(timeout: 10) else {
+            XCTFail("No calendar timeline after searching for 150 in the selected month.")
+            return
+        }
         let zoomOut = app.buttons["calendar.zoomOut"]
+        revealCalendarZoomControls(in: app)
         zoomOut.tap()
         zoomOut.tap()
 
@@ -117,13 +137,17 @@ final class LoginScreenTests: XCTestCase {
             bookings.allElementsBoundByIndex.first { $0.isHittable }
         }
 
+        let headerLeft = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: 20))
+        let headerRight = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: 20))
         var booking = hittableBooking()
         for _ in 0..<10 where booking == nil {
-            timeline.swipeLeft()
+            headerRight.press(forDuration: 0.1, thenDragTo: headerLeft)
             booking = hittableBooking()
         }
         for _ in 0..<20 where booking == nil {
-            timeline.swipeRight()
+            headerLeft.press(forDuration: 0.1, thenDragTo: headerRight)
             booking = hittableBooking()
         }
         let visibleBooking = try XCTUnwrap(booking, "Could not find a tappable B#150 in the selected month.")
@@ -152,6 +176,14 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [editorDismissed], timeout: 30), .completed)
         XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))
         XCTAssertTrue(bookingReference.exists)
+    }
+
+    private func revealCalendarZoomControls(in app: XCUIApplication) {
+        let controls = app.scrollViews["calendar.controls"]
+        let zoomIn = app.buttons["calendar.zoomIn"]
+        for _ in 0..<3 where !zoomIn.isHittable {
+            controls.swipeLeft()
+        }
     }
 
     private func signInToDemoCalendar() throws -> XCUIApplication {

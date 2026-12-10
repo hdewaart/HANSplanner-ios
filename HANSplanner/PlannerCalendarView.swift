@@ -229,93 +229,13 @@ struct PlannerCalendarView: View {
     var body: some View {
         NavigationStack(path: $navigationPath) {
             VStack(spacing: 12) {
-                dateControls
-                    .padding(.horizontal, 16)
+                calendarControls
 
                 if isCalendarSearchVisible {
                     calendarSearchField
                         .padding(.horizontal, 16)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
-
-                HStack(spacing: 0) {
-                    ForEach(PlannerCalendarPeriod.allCases) { value in
-                        Button {
-                            period = value
-                        } label: {
-                            Text(LocalizedStringKey(value.title))
-                                .font(.body.weight(period == value ? .semibold : .regular))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
-                                .frame(minHeight: 44)
-                                .background {
-                                    Capsule().fill(
-                                        period == value
-                                            ? Color(uiColor: .secondarySystemFill)
-                                            : Color.clear
-                                    )
-                                }
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .contentShape(Rectangle())
-                        .foregroundStyle(.primary)
-                        .accessibilityIdentifier("calendar.period.\(value.rawValue)")
-                        .accessibilityAddTraits(period == value ? .isSelected : [])
-                    }
-                }
-                .padding(4)
-                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                .padding(.horizontal, 16)
-
-                HStack(spacing: 8) {
-                    Spacer()
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            zoomScale = plannerCalendarZoomScale(
-                                current: zoomScale,
-                                action: .zoomOut
-                            )
-                        }
-                    } label: {
-                        Image(systemName: "minus.magnifyingglass")
-                            .frame(width: 36, height: 36)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Zoom out")
-                    .accessibilityIdentifier("calendar.zoomOut")
-                    .disabled(zoomScale <= plannerCalendarMinimumZoomScale + 0.1)
-
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            zoomScale = plannerCalendarDefaultZoomScale
-                        }
-                    } label: {
-                        Image(systemName: "arrow.counterclockwise")
-                            .frame(width: 36, height: 36)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Reset zoom")
-                    .accessibilityIdentifier("calendar.zoomReset")
-                    .disabled(zoomScale == plannerCalendarDefaultZoomScale)
-
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            zoomScale = plannerCalendarZoomScale(
-                                current: zoomScale,
-                                action: .zoomIn
-                            )
-                        }
-                    } label: {
-                        Image(systemName: "plus.magnifyingglass")
-                            .frame(width: 36, height: 36)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Zoom in")
-                    .accessibilityIdentifier("calendar.zoomIn")
-                    .disabled(zoomScale >= plannerCalendarMaximumZoomScale - 0.1)
-                }
-                .padding(.horizontal, 16)
 
                 eventContent
             }
@@ -684,6 +604,8 @@ struct PlannerCalendarView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($isCalendarSearchFocused)
+                .submitLabel(.search)
+                .onSubmit { isCalendarSearchFocused = false }
                 .accessibilityIdentifier("calendar.search.field")
             if !calendarSearchQuery.isEmpty {
                 Button {
@@ -707,44 +629,100 @@ struct PlannerCalendarView: View {
         }
     }
 
-    private var dateControls: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                Button {
-                    selectedDate = period.advance(selectedDate, by: -1)
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .frame(width: 36, height: 36)
-                }
-                .accessibilityLabel("Previous period")
-                .accessibilityIdentifier("calendar.previous")
+    private var calendarControls: some View {
+        VStack(spacing: 4) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 4) {
+                    calendarControlButton("Previous period", icon: "chevron.left", id: "calendar.previous") {
+                        selectedDate = period.advance(selectedDate, by: -1)
+                    }
 
-                Spacer(minLength: 0)
-                Text(rangeTitle)
-                    .font(.headline)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .multilineTextAlignment(.center)
-                Spacer(minLength: 0)
+                    Button {
+                        selectedDate = Date()
+                    } label: {
+                        Text("Today")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("calendar.today")
 
-                Button {
-                    selectedDate = period.advance(selectedDate, by: 1)
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .frame(width: 36, height: 36)
+                    calendarControlButton("Next period", icon: "chevron.right", id: "calendar.next") {
+                        selectedDate = period.advance(selectedDate, by: 1)
+                    }
+
+                    HStack(spacing: 0) {
+                        ForEach(PlannerCalendarPeriod.allCases) { value in
+                            Button {
+                                period = value
+                            } label: {
+                                Text(LocalizedStringKey(value.title))
+                                    .font(.subheadline.weight(period == value ? .semibold : .regular))
+                                    .padding(.horizontal, 8)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .background {
+                                        if period == value {
+                                            Capsule()
+                                                .fill(Color(uiColor: .secondarySystemFill))
+                                                .padding(3)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("calendar.period.\(value.rawValue)")
+                            .accessibilityAddTraits(period == value ? .isSelected : [])
+                        }
+                    }
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+
+                    calendarControlButton("Zoom out", icon: "minus.magnifyingglass", id: "calendar.zoomOut") {
+                        changeZoom(.zoomOut)
+                    }
+                    .disabled(zoomScale <= plannerCalendarMinimumZoomScale + 0.1)
+
+                    calendarControlButton("Reset zoom", icon: "arrow.counterclockwise", id: "calendar.zoomReset") {
+                        changeZoom(.reset)
+                    }
+                    .disabled(zoomScale == plannerCalendarDefaultZoomScale)
+
+                    calendarControlButton("Zoom in", icon: "plus.magnifyingglass", id: "calendar.zoomIn") {
+                        changeZoom(.zoomIn)
+                    }
+                    .disabled(zoomScale >= plannerCalendarMaximumZoomScale - 0.1)
                 }
-                .accessibilityLabel("Next period")
-                .accessibilityIdentifier("calendar.next")
+                .padding(.horizontal, 8)
             }
+            .scrollIndicators(.hidden)
+            .accessibilityIdentifier("calendar.controls")
 
-            HStack {
-                Button("Today") {
-                    selectedDate = Date()
-                }
+            Text(rangeTitle)
                 .font(.subheadline.weight(.semibold))
-                .accessibilityIdentifier("calendar.today")
-                Spacer()
-            }
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 16)
+        }
+    }
+
+    private func calendarControlButton(
+        _ label: LocalizedStringKey,
+        icon: String,
+        id: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    private func changeZoom(_ action: PlannerCalendarZoomAction) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            zoomScale = plannerCalendarZoomScale(current: zoomScale, action: action)
         }
     }
 
