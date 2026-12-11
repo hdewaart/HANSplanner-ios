@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import UIKit
 
@@ -362,11 +363,26 @@ private struct LoginView: View {
                 if case .twoFactorRequired = error {
                     needsTwoFactor = true
                 }
-                errorMessage = error.localizedDescription
+                errorMessage = loginErrorDescription(for: error)
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = loginErrorDescription(for: error)
             }
         }
+    }
+
+    private func loginErrorDescription(for error: Error) -> String {
+        let description = error.localizedDescription
+        guard ProcessInfo.processInfo.arguments.contains("--uitesting-reset-session") else {
+            return description
+        }
+
+        let nsError = error as NSError
+        guard nsError.domain == NSURLErrorDomain else {
+            return description
+        }
+
+        let host = PlannerAPI.baseURL.host ?? "unknown"
+        return "\(description) [\(nsError.domain) \(nsError.code); host \(host)]"
     }
 }
 
