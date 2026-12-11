@@ -255,13 +255,19 @@ struct PlannerCalendarView: View {
     }
 
     private var visibleEvents: [PlannerCalendarEvent] {
-        return resourceVisibleEvents.filter { event in
+        var filteredEvents = resourceVisibleEvents.filter { event in
             plannerCalendarEventMatchesSearch(
                 event,
                 resources: resources,
                 query: calendarSearchQuery
             )
         }
+        if let searchedBookingEvent,
+           plannerCalendarBookingNumberSearch(calendarSearchQuery) != nil,
+           !filteredEvents.contains(where: { $0.id == searchedBookingEvent.id }) {
+            filteredEvents.append(searchedBookingEvent)
+        }
+        return filteredEvents
     }
 
     var body: some View {
