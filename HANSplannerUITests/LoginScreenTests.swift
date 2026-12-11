@@ -237,7 +237,7 @@ final class LoginScreenTests: XCTestCase {
 
         let calendarToday = app.buttons["calendar.today"]
         if !calendarToday.waitForExistence(timeout: 15) {
-            let verificationCodeField = app.textFields["login.verificationCode"]
+            let verificationCodeField = app.secureTextFields["login.verificationCode"]
             if verificationCodeField.waitForExistence(timeout: 5) {
                 guard
                     let secret = environment["HANSPLANNER_DEMO_2FA_SECRET"],

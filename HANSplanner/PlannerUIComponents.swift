@@ -140,6 +140,7 @@ struct PlannerOutlinedTextField: View {
     var lineLimit: ClosedRange<Int>? = nil
     var contentType: UITextContentType? = nil
     var accessibilityIdentifier: String? = nil
+    var isSecure = false
 
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isFocused: Bool
@@ -177,7 +178,9 @@ struct PlannerOutlinedTextField: View {
 
     @ViewBuilder
     private var input: some View {
-        if let lineLimit {
+        if isSecure {
+            SecureField(title, text: $text)
+        } else if let lineLimit {
             TextField(title, text: $text, axis: axis)
                 .lineLimit(lineLimit)
         } else {

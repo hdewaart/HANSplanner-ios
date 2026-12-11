@@ -295,7 +295,8 @@ private struct LoginView: View {
                                 keyboardType: useRecoveryCode ? .default : .numberPad,
                                 capitalization: .never,
                                 contentType: useRecoveryCode ? nil : .oneTimeCode,
-                                accessibilityIdentifier: "login.verificationCode"
+                                accessibilityIdentifier: "login.verificationCode",
+                                isSecure: true
                             )
                             .onChange(of: useRecoveryCode) { _, _ in
                                 verificationCode = ""
