@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       test_scope:
-        description: Tests to run (booking-search-b150 opens and saves protected demo booking B#150)
+        description: Tests to run (project-search-100 opens and saves the protected demo booking for project 100)
         type: choice
         default: full
         options:
           - full
           - day-view-only
-          - booking-search-b150
+          - project-search-100
       use_release:
         description: Run the UI tests against hansplanner.com instead of dev.hansplanner.com
         type: boolean
@@ -82,11 +82,11 @@ jobs:
           }
           trap stop_recording EXIT
           day_view_test="HANSplannerUITests/LoginScreenTests/testDemoLoginOpensDayView"
-          booking_search_test="HANSplannerUITests/LoginScreenTests/testCalendarSearchFindsBooking150"
+          project_search_test="HANSplannerUITests/LoginScreenTests/testCalendarSearchFindsProject100"
           if [ "$TEST_SCOPE" = "day-view-only" ]; then
             test_filter="-only-testing:$day_view_test"
-          elif [ "$TEST_SCOPE" = "booking-search-b150" ]; then
-            test_filter="-only-testing:$booking_search_test"
+          elif [ "$TEST_SCOPE" = "project-search-100" ]; then
+            test_filter="-only-testing:$project_search_test"
           else
             test_filter="-skip-testing:$day_view_test"
           fi

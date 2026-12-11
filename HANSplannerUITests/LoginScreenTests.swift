@@ -102,7 +102,7 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertFalse(zoomOut.isEnabled)
     }
 
-    func testCalendarSearchFindsBooking150() throws {
+    func testCalendarSearchFindsProject100() throws {
         let app = try signInToDemoCalendar()
         let monthButton = app.buttons["calendar.period.month"]
         XCTAssertTrue(monthButton.waitForExistence(timeout: 5))
@@ -114,7 +114,7 @@ final class LoginScreenTests: XCTestCase {
         let searchField = app.textFields["calendar.search.field"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5))
         searchField.tap()
-        searchField.typeText("150")
+        searchField.typeText("100")
         let keyboardSearchButton = app.keyboards.buttons.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "search")
         ).firstMatch
@@ -128,36 +128,37 @@ final class LoginScreenTests: XCTestCase {
             object: nil
         )
         guard XCTWaiter.wait(for: [keyboardDismissed], timeout: 5) == .completed else {
-            XCTFail("Submitting the booking search should dismiss the keyboard.")
+            XCTFail("Submitting the project search should dismiss the keyboard.")
             return
         }
-        XCTAssertEqual(searchField.value as? String, "150")
+        XCTAssertEqual(searchField.value as? String, "100")
 
         let timeline = app.scrollViews["calendar.timeline.grid"]
         guard timeline.waitForExistence(timeout: 10) else {
-            XCTFail("No calendar timeline after searching for 150 in the selected month.")
+            XCTFail("No calendar timeline after searching for project 100.")
             return
         }
-        let bookings = app.buttons.matching(identifier: "calendar.event.booking.150")
-        let booking = bookings.firstMatch
-        let bookingVisible = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in booking.exists && booking.isHittable },
+        let searchResult = app.buttons.matching(
+            NSPredicate(format: "value == %@", "Search result")
+        ).firstMatch
+        let searchResultVisible = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in searchResult.exists && searchResult.isHittable },
             object: nil
         )
-        guard XCTWaiter.wait(for: [bookingVisible], timeout: 30) == .completed else {
-            XCTFail("Searching for B#150 should jump to and reveal the booking.")
+        guard XCTWaiter.wait(for: [searchResultVisible], timeout: 30) == .completed else {
+            XCTFail("Searching for project 100 should jump to and reveal its booking.")
             return
         }
-        XCTAssertEqual(booking.value as? String, "Search result")
-        booking.tap()
+        searchResult.tap()
 
         let editSchedule = app.buttons["calendar.event.editSchedule"]
         XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))
         XCTAssertFalse(
-            app.buttons["calendar.event.booking.150"].exists,
+            searchResult.exists,
             "The booking event should be replaced by its detail screen after tapping."
         )
-        XCTAssertTrue(app.staticTexts["Booking number"].exists)
+        XCTAssertTrue(app.staticTexts["Project number"].exists)
+        XCTAssertTrue(app.staticTexts["100"].exists)
 
         editSchedule.tap()
         let saveSchedule = app.buttons["calendar.event.saveSchedule"]
