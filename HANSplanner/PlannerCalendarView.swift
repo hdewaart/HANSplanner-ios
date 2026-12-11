@@ -886,6 +886,21 @@ struct PlannerCalendarView: View {
                     end: end,
                     showDeletedEvents: showDeletedEvents
                 )
+            } else if let bookingNumber = plannerCalendarBookingNumberSearch(query) {
+                fetchedEvents = try await api.getCalendarEventsByBookingNumber(
+                    session: session,
+                    companyID: companyID,
+                    bookingNumber: bookingNumber,
+                    showDeletedEvents: showDeletedEvents
+                )
+                if fetchedEvents.isEmpty {
+                    fetchedEvents = try await api.getCalendarEventsBySearch(
+                        session: session,
+                        companyID: companyID,
+                        query: query,
+                        showDeletedEvents: showDeletedEvents
+                    )
+                }
             } else {
                 fetchedEvents = try await api.getCalendarEventsBySearch(
                     session: session,
