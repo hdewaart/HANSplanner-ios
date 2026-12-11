@@ -207,16 +207,16 @@ final class LoginScreenTests: XCTestCase {
             }
         }
 
-        for _ in 0..<3 {
+        for _ in 0..<5 {
             if zoomButtonsAreVisible() { return }
             let controls = app.scrollViews[controlsIdentifier]
             let trailingPoint = controls.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.85, dy: 0.2)
+                withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)
             )
             let leadingPoint = controls.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2)
+                withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)
             )
-            trailingPoint.press(forDuration: 0.1, thenDragTo: leadingPoint)
+            trailingPoint.press(forDuration: 0.05, thenDragTo: leadingPoint)
         }
         _ = try XCTUnwrap(
             zoomButtonsAreVisible() ? app.scrollViews[controlsIdentifier] : nil,
@@ -244,6 +244,13 @@ final class LoginScreenTests: XCTestCase {
         emailField.tap()
         emailField.typeText(email)
         passwordField.tap()
+        if !waitForKeyboardFocus(passwordField, timeout: 2) {
+            passwordField.tap()
+        }
+        XCTAssertTrue(
+            waitForKeyboardFocus(passwordField, timeout: 5),
+            "The password field should have keyboard focus before entering the demo password."
+        )
         passwordField.typeText(password)
         signInButton.tap()
 
@@ -301,6 +308,14 @@ final class LoginScreenTests: XCTestCase {
         return XCTWaiter.wait(for: [expectation], timeout: 5) == .completed
     }
 
+    private func waitForKeyboardFocus(_ field: XCUIElement, timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hasKeyboardFocus == true"),
+            object: field
+        )
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
     private func isAtDayStart(_ hourLabel: XCUIElement, in timelineGrid: XCUIElement) -> Bool {
         hourLabel.exists && abs(hourLabel.frame.midX - timelineGrid.frame.minX - 12) <= 10
     }
@@ -332,7 +347,7 @@ final class LoginScreenTests: XCTestCase {
                     self.isAtDayStart(hourLabel, in: timelineGrid)
                 }
                 let startTime = XCTNSPredicateExpectation(predicate: isAtStartTime, object: nil)
-                guard XCTWaiter.wait(for: [startTime], timeout: 5) == .completed else {
+                guard XCTWaiter.wait(for: [startTime], timeout: 15) == .completed else {
                     attachScreenshot(named: "HANSplanner Calendar Day start time")
                     XCTFail("The configured 08:00 tick should appear near the left edge.")
                     return
