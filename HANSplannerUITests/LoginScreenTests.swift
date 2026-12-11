@@ -1,6 +1,14 @@
+import CryptoKit
 import XCTest
 
 final class LoginScreenTests: XCTestCase {
+    func testTOTPCodeMatchesRFC6238SHA1Vector() throws {
+        let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+        let code = try generateTOTPCode(secret: secret, date: Date(timeIntervalSince1970: 59))
+
+        XCTAssertEqual(code, "287082")
+    }
+
     func testLoginScreenLaunchesInSimulator() {
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting-reset-session"]
@@ -224,11 +232,12 @@ final class LoginScreenTests: XCTestCase {
             let verificationCodeField = app.textFields["login.verificationCode"]
             if verificationCodeField.waitForExistence(timeout: 5) {
                 guard
-                    let code = environment["HANSPLANNER_DEMO_2FA_CODE"],
-                    !code.isEmpty
+                    let secret = environment["HANSPLANNER_DEMO_2FA_SECRET"],
+                    !secret.isEmpty
                 else {
-                    throw XCTSkip("Configure HANSPLANNER_DEMO_2FA_CODE to test this account's two-factor login.")
+                    throw XCTSkip("Configure HANSPLANNER_DEMO_2FA_SECRET to test this account's two-factor login.")
                 }
+                let code = try generateTOTPCode(secret: secret)
                 verificationCodeField.tap()
                 verificationCodeField.typeText(code)
                 signInButton.tap()
@@ -555,5 +564,48 @@ final class LoginScreenTests: XCTestCase {
             .completed,
             "The Save Password prompt should be dismissed before calendar interaction."
         )
+    }
+
+    private func generateTOTPCode(secret: String, date: Date = Date()) throws -> String {
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+        var secretBytes: [UInt8] = []
+        var buffer: UInt32 = 0
+        var bitCount = 0
+
+        for character in secret.uppercased() where character != "=" && !character.isWhitespace {
+            guard let value = alphabet.firstIndex(of: character) else {
+                throw TOTPError.invalidSecret
+            }
+            buffer = (buffer << 5) | UInt32(value)
+            bitCount += 5
+            if bitCount >= 8 {
+                bitCount -= 8
+                secretBytes.append(UInt8((buffer >> bitCount) & 0xff))
+                buffer &= (1 << bitCount) - 1
+            }
+        }
+
+        guard !secretBytes.isEmpty else {
+            throw TOTPError.invalidSecret
+        }
+
+        let counter = UInt64(date.timeIntervalSince1970 / 30)
+        var message = [UInt8](repeating: 0, count: 8)
+        for index in 0..<message.count {
+            message[message.count - index - 1] = UInt8((counter >> (index * 8)) & 0xff)
+        }
+
+        let key = SymmetricKey(data: Data(secretBytes))
+        let digest = Array(HMAC<Insecure.SHA1>.authenticationCode(for: Data(message), using: key))
+        let offset = Int(digest[digest.count - 1] & 0x0f)
+        let truncatedCode = (UInt32(digest[offset] & 0x7f) << 24)
+            | (UInt32(digest[offset + 1]) << 16)
+            | (UInt32(digest[offset + 2]) << 8)
+            | UInt32(digest[offset + 3])
+        return String(format: "%06u", truncatedCode % 1_000_000)
+    }
+
+    private enum TOTPError: Error {
+        case invalidSecret
     }
 }

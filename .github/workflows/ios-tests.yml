@@ -40,7 +40,7 @@ jobs:
           TEST_SCOPE: ${{ inputs.test_scope || 'full' }}
           HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL || '' }}
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
-          HANSPLANNER_DEMO_2FA_CODE: ${{ secrets.HANSPLANNER_DEMO_2FA_CODE || '' }}
+          HANSPLANNER_DEMO_2FA_SECRET: ${{ secrets.HANSPLANNER_DEMO_2FA_SECRET || '' }}
         run: |
           simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ { print $2; exit }')"
           if [ -z "$simulator_id" ]; then
@@ -50,7 +50,7 @@ jobs:
           xcrun simctl boot "$simulator_id" 2>/dev/null || true
           xcrun simctl bootstatus "$simulator_id" -b
           xcrun simctl ui "$simulator_id" appearance dark
-          for variable in HANSPLANNER_DEMO_EMAIL HANSPLANNER_DEMO_PASSWORD HANSPLANNER_DEMO_2FA_CODE; do
+          for variable in HANSPLANNER_DEMO_EMAIL HANSPLANNER_DEMO_PASSWORD HANSPLANNER_DEMO_2FA_SECRET; do
             value="${!variable:-}"
             if [ -n "$value" ]; then
               xcrun simctl spawn "$simulator_id" launchctl setenv "$variable" "$value"
