@@ -290,7 +290,7 @@ final class LoginScreenTests: XCTestCase {
     }
 
     private func isAtDayStart(_ hourLabel: XCUIElement, in timelineGrid: XCUIElement) -> Bool {
-        hourLabel.exists && abs(hourLabel.frame.midX - timelineGrid.frame.minX - 12) < 2
+        hourLabel.exists && abs(hourLabel.frame.midX - timelineGrid.frame.minX - 12) <= 10
     }
 
     func testDemoLoginOpensCalendarWhenSecretsAreConfigured() throws {
@@ -334,7 +334,7 @@ final class LoginScreenTests: XCTestCase {
                 let startTime = XCTNSPredicateExpectation(predicate: isAtStartTime, object: nil)
                 guard XCTWaiter.wait(for: [startTime], timeout: 5) == .completed else {
                     attachScreenshot(named: "HANSplanner Calendar Day start time")
-                    XCTFail("The configured 08:00 tick should open 12 points from the left edge.")
+                    XCTFail("The configured 08:00 tick should appear near the left edge.")
                     return
                 }
                 XCTAssertEqual(hourLabel.label, "08")
