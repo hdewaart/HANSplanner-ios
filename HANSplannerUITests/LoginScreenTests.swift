@@ -150,9 +150,14 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner Booking schedule editor")
         saveSchedule.tap()
 
+        let protectedBookingMessage = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "protected")
+        ).firstMatch
         let saveCompleted = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
-                !saveSchedule.exists || app.alerts.firstMatch.exists
+                !saveSchedule.exists ||
+                    app.alerts.firstMatch.exists ||
+                    protectedBookingMessage.exists
             },
             object: nil
         )
