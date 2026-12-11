@@ -828,7 +828,6 @@ struct PlannerCalendarView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, 16)
-                .accessibilityIdentifier("calendar.range.title")
         }
     }
 
