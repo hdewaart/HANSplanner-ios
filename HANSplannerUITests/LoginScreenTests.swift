@@ -186,26 +186,38 @@ final class LoginScreenTests: XCTestCase {
     }
 
     private func revealCalendarZoomControls(in app: XCUIApplication) throws {
-        let controls = app.scrollViews["calendar.controls"]
-        _ = try XCTUnwrap(controls.waitForExistence(timeout: 5) ? controls : nil, "The calendar controls row should exist.")
-        let zoomButtons = ["calendar.zoomOut", "calendar.zoomReset", "calendar.zoomIn"].map {
-            app.buttons[$0]
-        }
+        let controlsIdentifier = "calendar.controls"
+        _ = try XCTUnwrap(
+            app.scrollViews[controlsIdentifier].waitForExistence(timeout: 5)
+                ? app.scrollViews[controlsIdentifier]
+                : nil,
+            "The calendar controls row should exist."
+        )
+        let zoomButtonIdentifiers = [
+            "calendar.zoomOut",
+            "calendar.zoomReset",
+            "calendar.zoomIn"
+        ]
         func zoomButtonsAreVisible() -> Bool {
-            let viewport = controls.frame
-            return zoomButtons.allSatisfy { button in
-                guard button.exists else { return false }
-                let frame = button.frame
-                return !frame.isEmpty && viewport.contains(frame)
+            zoomButtonIdentifiers.allSatisfy { identifier in
+                let button = app.buttons[identifier]
+                return button.exists && button.isHittable
             }
         }
 
         for _ in 0..<3 {
             if zoomButtonsAreVisible() { return }
-            controls.swipeLeft()
+            let controls = app.scrollViews[controlsIdentifier]
+            let trailingPoint = controls.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.85, dy: 0.2)
+            )
+            let leadingPoint = controls.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2)
+            )
+            trailingPoint.press(forDuration: 0.1, thenDragTo: leadingPoint)
         }
         _ = try XCTUnwrap(
-            zoomButtonsAreVisible() ? controls : nil,
+            zoomButtonsAreVisible() ? app.scrollViews[controlsIdentifier] : nil,
             "The zoom buttons should be visible after scrolling the calendar controls row."
         )
     }
@@ -316,7 +328,9 @@ final class LoginScreenTests: XCTestCase {
             periodButton.tap()
             let periodChanged = XCTNSPredicateExpectation(
                 predicate: NSPredicate { _, _ in
-                    rangeTitle.exists && rangeTitle.label != previousRangeTitle
+                    let currentRangeTitle = app.staticTexts["calendar.range.title"]
+                    return currentRangeTitle.exists
+                        && currentRangeTitle.label != previousRangeTitle
                 },
                 object: nil
             )
