@@ -95,11 +95,7 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertFalse(zoomOut.isEnabled)
     }
 
-    func testOptInEditsAndSavesRoomBooking150() throws {
-        guard ProcessInfo.processInfo.environment["HANSPLANNER_ALLOW_BOOKING_SAVE_TEST"] == "1" else {
-            throw XCTSkip("Set HANSPLANNER_ALLOW_BOOKING_SAVE_TEST=1 to update demo booking B#150.")
-        }
-
+    func testCalendarSearchFindsBooking150() throws {
         let app = try signInToDemoCalendar()
         let monthButton = app.buttons["calendar.period.month"]
         XCTAssertTrue(monthButton.waitForExistence(timeout: 5))
@@ -146,20 +142,6 @@ final class LoginScreenTests: XCTestCase {
             app.buttons["calendar.event.booking.150"].exists,
             "The booking event should be replaced by its detail screen after tapping."
         )
-        editSchedule.tap()
-
-        let save = app.buttons["calendar.event.saveSchedule"]
-        XCTAssertTrue(save.waitForExistence(timeout: 5))
-        XCTAssertTrue(save.isEnabled)
-        save.tap()
-
-        let editor = app.navigationBars["Edit schedule"]
-        let editorDismissed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: editor
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [editorDismissed], timeout: 30), .completed)
-        XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Booking number"].exists)
     }
 

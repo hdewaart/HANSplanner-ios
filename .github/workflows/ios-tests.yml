@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       test_scope:
-        description: Tests to run (booking-save-b150 submits an update to demo booking B#150)
+        description: Tests to run (booking-search-b150 searches for protected demo booking B#150)
         type: choice
         default: full
         options:
           - full
           - day-view-only
-          - booking-save-b150
+          - booking-search-b150
 
 jobs:
   test:
@@ -41,7 +41,6 @@ jobs:
           HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL || '' }}
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
           HANSPLANNER_DEMO_2FA_CODE: ${{ secrets.HANSPLANNER_DEMO_2FA_CODE || '' }}
-          HANSPLANNER_ALLOW_BOOKING_SAVE_TEST: ${{ inputs.test_scope == 'booking-save-b150' && '1' || '' }}
         run: |
           simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ { print $2; exit }')"
           if [ -z "$simulator_id" ]; then
@@ -51,7 +50,7 @@ jobs:
           xcrun simctl boot "$simulator_id" 2>/dev/null || true
           xcrun simctl bootstatus "$simulator_id" -b
           xcrun simctl ui "$simulator_id" appearance dark
-          for variable in HANSPLANNER_DEMO_EMAIL HANSPLANNER_DEMO_PASSWORD HANSPLANNER_DEMO_2FA_CODE HANSPLANNER_ALLOW_BOOKING_SAVE_TEST; do
+          for variable in HANSPLANNER_DEMO_EMAIL HANSPLANNER_DEMO_PASSWORD HANSPLANNER_DEMO_2FA_CODE; do
             value="${!variable:-}"
             if [ -n "$value" ]; then
               xcrun simctl spawn "$simulator_id" launchctl setenv "$variable" "$value"
@@ -65,11 +64,11 @@ jobs:
           }
           trap stop_recording EXIT
           day_view_test="HANSplannerUITests/LoginScreenTests/testDemoLoginOpensDayView"
-          booking_save_test="HANSplannerUITests/LoginScreenTests/testOptInEditsAndSavesRoomBooking150"
+          booking_search_test="HANSplannerUITests/LoginScreenTests/testCalendarSearchFindsBooking150"
           if [ "$TEST_SCOPE" = "day-view-only" ]; then
             test_filter="-only-testing:$day_view_test"
-          elif [ "$TEST_SCOPE" = "booking-save-b150" ]; then
-            test_filter="-only-testing:$booking_save_test"
+          elif [ "$TEST_SCOPE" = "booking-search-b150" ]; then
+            test_filter="-only-testing:$booking_search_test"
           else
             test_filter="-skip-testing:$day_view_test"
           fi
