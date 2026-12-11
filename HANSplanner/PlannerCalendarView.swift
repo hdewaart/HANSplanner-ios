@@ -96,7 +96,7 @@ func plannerCalendarFindBookingEvent(
 ) -> PlannerCalendarEvent? {
     events.first {
         $0.bookingNumber.flatMap(Int.init) == bookingNumber
-            && ($0.eventType == 1 || $0.eventType == 5)
+            && ($0.eventType == nil || $0.eventType == 1 || $0.eventType == 5)
     }
 }
 
