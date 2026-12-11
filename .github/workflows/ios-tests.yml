@@ -11,6 +11,10 @@ on:
           - full
           - day-view-only
           - booking-search-b150
+      use_release:
+        description: Run the UI tests against hansplanner.com instead of dev.hansplanner.com
+        type: boolean
+        default: false
 
 jobs:
   test:
@@ -38,6 +42,7 @@ jobs:
       - name: Build and test on iOS Simulator
         env:
           TEST_SCOPE: ${{ inputs.test_scope || 'full' }}
+          HANSPLANNER_USE_RELEASE: ${{ inputs.use_release || false }}
           HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL || '' }}
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
           HANSPLANNER_DEMO_2FA_SECRET: ${{ secrets.HANSPLANNER_DEMO_2FA_SECRET || '' }}

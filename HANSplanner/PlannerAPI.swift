@@ -1399,11 +1399,13 @@ private struct SavedRecordEnvelope: Decodable {
 
 struct PlannerAPI {
     static let baseURL: URL = {
+        let releaseFlag = ProcessInfo.processInfo.arguments.contains("--release")
 #if DEBUG
-        return URL(string: "https://dev.hansplanner.com")!
+        let url = releaseFlag ? "https://hansplanner.com" : "https://dev.hansplanner.com"
 #else
-        return URL(string: "https://hansplanner.com")!
+        let url = "https://hansplanner.com"
 #endif
+        return URL(string: url)!
     }()
     private var baseURL: URL { Self.baseURL }
     private let session: URLSession

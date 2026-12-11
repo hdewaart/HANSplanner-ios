@@ -11,7 +11,7 @@ final class LoginScreenTests: XCTestCase {
 
     func testLoginScreenLaunchesInSimulator() {
         let app = XCUIApplication()
-        app.launchArguments = ["--uitesting-reset-session"]
+        app.launchArguments = appLaunchArguments
         app.launch()
 
         XCTAssertTrue(app.staticTexts["HANSplanner"].waitForExistence(timeout: 5))
@@ -222,7 +222,7 @@ final class LoginScreenTests: XCTestCase {
         }
 
         let app = XCUIApplication()
-        app.launchArguments = ["--uitesting-reset-session", "-defaultCalendarStartMinutes", "480"]
+        app.launchArguments = appLaunchArguments + ["-defaultCalendarStartMinutes", "480"]
         app.launch()
         let emailField = app.textFields["login.email"]
         let passwordField = app.secureTextFields["login.password"]
@@ -262,6 +262,14 @@ final class LoginScreenTests: XCTestCase {
         }
         dismissPasswordSavePrompt(in: app)
         return app
+    }
+
+    private var appLaunchArguments: [String] {
+        var arguments = ["--uitesting-reset-session"]
+        if ProcessInfo.processInfo.environment["HANSPLANNER_USE_RELEASE"] == "true" {
+            arguments.append("--release")
+        }
+        return arguments
     }
 
     private func waitForHourSpacing(
