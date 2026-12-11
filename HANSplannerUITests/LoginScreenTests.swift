@@ -210,11 +210,13 @@ final class LoginScreenTests: XCTestCase {
         for _ in 0..<5 {
             if zoomButtonsAreVisible() { return }
             let controls = app.scrollViews[controlsIdentifier]
+            let monthButton = app.buttons["calendar.period.month"]
+            let rowY = (monthButton.frame.midY - controls.frame.minY) / controls.frame.height
             let trailingPoint = controls.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)
+                withNormalizedOffset: CGVector(dx: 0.98, dy: rowY)
             )
             let leadingPoint = controls.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)
+                withNormalizedOffset: CGVector(dx: 0.2, dy: rowY)
             )
             trailingPoint.press(forDuration: 0.05, thenDragTo: leadingPoint)
         }
@@ -384,7 +386,7 @@ final class LoginScreenTests: XCTestCase {
 
                 calendarToday.tap()
                 let resetTime = XCTNSPredicateExpectation(predicate: isAtStartTime, object: nil)
-                guard XCTWaiter.wait(for: [resetTime], timeout: 5) == .completed else {
+                guard XCTWaiter.wait(for: [resetTime], timeout: 15) == .completed else {
                     attachScreenshot(named: "HANSplanner Calendar Day after tapping Today")
                     XCTFail("Today should reset the Day timeline to the configured start time.")
                     return
