@@ -47,6 +47,19 @@ jobs:
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
           HANSPLANNER_DEMO_2FA_SECRET: ${{ (inputs.use_release && secrets.HANSPLANNER_RELEASE_DEMO_2FA_SECRET) || secrets.HANSPLANNER_DEMO_2FA_SECRET || '' }}
         run: |
+          if [ "$HANSPLANNER_USE_RELEASE" = "true" ]; then
+            api_base_url="https://hansplanner.com"
+          else
+            api_base_url="https://dev.hansplanner.com"
+          fi
+          echo "UI tests configured to use $api_base_url"
+          echo "Checking API reachability from the GitHub-hosted runner..."
+          if ! curl --silent --show-error --output /dev/null \
+            --write-out "API endpoint HTTP %{http_code}; remote IP %{remote_ip}\n" \
+            --connect-timeout 10 --max-time 20 \
+            "$api_base_url/api/v1/auth/login"; then
+            echo "::warning::The GitHub-hosted runner could not reach $api_base_url"
+          fi
           simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ { print $2; exit }')"
           if [ -z "$simulator_id" ]; then
             echo "No available iPhone Simulator was found."
