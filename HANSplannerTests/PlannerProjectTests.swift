@@ -162,18 +162,6 @@ final class PlannerProjectTests: XCTestCase {
             "{\"events\":[\(event)]}",
             "{\"data\":{\"data\":[\(event)]}}"
         ]
-        let searchResources = try JSONDecoder().decode(
-            [PlannerCalendarResource].self,
-            from: Data(
-                """
-                [
-                  {"id": 16, "name": "Studio A", "category": 0},
-                  {"id": 17, "name": "Loading bay", "category": 1}
-                ]
-                """.utf8
-            )
-        )
-
         for payload in payloads {
             let data = try XCTUnwrap(payload.data(using: .utf8))
             let response = try JSONDecoder().decode(PlannerCalendarEventsEnvelope.self, from: data)
@@ -198,33 +186,45 @@ final class PlannerProjectTests: XCTestCase {
             XCTAssertEqual(decodedEvent.plainInstructions, "Bring camera\nkit")
             XCTAssertEqual(decodedEvent.plainTrafficInfo, "Load in\n09:00")
             XCTAssertEqual(decodedEvent.plainInvoiceInfo, "Deposit paid")
-            XCTAssertTrue(
-                plannerCalendarEventMatchesSearch(
-                    decodedEvent,
-                    resources: searchResources,
-                    query: "Example agency"
+            let searchLocale = Locale(identifier: "en_GB")
+            for query in [
+                "1204",
+                "2026007",
+                "Studio booking",
+                "Winter campaign",
+                "Example client",
+                "2026-12-01",
+                PlannerDateFormatting.displayDate(decodedEvent.start, locale: searchLocale)
+            ] {
+                XCTAssertTrue(
+                    plannerCalendarEventMatchesSearch(
+                        decodedEvent,
+                        query: query,
+                        locale: searchLocale
+                    ),
+                    "Expected the event to match search query: \(query)"
                 )
-            )
-            XCTAssertTrue(
-                plannerCalendarEventMatchesSearch(
-                    decodedEvent,
-                    resources: searchResources,
-                    query: "Loading bay"
+            }
+            for query in ["Example agency", "Loading bay", "17", "unmatched term"] {
+                XCTAssertFalse(
+                    plannerCalendarEventMatchesSearch(
+                        decodedEvent,
+                        query: query,
+                        locale: searchLocale
+                    ),
+                    "Expected the event not to match search query: \(query)"
                 )
-            )
-            XCTAssertTrue(
-                plannerCalendarEventMatchesSearch(
-                    decodedEvent,
-                    resources: searchResources,
-                    query: "17"
-                )
-            )
-            XCTAssertFalse(
-                plannerCalendarEventMatchesSearch(
-                    decodedEvent,
-                    resources: searchResources,
-                    query: "unmatched term"
-                )
+            }
+            XCTAssertNotNil(plannerCalendarSearchDate("2026-12-01", locale: searchLocale))
+            XCTAssertNil(plannerCalendarSearchDate("31/02/2026", locale: searchLocale))
+            XCTAssertEqual(
+                plannerCalendarFindSearchEvent(
+                    [decodedEvent],
+                    query: "1204",
+                    locale: searchLocale,
+                    referenceDate: decodedEvent.start
+                )?.id,
+                decodedEvent.id
             )
             XCTAssertEqual(decodedEvent.eventType, 1)
             XCTAssertEqual(plannerCalendarBookingNumberSearch(" 1204 "), 1204)

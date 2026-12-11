@@ -100,45 +100,116 @@ func plannerCalendarFindBookingEvent(
     }
 }
 
+func plannerCalendarSearchDate(_ query: String, locale: Locale) -> Date? {
+    let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !normalizedQuery.isEmpty else { return nil }
+
+    let formatters: [DateFormatter] = {
+        let appDateFormatter = DateFormatter()
+        appDateFormatter.locale = locale
+        appDateFormatter.calendar = Calendar.current
+        appDateFormatter.setLocalizedDateFormatFromTemplate("ddMMyyyy")
+
+        let isoDateFormatter = DateFormatter()
+        isoDateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        isoDateFormatter.calendar = Calendar(identifier: .gregorian)
+        isoDateFormatter.timeZone = Calendar.current.timeZone
+        isoDateFormatter.dateFormat = "yyyy-MM-dd"
+        isoDateFormatter.isLenient = false
+
+        let localizedDateFormatters = [DateFormatter.Style.medium, .long, .full].map { style in
+            let formatter = DateFormatter()
+            formatter.locale = locale
+            formatter.calendar = Calendar.current
+            formatter.dateStyle = style
+            formatter.timeStyle = .none
+            return formatter
+        }
+        return [appDateFormatter, isoDateFormatter] + localizedDateFormatters
+    }()
+
+    for formatter in formatters {
+        guard let date = formatter.date(from: normalizedQuery) else { continue }
+        guard formatter.string(from: date).localizedCaseInsensitiveCompare(normalizedQuery) == .orderedSame else {
+            continue
+        }
+        return Calendar.current.startOfDay(for: date)
+    }
+    return nil
+}
+
 func plannerCalendarEventMatchesSearch(
     _ event: PlannerCalendarEvent,
-    resources: [PlannerCalendarResource],
-    query: String
+    query: String,
+    locale: Locale
 ) -> Bool {
     let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !normalizedQuery.isEmpty else { return true }
-    let queryID = Int(normalizedQuery)
-    let resourceNamesByID = Dictionary(
-        resources.map { ($0.id, $0.name) },
-        uniquingKeysWith: { first, _ in first }
-    )
-    var resourceIDs = event.assignedResourceIDs
-    if let bookedOperatorID = event.bookedOperatorID {
-        resourceIDs.insert(bookedOperatorID)
+    if let queryDate = plannerCalendarSearchDate(normalizedQuery, locale: locale) {
+        return Calendar.current.isDate(event.start, inSameDayAs: queryDate)
     }
 
     let searchableValues = [
-        event.title,
-        event.product,
-        event.advertiser,
         event.bookingNumber,
         event.projectNumber,
-        event.descriptionText,
-        event.accountName,
-        event.agencyName,
-        event.productionCompanyName,
-        event.plainInstructions,
-        event.bookedOperator,
-        event.resourceName
+        event.product,
+        event.title,
+        event.accountName
     ].compactMap { $0 }
+
+    let dateComponents = Calendar.current.dateComponents([.year, .month, .day], from: event.start)
+    let isoDate = dateComponents.year.flatMap { year in
+        dateComponents.month.flatMap { month in
+            dateComponents.day.map { day in
+                String(format: "%04d-%02d-%02d", year, month, day)
+            }
+        }
+    }
+    let displayDate = PlannerDateFormatting.displayDate(event.start, locale: locale)
 
     return searchableValues.contains {
         $0.localizedCaseInsensitiveContains(normalizedQuery)
+    } || displayDate.localizedCaseInsensitiveContains(normalizedQuery)
+        || (isoDate?.localizedCaseInsensitiveContains(normalizedQuery) ?? false)
+}
+
+func plannerCalendarSearchEvents(
+    _ events: [PlannerCalendarEvent],
+    query: String,
+    locale: Locale
+) -> [PlannerCalendarEvent] {
+    let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !normalizedQuery.isEmpty else { return [] }
+
+    let matches = events
+        .reduce(into: [Int: PlannerCalendarEvent]()) { result, event in
+            result[event.id] = event
+        }
+        .values
+        .filter { plannerCalendarEventMatchesSearch($0, query: normalizedQuery, locale: locale) }
+        .sorted { $0.start < $1.start }
+
+    guard let number = Int(normalizedQuery), number > 0 else { return matches }
+    let bookingTypes: Set<Int> = [1, 5]
+    let bookingMatches = matches.filter {
+        Int($0.bookingNumber ?? "") == number && $0.eventType.map(bookingTypes.contains) == true
     }
-        || (queryID.map { resourceIDs.contains($0) } ?? false)
-        || resourceIDs
-            .compactMap { resourceNamesByID[$0] }
-            .contains { $0.localizedCaseInsensitiveContains(normalizedQuery) }
+    if !bookingMatches.isEmpty { return bookingMatches }
+
+    let projectMatches = matches.filter {
+        Int($0.projectNumber ?? "") == number && $0.eventType.map(bookingTypes.contains) == true
+    }
+    return projectMatches.isEmpty ? matches : projectMatches
+}
+
+func plannerCalendarFindSearchEvent(
+    _ events: [PlannerCalendarEvent],
+    query: String,
+    locale: Locale,
+    referenceDate: Date
+) -> PlannerCalendarEvent? {
+    plannerCalendarSearchEvents(events, query: query, locale: locale)
+        .min { abs($0.start.timeIntervalSince(referenceDate)) < abs($1.start.timeIntervalSince(referenceDate)) }
 }
 
 struct PlannerCalendarView: View {
@@ -165,7 +236,8 @@ struct PlannerCalendarView: View {
     @State private var isCalendarSearchVisible = false
     @State private var calendarSearchQuery = ""
     @State private var highlightedSearchEventID: Int?
-    @State private var searchedBookingEvent: PlannerCalendarEvent?
+    @State private var searchedCalendarEvent: PlannerCalendarEvent?
+    @State private var calendarSearchMatches: [PlannerCalendarEvent] = []
     @State private var calendarSearchError: String?
     @State private var events: [PlannerCalendarEvent] = []
     @State private var resources: [PlannerCalendarResource] = []
@@ -240,7 +312,12 @@ struct PlannerCalendarView: View {
                 .filter { hiddenResourceIDs.contains($0.id) }
                 .map(\.name)
         )
-        return events.filter { event in
+        let searchableEvents = (events + calendarSearchMatches)
+            .reduce(into: [Int: PlannerCalendarEvent]()) { result, event in
+                result[event.id] = event
+            }
+            .values
+        return searchableEvents.filter { event in
             let assignedIDs = event.assignedResourceIDs
             if !assignedIDs.isEmpty && assignedIDs.isSubset(of: hiddenResourceIDs) {
                 return false
@@ -258,14 +335,14 @@ struct PlannerCalendarView: View {
         var filteredEvents = resourceVisibleEvents.filter { event in
             plannerCalendarEventMatchesSearch(
                 event,
-                resources: resources,
-                query: calendarSearchQuery
+                query: calendarSearchQuery,
+                locale: locale
             )
         }
-        if let searchedBookingEvent,
-           plannerCalendarBookingNumberSearch(calendarSearchQuery) != nil,
-           !filteredEvents.contains(where: { $0.id == searchedBookingEvent.id }) {
-            filteredEvents.append(searchedBookingEvent)
+        if let searchedCalendarEvent,
+           !calendarSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !filteredEvents.contains(where: { $0.id == searchedCalendarEvent.id }) {
+            filteredEvents.append(searchedCalendarEvent)
         }
         return filteredEvents
     }
@@ -493,7 +570,7 @@ struct PlannerCalendarView: View {
             }
         }
         .task(id: "\(calendarSearchQuery)|\(isVisible)|\(scenePhase)") {
-            await searchCalendarBooking()
+            await searchCalendarEvents()
         }
         .alert(
             "Couldn’t change calendar item",
@@ -781,45 +858,65 @@ struct PlannerCalendarView: View {
         timelineWindowAnchor = nil
     }
 
-    private func searchCalendarBooking() async {
+    private func searchCalendarEvents() async {
         calendarSearchError = nil
         highlightedSearchEventID = nil
-        searchedBookingEvent = nil
-        guard let bookingNumber = plannerCalendarBookingNumberSearch(calendarSearchQuery),
+        searchedCalendarEvent = nil
+        calendarSearchMatches = []
+        let query = calendarSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty,
               isVisible,
               scenePhase == .active else {
             return
         }
 
+        var fetchedEvents: [PlannerCalendarEvent] = []
         do {
             try await Task.sleep(for: .milliseconds(500))
-            if let event = plannerCalendarFindBookingEvent(events, bookingNumber: bookingNumber) {
-                highlightedSearchEventID = event.id
-                searchedBookingEvent = event
-                jumpToDate(event.start)
-                return
-            }
-
             guard let companyID = selectedCompanyID else { return }
-            let matches = try await api.getCalendarEventsByBookingNumber(
-                session: session,
-                companyID: companyID,
-                bookingNumber: bookingNumber,
-                showDeletedEvents: showDeletedEvents
-            )
-            try Task.checkCancellation()
-            guard plannerCalendarBookingNumberSearch(calendarSearchQuery) == bookingNumber,
-                  let event = plannerCalendarFindBookingEvent(matches, bookingNumber: bookingNumber) else {
-                return
+            if let searchDate = plannerCalendarSearchDate(query, locale: locale) {
+                let start = Calendar.current.startOfDay(for: searchDate)
+                guard let end = Calendar.current.date(byAdding: .day, value: 1, to: start) else {
+                    throw PlannerAPIError.requestFailed("Could not determine the selected search date.")
+                }
+                fetchedEvents = try await api.getCalendarEvents(
+                    session: session,
+                    companyID: companyID,
+                    start: start,
+                    end: end,
+                    showDeletedEvents: showDeletedEvents
+                )
+            } else {
+                fetchedEvents = try await api.getCalendarEventsBySearch(
+                    session: session,
+                    companyID: companyID,
+                    query: query,
+                    showDeletedEvents: showDeletedEvents
+                )
             }
-            highlightedSearchEventID = event.id
-            searchedBookingEvent = event
-            jumpToDate(event.start)
+            try Task.checkCancellation()
         } catch is CancellationError {
             return
         } catch {
             calendarSearchError = error.localizedDescription
         }
+        guard calendarSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines) == query else {
+            return
+        }
+
+        let matches = plannerCalendarSearchEvents(events + fetchedEvents, query: query, locale: locale)
+        calendarSearchMatches = matches
+        guard let event = plannerCalendarFindSearchEvent(
+            matches,
+            query: query,
+            locale: locale,
+            referenceDate: visibleTimelineDate ?? selectedDate
+        ) else {
+            return
+        }
+        highlightedSearchEventID = event.id
+        searchedCalendarEvent = event
+        jumpToDate(event.start)
     }
 
     private func selectPeriod(_ newPeriod: PlannerCalendarPeriod) {
@@ -1005,9 +1102,9 @@ struct PlannerCalendarView: View {
                         ($0.end > window.start || $0.start >= window.start)
                 }
                 .sorted { $0.start < $1.start }
-            if let searchedBookingEvent,
-               !visibleEvents.contains(where: { $0.id == searchedBookingEvent.id }) {
-                visibleEvents.append(searchedBookingEvent)
+            if let searchedCalendarEvent,
+               !visibleEvents.contains(where: { $0.id == searchedCalendarEvent.id }) {
+                visibleEvents.append(searchedCalendarEvent)
                 visibleEvents.sort { $0.start < $1.start }
             }
             events = visibleEvents

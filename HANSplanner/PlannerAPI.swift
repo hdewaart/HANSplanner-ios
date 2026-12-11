@@ -1560,6 +1560,39 @@ struct PlannerAPI {
         return envelope.events.filter { $0.eventType != 0 }
     }
 
+    func getCalendarEventsBySearch(
+        session: PlannerSession,
+        companyID: Int,
+        query: String,
+        showDeletedEvents: Bool = false
+    ) async throws -> [PlannerCalendarEvent] {
+        let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedQuery.isEmpty else {
+            throw PlannerAPIError.requestFailed("Enter a calendar search term.")
+        }
+        var request = URLRequest(
+            url: try makeURL(
+                path: "api/v1/planner/events",
+                queryItems: [
+                    URLQueryItem(name: "search", value: normalizedQuery),
+                    URLQueryItem(
+                        name: "show_deleted_events",
+                        value: showDeletedEvents ? "true" : "false"
+                    )
+                ]
+            )
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        let envelope: PlannerCalendarEventsEnvelope = try await perform(request)
+        return envelope.events.filter { $0.eventType != 0 }
+    }
+
     func saveCalendarAgendaEvent(
         session: PlannerSession,
         companyID: Int,
