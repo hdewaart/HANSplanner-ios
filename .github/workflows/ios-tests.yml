@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       test_scope:
-        description: Tests to run (booking-search-b150 searches for protected demo booking B#150)
+        description: Tests to run (booking-search-b150 opens and saves protected demo booking B#150)
         type: choice
         default: full
         options:

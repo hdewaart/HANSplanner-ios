@@ -563,6 +563,20 @@ struct PlannerCalendarTimeline: View {
                             )
                         }
                     }
+                    .overlay(alignment: .topLeading) {
+                        Canvas { context, size in
+                            guard let nowX = liveTimeX else { return }
+                            var line = Path()
+                            line.move(to: CGPoint(x: nowX, y: headerHeight))
+                            line.addLine(to: CGPoint(x: nowX, y: size.height))
+                            context.stroke(
+                                line,
+                                with: .color(PlannerPalette.calendarNowIndicator),
+                                lineWidth: 1
+                            )
+                        }
+                        .allowsHitTesting(false)
+                    }
                 }
                 .coordinateSpace(name: scrollSpace)
                 .accessibilityIdentifier("calendar.timeline.grid")

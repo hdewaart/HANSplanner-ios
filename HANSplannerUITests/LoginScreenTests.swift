@@ -143,6 +143,25 @@ final class LoginScreenTests: XCTestCase {
             "The booking event should be replaced by its detail screen after tapping."
         )
         XCTAssertTrue(app.staticTexts["Booking number"].exists)
+
+        editSchedule.tap()
+        let saveSchedule = app.buttons["calendar.event.saveSchedule"]
+        XCTAssertTrue(saveSchedule.waitForExistence(timeout: 5))
+        attachScreenshot(named: "HANSplanner Booking schedule editor")
+        saveSchedule.tap()
+
+        let saveCompleted = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                !saveSchedule.exists || app.alerts.firstMatch.exists
+            },
+            object: nil
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [saveCompleted], timeout: 15),
+            .completed,
+            "Saving the booking schedule should complete or show the protected-booking response."
+        )
+        attachScreenshot(named: "HANSplanner Booking save result")
     }
 
     private func revealCalendarZoomControls(in app: XCUIApplication) throws {
