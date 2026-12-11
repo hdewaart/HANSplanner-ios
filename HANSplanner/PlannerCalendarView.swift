@@ -954,91 +954,98 @@ struct PlannerCalendarView: View {
     }
 
     private var eventContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if isLoading && events.isEmpty && visibleResources.isEmpty {
-                    ProgressView("Loading calendar…")
-                        .frame(maxWidth: .infinity, minHeight: 180)
-                } else if let errorMessage, events.isEmpty && visibleResources.isEmpty {
-                    ContentUnavailableView {
-                        Label("Couldn’t load calendar", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(LocalizedStringKey(errorMessage))
-                    } actions: {
-                        Button("Try again") {
-                            Task { await loadCalendar() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    .frame(minHeight: 220)
-                } else {
-                    if let errorMessage {
-                        Text(LocalizedStringKey(errorMessage))
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                    if let resourceError {
-                        Text("Couldn’t load calendar resources: \(resourceError)")
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                    if let calendarSearchError {
-                        Text(calendarSearchError)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                    if isSavingCalendarEvent {
-                        ProgressView("Saving calendar item…")
-                            .frame(maxWidth: .infinity)
-                    }
-                    PlannerCalendarTimeline(
-                        events: visibleEvents,
-                        resources: visibleResources,
-                        companyID: selectedCompanyID,
-                        period: period,
-                        start: timelineWindow.start,
-                        end: timelineWindow.end,
-                        initialScrollDate: selectedDate,
-                        defaultStartMinutes: defaultStartMinutes,
-                        zoomScale: zoomScale,
-                        locale: locale,
-                        isSaving: isSavingCalendarEvent,
-                        highlightedSearchEventID: highlightedSearchEventID,
-                        onVisibleDateChange: { date in
-                            let day = Calendar.current.startOfDay(for: date)
-                            if Calendar.current.startOfDay(for: visibleTimelineDate ?? selectedDate) != day {
-                                visibleTimelineDate = day
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if isLoading && events.isEmpty && visibleResources.isEmpty {
+                        ProgressView("Loading calendar…")
+                            .frame(maxWidth: .infinity, minHeight: 180)
+                    } else if let errorMessage, events.isEmpty && visibleResources.isEmpty {
+                        ContentUnavailableView {
+                            Label("Couldn’t load calendar", systemImage: "exclamationmark.triangle")
+                        } description: {
+                            Text(LocalizedStringKey(errorMessage))
+                        } actions: {
+                            Button("Try again") {
+                                Task { await loadCalendar() }
                             }
-                        },
-                        onWindowShift: { timelineWindowAnchor = $0 },
-                        onEventSelected: { navigationPath.append($0.id) },
-                        onEventTimeChange: { event, start, end, resourceID, assignedResources in
-                            await saveCalendarEvent(
-                                event,
-                                start: start,
-                                end: end,
-                                resourceID: resourceID,
-                                assignedResources: assignedResources
-                            )
+                            .buttonStyle(.borderedProminent)
                         }
-                    )
-                    if !isLoading && errorMessage == nil && visibleEvents.isEmpty {
-                        Text(
-                            LocalizedStringKey(
-                                events.isEmpty ? "No events"
-                                    : resourceVisibleEvents.isEmpty ? "No visible events" : "No matching events"
-                            )
+                        .frame(minHeight: 220)
+                    } else {
+                        if let errorMessage {
+                            Text(LocalizedStringKey(errorMessage))
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                        if let resourceError {
+                            Text("Couldn’t load calendar resources: \(resourceError)")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                        if let calendarSearchError {
+                            Text(calendarSearchError)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                        if isSavingCalendarEvent {
+                            ProgressView("Saving calendar item…")
+                                .frame(maxWidth: .infinity)
+                        }
+                        PlannerCalendarTimeline(
+                            events: visibleEvents,
+                            resources: visibleResources,
+                            companyID: selectedCompanyID,
+                            period: period,
+                            start: timelineWindow.start,
+                            end: timelineWindow.end,
+                            initialScrollDate: selectedDate,
+                            defaultStartMinutes: defaultStartMinutes,
+                            zoomScale: zoomScale,
+                            locale: locale,
+                            isSaving: isSavingCalendarEvent,
+                            highlightedSearchEventID: highlightedSearchEventID,
+                            onVisibleDateChange: { date in
+                                let day = Calendar.current.startOfDay(for: date)
+                                if Calendar.current.startOfDay(for: visibleTimelineDate ?? selectedDate) != day {
+                                    visibleTimelineDate = day
+                                }
+                            },
+                            onWindowShift: { timelineWindowAnchor = $0 },
+                            onSearchTargetRow: { rowID in
+                                withAnimation(.easeInOut(duration: 0.3)) {
+                                    proxy.scrollTo(rowID, anchor: .center)
+                                }
+                            },
+                            onEventSelected: { navigationPath.append($0.id) },
+                            onEventTimeChange: { event, start, end, resourceID, assignedResources in
+                                await saveCalendarEvent(
+                                    event,
+                                    start: start,
+                                    end: end,
+                                    resourceID: resourceID,
+                                    assignedResources: assignedResources
+                                )
+                            }
                         )
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
+                        if !isLoading && errorMessage == nil && visibleEvents.isEmpty {
+                            Text(
+                                LocalizedStringKey(
+                                    events.isEmpty ? "No events"
+                                        : resourceVisibleEvents.isEmpty ? "No visible events" : "No matching events"
+                                )
+                            )
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                        }
                     }
                 }
+                .padding(.vertical, 8)
             }
-            .padding(.vertical, 8)
-        }
-        .refreshable {
-            await loadCalendar()
+            .refreshable {
+                await loadCalendar()
+            }
         }
     }
 

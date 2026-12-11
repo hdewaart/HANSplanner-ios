@@ -349,6 +349,7 @@ struct PlannerCalendarTimeline: View {
     let highlightedSearchEventID: Int?
     let onVisibleDateChange: (Date) -> Void
     let onWindowShift: (Date) -> Void
+    let onSearchTargetRow: (String) -> Void
     let onEventSelected: (PlannerCalendarEvent) -> Void
     let onEventTimeChange: (PlannerCalendarEvent, Date, Date, Int?, String?) async -> Void
 
@@ -519,6 +520,26 @@ struct PlannerCalendarTimeline: View {
         return frames
     }
 
+    private func searchTargetRow(for eventID: Int) -> PlannerCalendarTimelineRow? {
+        guard let event = events.first(where: { $0.id == eventID }) else { return nil }
+        let matchingRows = rows.filter { row in
+            switch row.content {
+            case .group:
+                return false
+            case let .resource(_, rowEvents), let .unassigned(rowEvents):
+                return rowEvents.contains { $0.id == eventID }
+            }
+        }
+        if let resourceID = event.resourceID,
+           let primaryResourceRow = matchingRows.first(where: { row in
+               guard case let .resource(resource, _) = row.content else { return false }
+               return resource.id == resourceID
+           }) {
+            return primaryResourceRow
+        }
+        return matchingRows.first
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             ScrollViewReader { proxy in
@@ -530,6 +551,7 @@ struct PlannerCalendarTimeline: View {
                         }
                         ForEach(visibleRows) { row in
                             timelineRow(for: row)
+                                .id(row.id)
                         }
                     }
                     .frame(width: axis.contentWidth, alignment: .leading)
@@ -572,6 +594,24 @@ struct PlannerCalendarTimeline: View {
         .background(PlannerPalette.background(for: colorScheme))
         .onChange(of: companyID) { _, _ in
             collapsedResourceGroups.removeAll()
+        }
+        .task(id: highlightedSearchEventID) {
+            guard let highlightedSearchEventID,
+                  let row = searchTargetRow(for: highlightedSearchEventID) else {
+                return
+            }
+            if case let .resource(resource, _) = row.content,
+               let groupKey = resourceGroupKey(for: resource),
+               collapsedResourceGroups.contains(groupKey) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    collapsedResourceGroups.remove(groupKey)
+                }
+                DispatchQueue.main.async {
+                    onSearchTargetRow(row.id)
+                }
+            } else {
+                onSearchTargetRow(row.id)
+            }
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
