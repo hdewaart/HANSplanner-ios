@@ -1224,13 +1224,13 @@ struct PlannerCalendarView: View {
             if case .conflict = error {
                 throw error
             }
-            await loadCalendar()
+            Task { await loadCalendar() }
             throw error
         } catch {
-            await loadCalendar()
+            Task { await loadCalendar() }
             throw error
         }
-        await loadCalendar()
+        Task { await loadCalendar() }
     }
 
     private func deleteCalendarEvent(_ event: PlannerCalendarEvent) async {

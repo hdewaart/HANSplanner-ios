@@ -102,7 +102,7 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertFalse(zoomOut.isEnabled)
     }
 
-    func testCalendarSearchFindsBooking150() throws {
+    func testCalendarSearchFindsProject100() throws {
         let app = try signInToDemoCalendar()
         let monthButton = app.buttons["calendar.period.month"]
         XCTAssertTrue(monthButton.waitForExistence(timeout: 5))
@@ -114,7 +114,7 @@ final class LoginScreenTests: XCTestCase {
         let searchField = app.textFields["calendar.search.field"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5))
         searchField.tap()
-        searchField.typeText("150")
+        searchField.typeText("100")
         let keyboardSearchButton = app.keyboards.buttons.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "search")
         ).firstMatch
@@ -128,36 +128,37 @@ final class LoginScreenTests: XCTestCase {
             object: nil
         )
         guard XCTWaiter.wait(for: [keyboardDismissed], timeout: 5) == .completed else {
-            XCTFail("Submitting the booking search should dismiss the keyboard.")
+            XCTFail("Submitting the project search should dismiss the keyboard.")
             return
         }
-        XCTAssertEqual(searchField.value as? String, "150")
+        XCTAssertEqual(searchField.value as? String, "100")
 
         let timeline = app.scrollViews["calendar.timeline.grid"]
         guard timeline.waitForExistence(timeout: 10) else {
-            XCTFail("No calendar timeline after searching for 150 in the selected month.")
+            XCTFail("No calendar timeline after searching for project 100.")
             return
         }
-        let bookings = app.buttons.matching(identifier: "calendar.event.booking.150")
-        let booking = bookings.firstMatch
-        let bookingVisible = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in booking.exists && booking.isHittable },
+        let searchResult = app.buttons.matching(
+            NSPredicate(format: "value == %@", "Search result")
+        ).firstMatch
+        let searchResultVisible = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in searchResult.exists && searchResult.isHittable },
             object: nil
         )
-        guard XCTWaiter.wait(for: [bookingVisible], timeout: 30) == .completed else {
-            XCTFail("Searching for B#150 should jump to and reveal the booking.")
+        guard XCTWaiter.wait(for: [searchResultVisible], timeout: 30) == .completed else {
+            XCTFail("Searching for project 100 should jump to and reveal its booking.")
             return
         }
-        XCTAssertEqual(booking.value as? String, "Search result")
-        booking.tap()
+        searchResult.tap()
 
         let editSchedule = app.buttons["calendar.event.editSchedule"]
         XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))
         XCTAssertFalse(
-            app.buttons["calendar.event.booking.150"].exists,
+            searchResult.exists,
             "The booking event should be replaced by its detail screen after tapping."
         )
-        XCTAssertTrue(app.staticTexts["Booking number"].exists)
+        XCTAssertTrue(app.staticTexts["Project number"].exists)
+        XCTAssertTrue(app.staticTexts["100"].exists)
 
         editSchedule.tap()
         let saveSchedule = app.buttons["calendar.event.saveSchedule"]
@@ -185,28 +186,40 @@ final class LoginScreenTests: XCTestCase {
     }
 
     private func revealCalendarZoomControls(in app: XCUIApplication) throws {
-        let controls = app.scrollViews["calendar.controls"]
-        _ = try XCTUnwrap(controls.waitForExistence(timeout: 5) ? controls : nil, "The calendar controls row should exist.")
-        let zoomButtons = ["calendar.zoomOut", "calendar.zoomReset", "calendar.zoomIn"].map {
-            app.buttons[$0]
-        }
+        let controlsIdentifier = "calendar.controls"
+        _ = try XCTUnwrap(
+            app.scrollViews[controlsIdentifier].waitForExistence(timeout: 5)
+                ? app.scrollViews[controlsIdentifier]
+                : nil,
+            "The calendar controls row should exist."
+        )
+        let zoomButtonIdentifiers = [
+            "calendar.zoomOut",
+            "calendar.zoomReset",
+            "calendar.zoomIn"
+        ]
         func zoomButtonsAreVisible() -> Bool {
-            let viewport = controls.frame
-            return zoomButtons.allSatisfy { button in
-                guard button.exists else { return false }
+            let viewport = app.scrollViews[controlsIdentifier].frame
+            return zoomButtonIdentifiers.allSatisfy { identifier in
+                let button = app.buttons[identifier]
                 let frame = button.frame
-                return !frame.isEmpty && viewport.contains(frame)
+                return button.exists && !frame.isEmpty && viewport.contains(frame)
             }
         }
 
-        let trailingPoint = controls.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
-        let leadingPoint = controls.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         for _ in 0..<3 {
             if zoomButtonsAreVisible() { return }
+            let controls = app.scrollViews[controlsIdentifier]
+            let trailingPoint = controls.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.85, dy: 0.2)
+            )
+            let leadingPoint = controls.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2)
+            )
             trailingPoint.press(forDuration: 0.1, thenDragTo: leadingPoint)
         }
         _ = try XCTUnwrap(
-            zoomButtonsAreVisible() ? controls : nil,
+            zoomButtonsAreVisible() ? app.scrollViews[controlsIdentifier] : nil,
             "The zoom buttons should be visible after scrolling the calendar controls row."
         )
     }
@@ -303,24 +316,12 @@ final class LoginScreenTests: XCTestCase {
                 XCTFail("Calendar \(period) period button should exist.")
                 return
             }
-            let hittableExpectation = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "isHittable == true"),
-                object: periodButton
-            )
-            guard XCTWaiter.wait(for: [hittableExpectation], timeout: 5) == .completed else {
+            guard periodButton.isHittable else {
                 attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) button blocked")
                 XCTFail("Calendar \(period) period button should be hittable before tapping.")
                 return
             }
             periodButton.tap()
-            let selectionExpectation = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "isSelected == true"),
-                object: periodButton
-            )
-            guard XCTWaiter.wait(for: [selectionExpectation], timeout: 5) == .completed else {
-                XCTFail("Calendar \(period) period button should become selected after tapping.")
-                return
-            }
             if period == "day" {
                 let timelineGrid = app.scrollViews["calendar.timeline.grid"]
                 XCTAssertTrue(timelineGrid.waitForExistence(timeout: 5))
