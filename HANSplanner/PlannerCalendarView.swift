@@ -165,6 +165,7 @@ struct PlannerCalendarView: View {
     @State private var isCalendarSearchVisible = false
     @State private var calendarSearchQuery = ""
     @State private var highlightedSearchEventID: Int?
+    @State private var searchedBookingEvent: PlannerCalendarEvent?
     @State private var calendarSearchError: String?
     @State private var events: [PlannerCalendarEvent] = []
     @State private var resources: [PlannerCalendarResource] = []
@@ -777,6 +778,7 @@ struct PlannerCalendarView: View {
     private func searchCalendarBooking() async {
         calendarSearchError = nil
         highlightedSearchEventID = nil
+        searchedBookingEvent = nil
         guard let bookingNumber = plannerCalendarBookingNumberSearch(calendarSearchQuery),
               isVisible,
               scenePhase == .active else {
@@ -787,6 +789,7 @@ struct PlannerCalendarView: View {
             try await Task.sleep(for: .milliseconds(500))
             if let event = plannerCalendarFindBookingEvent(events, bookingNumber: bookingNumber) {
                 highlightedSearchEventID = event.id
+                searchedBookingEvent = event
                 jumpToDate(event.start)
                 return
             }
@@ -804,6 +807,7 @@ struct PlannerCalendarView: View {
                 return
             }
             highlightedSearchEventID = event.id
+            searchedBookingEvent = event
             jumpToDate(event.start)
         } catch is CancellationError {
             return
@@ -989,12 +993,21 @@ struct PlannerCalendarView: View {
                 showDeletedEvents: showDeletedEvents
             )
             guard !Task.isCancelled, calendarLoadID == requestID, loadKey == requestKey else { return }
-            events = fetchedEvents
+            var visibleEvents = fetchedEvents
                 .filter {
                     $0.start < window.end &&
                         ($0.end > window.start || $0.start >= window.start)
                 }
                 .sorted { $0.start < $1.start }
+            if let searchedBookingEvent,
+               searchedBookingEvent.start < window.end,
+               (searchedBookingEvent.end > window.start
+                   || searchedBookingEvent.start >= window.start),
+               !visibleEvents.contains(where: { $0.id == searchedBookingEvent.id }) {
+                visibleEvents.append(searchedBookingEvent)
+                visibleEvents.sort { $0.start < $1.start }
+            }
+            events = visibleEvents
             do {
                 let fetchedResources = try await api.getCalendarResources(
                     session: session,
