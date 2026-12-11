@@ -199,11 +199,9 @@ final class LoginScreenTests: XCTestCase {
             }
         }
 
-        let trailingPoint = controls.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
-        let leadingPoint = controls.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
         for _ in 0..<3 {
             if zoomButtonsAreVisible() { return }
-            trailingPoint.press(forDuration: 0.1, thenDragTo: leadingPoint)
+            controls.swipeLeft()
         }
         _ = try XCTUnwrap(
             zoomButtonsAreVisible() ? controls : nil,
@@ -303,22 +301,26 @@ final class LoginScreenTests: XCTestCase {
                 XCTFail("Calendar \(period) period button should exist.")
                 return
             }
-            let hittableExpectation = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "isHittable == true"),
-                object: periodButton
-            )
-            guard XCTWaiter.wait(for: [hittableExpectation], timeout: 5) == .completed else {
+            let rangeTitle = app.staticTexts["calendar.range.title"]
+            guard rangeTitle.waitForExistence(timeout: 5) else {
+                XCTFail("Calendar range title should exist.")
+                return
+            }
+            let previousRangeTitle = rangeTitle.label
+            guard periodButton.isHittable else {
                 attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) button blocked")
                 XCTFail("Calendar \(period) period button should be hittable before tapping.")
                 return
             }
             periodButton.tap()
-            let selectionExpectation = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "isSelected == true"),
-                object: periodButton
+            let periodChanged = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    rangeTitle.exists && rangeTitle.label != previousRangeTitle
+                },
+                object: nil
             )
-            guard XCTWaiter.wait(for: [selectionExpectation], timeout: 5) == .completed else {
-                XCTFail("Calendar \(period) period button should become selected after tapping.")
+            guard XCTWaiter.wait(for: [periodChanged], timeout: 5) == .completed else {
+                XCTFail("Calendar range should change after selecting \(period).")
                 return
             }
             if period == "day" {

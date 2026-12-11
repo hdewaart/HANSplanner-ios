@@ -128,6 +128,7 @@ final class PlannerProjectTests: XCTestCase {
         {
           "id": "91",
           "title": "Studio booking",
+          "product": "Winter campaign",
           "book_nr": 1204,
           "project_nr": "2026007",
           "start": "2026-12-01T10:00:00.000Z",
