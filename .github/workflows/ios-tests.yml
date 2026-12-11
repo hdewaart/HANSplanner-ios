@@ -45,7 +45,7 @@ jobs:
           HANSPLANNER_USE_RELEASE: ${{ inputs.use_release || false }}
           HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL || '' }}
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
-          HANSPLANNER_DEMO_2FA_SECRET: ${{ secrets.HANSPLANNER_DEMO_2FA_SECRET || '' }}
+          HANSPLANNER_DEMO_2FA_SECRET: ${{ (inputs.use_release && secrets.HANSPLANNER_RELEASE_DEMO_2FA_SECRET) || secrets.HANSPLANNER_DEMO_2FA_SECRET || '' }}
         run: |
           simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ { print $2; exit }')"
           if [ -z "$simulator_id" ]; then
