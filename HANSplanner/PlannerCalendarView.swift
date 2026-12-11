@@ -1000,9 +1000,6 @@ struct PlannerCalendarView: View {
                 }
                 .sorted { $0.start < $1.start }
             if let searchedBookingEvent,
-               searchedBookingEvent.start < window.end,
-               (searchedBookingEvent.end > window.start
-                   || searchedBookingEvent.start >= window.start),
                !visibleEvents.contains(where: { $0.id == searchedBookingEvent.id }) {
                 visibleEvents.append(searchedBookingEvent)
                 visibleEvents.sort { $0.start < $1.start }
