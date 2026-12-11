@@ -1443,7 +1443,6 @@ struct PlannerAPI {
             body["recovery_code"] = recoveryCode
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        print("[PlannerAPI] Login API host: \(baseURL.host ?? "unknown")")
         return try await perform(request)
     }
 
