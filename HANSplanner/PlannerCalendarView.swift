@@ -1029,7 +1029,7 @@ struct PlannerCalendarView: View {
                             onWindowShift: { timelineWindowAnchor = $0 },
                             onSearchTargetRow: { rowID in
                                 withAnimation(.easeInOut(duration: 0.3)) {
-                                    proxy.scrollTo(rowID, anchor: .center)
+                                    proxy.scrollTo("calendar.timeline.label.\(rowID)", anchor: .center)
                                 }
                             },
                             onEventSelected: { navigationPath.append($0.id) },

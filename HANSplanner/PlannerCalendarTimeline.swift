@@ -586,6 +586,7 @@ struct PlannerCalendarTimeline: View {
                     .frame(height: headerHeight)
                 ForEach(visibleRows) { row in
                     resourceLabel(for: row)
+                        .id("calendar.timeline.label.\(row.id)")
                 }
             }
             .frame(width: resourceColumnWidth, alignment: .leading)
