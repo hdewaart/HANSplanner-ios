@@ -1028,6 +1028,14 @@ struct PlannerCalendarTimeline: View {
                     }
                 }
             }
+            if let highlightedSearchEventID,
+               let highlightedEvent = events.first(where: { $0.id == highlightedSearchEventID }),
+               let bounds = axis.eventBounds(for: highlightedEvent) {
+                Rectangle()
+                    .fill(Color(red: 0x37 / 255, green: 0x88 / 255, blue: 0xD8 / 255).opacity(0.3))
+                    .frame(width: bounds.width, height: height)
+                    .offset(x: bounds.x)
+            }
             ForEach(extensionPlacements) { placement in
                 extensionBandView(placement.band, event: placement.event)
                     .frame(width: placement.width, height: placement.height)
@@ -1145,13 +1153,6 @@ struct PlannerCalendarTimeline: View {
                     .fill(PlannerPalette.outline(for: colorScheme))
                     .frame(width: 4)
                     .padding(.vertical, 4)
-            }
-        }
-        .overlay {
-            if !isDragging && block.event.id == highlightedSearchEventID {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(Color.orange, lineWidth: 3)
-                    .shadow(color: .orange.opacity(0.55), radius: 5)
             }
         }
         .offset(x: x, y: block.y + translationY)
@@ -1498,6 +1499,12 @@ struct PlannerCalendarTimeline: View {
                 border: PlannerPalette.outline(for: colorScheme),
                 content: .primary
             )
+        let isSearchHighlighted = block.event.id == highlightedSearchEventID
+        let fill = isSearchHighlighted
+            ? Color(red: 0xFF / 255, green: 0xEB / 255, blue: 0x3B / 255)
+            : colors.fill
+        let border = isSearchHighlighted ? Color.red : colors.border
+        let content = isSearchHighlighted ? Color.black : colors.content
         let summary = timelineSummaryText(for: block.event, start: start, end: end)
 
         return Group {
@@ -1505,7 +1512,7 @@ struct PlannerCalendarTimeline: View {
                 summary
                     .font(.system(size: period == .month ? 8 : 9, weight: .medium))
                     .lineLimit(1)
-                    .foregroundStyle(colors.content)
+                    .foregroundStyle(content)
                     .strikethrough(!block.event.enabled, color: colors.border)
             } else {
                 VStack(alignment: .leading, spacing: 1) {
@@ -1513,30 +1520,30 @@ struct PlannerCalendarTimeline: View {
                         plannerCalendarLocalizedDetailsTitle(block.event)
                             .font(.system(size: period == .month ? 9 : 10, weight: .semibold))
                             .lineLimit(1)
-                            .foregroundStyle(colors.content)
+                            .foregroundStyle(content)
                             .strikethrough(!block.event.enabled, color: colors.border)
                     }
                     summary
                         .font(.system(size: 9))
                         .lineLimit(1)
-                        .foregroundStyle(colors.content)
+                        .foregroundStyle(content)
                         .strikethrough(!block.event.enabled, color: colors.border)
                     if let description = block.event.descriptionText, !description.isEmpty {
                         Text(description)
                             .font(.system(size: 8))
                             .lineLimit(1)
-                            .foregroundStyle(colors.content)
+                            .foregroundStyle(content)
                     }
                 }
             }
         }
         .padding(4)
         .frame(width: width, height: block.height, alignment: .leading)
-        .background(colors.fill)
+        .background(fill)
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(colors.border, lineWidth: 1)
+                .stroke(border, lineWidth: isSearchHighlighted ? 2 : 1)
         }
         .opacity(block.event.enabled ? 1 : 0.5)
     }
