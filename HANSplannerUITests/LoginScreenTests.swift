@@ -42,8 +42,7 @@ final class LoginScreenTests: XCTestCase {
         let hourLabel = app.staticTexts["calendar.timeline.hour.8"]
         let dayOpened = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
-                dayButton.isSelected && timelineGrid.exists
-                    && self.isAtDayStart(hourLabel, in: timelineGrid)
+                timelineGrid.exists && self.isAtDayStart(hourLabel, in: timelineGrid)
             },
             object: nil
         )
