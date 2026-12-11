@@ -115,7 +115,15 @@ final class LoginScreenTests: XCTestCase {
         let searchField = app.textFields["calendar.search.field"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5))
         searchField.tap()
-        searchField.typeText("150\n")
+        searchField.typeText("150")
+        let keyboardSearchButton = app.keyboards.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "search")
+        ).firstMatch
+        guard keyboardSearchButton.waitForExistence(timeout: 5) else {
+            XCTFail("The keyboard should show a Search button.")
+            return
+        }
+        keyboardSearchButton.tap()
         let keyboardDismissed = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in !app.keyboards.firstMatch.exists },
             object: nil
