@@ -534,22 +534,20 @@ final class LoginScreenTests: XCTestCase {
     }
 
     private func dismissPasswordSavePrompt(in app: XCUIApplication) {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let systemDismissButton = springboard.buttons["Not Now"]
-        if systemDismissButton.waitForExistence(timeout: 5) {
-            systemDismissButton.tap()
-            return
-        }
+        let dismissButton = app.buttons.matching(
+            NSPredicate(format: "label == %@", "Not Now")
+        ).firstMatch
+        guard dismissButton.waitForExistence(timeout: 5) else { return }
 
-        let alertDismissButton = app.alerts.buttons["Not Now"]
-        if alertDismissButton.exists {
-            alertDismissButton.tap()
-            return
-        }
-
-        let appDismissButton = app.buttons["Not Now"]
-        if appDismissButton.exists {
-            appDismissButton.tap()
-        }
+        dismissButton.tap()
+        let promptDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: dismissButton
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [promptDismissed], timeout: 5),
+            .completed,
+            "The Save Password prompt should be dismissed before calendar interaction."
+        )
     }
 }
