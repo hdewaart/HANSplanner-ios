@@ -345,9 +345,9 @@ private struct LoginView: View {
     }
 
     private func signIn() {
+        isLoading = true
+        errorMessage = nil
         Task {
-            isLoading = true
-            errorMessage = nil
             defer { isLoading = false }
             do {
                 let session = try await api.login(
