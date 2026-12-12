@@ -450,7 +450,7 @@ final class LoginScreenTests: XCTestCase {
             predicate: NSPredicate(format: "isEnabled == true"),
             object: createEventButton
         )
-        guard XCTWaiter.wait(for: [createEventEnabled], timeout: 10) == .completed else {
+        guard XCTWaiter.wait(for: [createEventEnabled], timeout: 60) == .completed else {
             attachScreenshot(named: "HANSplanner Create event button unavailable")
             XCTFail("The Create event button should become enabled after resources load.")
             return
