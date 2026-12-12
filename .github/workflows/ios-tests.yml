@@ -55,10 +55,13 @@ jobs:
           echo "UI tests configured to use $api_base_url"
           echo "Checking API reachability from the GitHub-hosted runner..."
           if ! curl --silent --show-error --output /dev/null \
-            --write-out "API endpoint HTTP %{http_code}; remote IP %{remote_ip}\n" \
-            --connect-timeout 10 --max-time 20 \
+            --write-out "API login endpoint HTTP %{http_code}; remote IP %{remote_ip}; %{time_total}s\n" \
+            --connect-timeout 10 --max-time 25 \
+            --request POST --header "Content-Type: application/json" --header "Accept: application/json" \
+            --data '{"email":"ci-probe@example.invalid","password":"invalid"}' \
             "$api_base_url/api/v1/auth/login"; then
-            echo "::warning::The GitHub-hosted runner could not reach $api_base_url"
+            echo "::error::$api_base_url did not answer a login request from the GitHub-hosted runner, so the demo login UI tests would time out. Re-run later or dispatch with use_release disabled to use dev.hansplanner.com."
+            exit 1
           fi
           simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ { print $2; exit }')"
           if [ -z "$simulator_id" ]; then
