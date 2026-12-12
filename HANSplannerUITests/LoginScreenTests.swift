@@ -79,26 +79,41 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertFalse(zoomReset.isEnabled)
 
         zoomOut.tap()
-        XCTAssertTrue(waitForHourSpacing(96, between: hour8, and: hour9))
+        XCTAssertTrue(
+            waitForHourSpacing(96, between: hour8, and: hour9),
+            "Zooming out should produce 96-point hour spacing; measured \(hour9.frame.midX - hour8.frame.midX)."
+        )
         XCTAssertTrue(zoomReset.isEnabled)
 
         zoomIn.tap()
-        XCTAssertTrue(waitForHourSpacing(120, between: hour8, and: hour9))
+        XCTAssertTrue(
+            waitForHourSpacing(120, between: hour8, and: hour9),
+            "Returning to default zoom should produce 120-point hour spacing; measured \(hour9.frame.midX - hour8.frame.midX)."
+        )
         XCTAssertFalse(zoomReset.isEnabled)
 
         for _ in 0..<4 {
             zoomIn.tap()
         }
-        XCTAssertTrue(waitForHourSpacing(216, between: hour8, and: hour9))
+        XCTAssertTrue(
+            waitForHourSpacing(216, between: hour8, and: hour9),
+            "Maximum zoom should produce 216-point hour spacing; measured \(hour9.frame.midX - hour8.frame.midX)."
+        )
         XCTAssertFalse(zoomIn.isEnabled)
 
         zoomReset.tap()
-        XCTAssertTrue(waitForHourSpacing(120, between: hour8, and: hour9))
+        XCTAssertTrue(
+            waitForHourSpacing(120, between: hour8, and: hour9),
+            "Reset zoom should produce 120-point hour spacing; measured \(hour9.frame.midX - hour8.frame.midX)."
+        )
         XCTAssertFalse(zoomReset.isEnabled)
 
         zoomOut.tap()
         zoomOut.tap()
-        XCTAssertTrue(waitForHourSpacing(72, between: hour8, and: hour9))
+        XCTAssertTrue(
+            waitForHourSpacing(72, between: hour8, and: hour9),
+            "Minimum zoom should produce 72-point hour spacing; measured \(hour9.frame.midX - hour8.frame.midX)."
+        )
         XCTAssertFalse(zoomOut.isEnabled)
     }
 
@@ -393,10 +408,10 @@ final class LoginScreenTests: XCTestCase {
                 }
 
                 let rightSwipeStart = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.8, dy: 0.03)
+                    withNormalizedOffset: CGVector(dx: 0.2, dy: 0.03)
                 )
                 let rightSwipeEnd = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.2, dy: 0.03)
+                    withNormalizedOffset: CGVector(dx: 0.8, dy: 0.03)
                 )
                 rightSwipeStart.press(forDuration: 0.1, thenDragTo: rightSwipeEnd)
                 let movedRightExpectation = XCTNSPredicateExpectation(
