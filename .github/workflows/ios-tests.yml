@@ -9,7 +9,6 @@ on:
         default: full
         options:
           - full
-          - day-view-only
           - project-search-100
           - calendar-smoke
       use_release:
@@ -88,9 +87,7 @@ jobs:
           day_view_test="HANSplannerUITests/LoginScreenTests/testDemoLoginOpensDayView"
           project_search_test="HANSplannerUITests/LoginScreenTests/testCalendarSearchFindsProject100"
           calendar_smoke_test="HANSplannerUITests/LoginScreenTests/testDemoLoginOpensCalendarWhenSecretsAreConfigured"
-          if [ "$TEST_SCOPE" = "day-view-only" ]; then
-            test_filters=("-only-testing:$day_view_test")
-          elif [ "$TEST_SCOPE" = "project-search-100" ]; then
+          if [ "$TEST_SCOPE" = "project-search-100" ]; then
             test_filters=("-only-testing:$project_search_test")
           elif [ "$TEST_SCOPE" = "calendar-smoke" ]; then
             test_filters=("-only-testing:$calendar_smoke_test")
