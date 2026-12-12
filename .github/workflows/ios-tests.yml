@@ -4,13 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       test_scope:
-        description: Tests to run (project-search-100 opens and saves the protected demo booking for project 100)
+        description: Tests to run (calendar-smoke runs the live calendar walkthrough and captures screenshots)
         type: choice
         default: full
         options:
           - full
           - day-view-only
           - project-search-100
+          - calendar-smoke
       use_release:
         description: Run the UI tests against hansplanner.com instead of dev.hansplanner.com
         type: boolean
@@ -86,19 +87,22 @@ jobs:
           trap stop_recording EXIT
           day_view_test="HANSplannerUITests/LoginScreenTests/testDemoLoginOpensDayView"
           project_search_test="HANSplannerUITests/LoginScreenTests/testCalendarSearchFindsProject100"
+          calendar_smoke_test="HANSplannerUITests/LoginScreenTests/testDemoLoginOpensCalendarWhenSecretsAreConfigured"
           if [ "$TEST_SCOPE" = "day-view-only" ]; then
-            test_filter="-only-testing:$day_view_test"
+            test_filters=("-only-testing:$day_view_test")
           elif [ "$TEST_SCOPE" = "project-search-100" ]; then
-            test_filter="-only-testing:$project_search_test"
+            test_filters=("-only-testing:$project_search_test")
+          elif [ "$TEST_SCOPE" = "calendar-smoke" ]; then
+            test_filters=("-only-testing:$calendar_smoke_test")
           else
-            test_filter="-skip-testing:$day_view_test"
+            test_filters=("-skip-testing:$day_view_test" "-skip-testing:$calendar_smoke_test")
           fi
           xcodebuild test \
             -project HANSplanner.xcodeproj \
             -scheme HANSplanner \
             -destination "platform=iOS Simulator,id=$simulator_id" \
             -resultBundlePath "$RUNNER_TEMP/HANSplanner.xcresult" \
-            "$test_filter" \
+            "${test_filters[@]}" \
             CODE_SIGNING_ALLOWED=YES \
             CODE_SIGN_IDENTITY=-
 
