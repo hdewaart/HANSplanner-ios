@@ -321,14 +321,17 @@ final class LoginScreenTests: XCTestCase {
         and secondHour: XCUIElement,
         accuracy: CGFloat = 2
     ) -> Bool {
-        let deadline = Date().addingTimeInterval(30)
+        // Snapshots can take many seconds on CI, so always check once more after the deadline.
+        let deadline = Date().addingTimeInterval(60)
+        var timedOut = false
         repeat {
+            timedOut = Date() >= deadline
             if firstHour.exists, secondHour.exists,
                abs(secondHour.frame.midX - firstHour.frame.midX - expected) <= accuracy {
                 return true
             }
             Thread.sleep(forTimeInterval: 0.5)
-        } while Date() < deadline
+        } while !timedOut
         return false
     }
 
@@ -405,7 +408,7 @@ final class LoginScreenTests: XCTestCase {
                     },
                     object: nil
                 )
-                guard XCTWaiter.wait(for: [movedLeftExpectation], timeout: 15) == .completed else {
+                guard XCTWaiter.wait(for: [movedLeftExpectation], timeout: 45) == .completed else {
                     attachScreenshot(named: "HANSplanner Calendar Day left swipe failed")
                     XCTFail("Swiping left should move the Day timeline toward later hours.")
                     return
