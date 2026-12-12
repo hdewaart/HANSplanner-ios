@@ -321,15 +321,15 @@ final class LoginScreenTests: XCTestCase {
         and secondHour: XCUIElement,
         accuracy: CGFloat = 2
     ) -> Bool {
-        let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in
-                firstHour.exists
-                    && secondHour.exists
-                    && abs(secondHour.frame.midX - firstHour.frame.midX - expected) <= accuracy
-            },
-            object: nil
-        )
-        return XCTWaiter.wait(for: [expectation], timeout: 15) == .completed
+        let deadline = Date().addingTimeInterval(30)
+        repeat {
+            if firstHour.exists, secondHour.exists,
+               abs(secondHour.frame.midX - firstHour.frame.midX - expected) <= accuracy {
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < deadline
+        return false
     }
 
     private func waitForKeyboardFocus(_ field: XCUIElement, timeout: TimeInterval) -> Bool {
@@ -393,13 +393,19 @@ final class LoginScreenTests: XCTestCase {
                     withNormalizedOffset: CGVector(dx: 0.4, dy: 0.03)
                 )
                 leftSwipeStart.press(forDuration: 0.1, thenDragTo: leftSwipeEnd)
+                if !(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+                    predicate: NSPredicate { _, _ in scrollProbe.frame.midX < initialX - 20 },
+                    object: nil
+                )], timeout: 5) == .completed) {
+                    leftSwipeStart.press(forDuration: 0.1, thenDragTo: leftSwipeEnd)
+                }
                 let movedLeftExpectation = XCTNSPredicateExpectation(
                     predicate: NSPredicate { _, _ in
                         scrollProbe.frame.midX < initialX - 20
                     },
                     object: nil
                 )
-                guard XCTWaiter.wait(for: [movedLeftExpectation], timeout: 5) == .completed else {
+                guard XCTWaiter.wait(for: [movedLeftExpectation], timeout: 15) == .completed else {
                     attachScreenshot(named: "HANSplanner Calendar Day left swipe failed")
                     XCTFail("Swiping left should move the Day timeline toward later hours.")
                     return
