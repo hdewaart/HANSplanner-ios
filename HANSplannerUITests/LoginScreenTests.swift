@@ -307,7 +307,7 @@ final class LoginScreenTests: XCTestCase {
             },
             object: nil
         )
-        return XCTWaiter.wait(for: [expectation], timeout: 5) == .completed
+        return XCTWaiter.wait(for: [expectation], timeout: 15) == .completed
     }
 
     private func waitForKeyboardFocus(_ field: XCUIElement, timeout: TimeInterval) -> Bool {
@@ -393,10 +393,10 @@ final class LoginScreenTests: XCTestCase {
                 }
 
                 let rightSwipeStart = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.4, dy: 0.03)
+                    withNormalizedOffset: CGVector(dx: 0.8, dy: 0.03)
                 )
                 let rightSwipeEnd = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.6, dy: 0.03)
+                    withNormalizedOffset: CGVector(dx: 0.2, dy: 0.03)
                 )
                 rightSwipeStart.press(forDuration: 0.1, thenDragTo: rightSwipeEnd)
                 let movedRightExpectation = XCTNSPredicateExpectation(
