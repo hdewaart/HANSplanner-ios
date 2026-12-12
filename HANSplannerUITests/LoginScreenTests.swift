@@ -387,31 +387,35 @@ final class LoginScreenTests: XCTestCase {
                 XCTAssertEqual(quarterLabel.frame.midX - hourLabel.frame.midX, 30, accuracy: 2)
                 XCTAssertTrue(nextHourLabel.exists)
                 XCTAssertEqual(nextHourLabel.frame.midX - hourLabel.frame.midX, 120, accuracy: 2)
-                let scrollProbe = app.staticTexts["calendar.timeline.hour.10"]
-                XCTAssertTrue(scrollProbe.exists)
-                let initialX = scrollProbe.frame.midX
 
-                // Swipe on the header so the gesture does not start on a draggable event.
-                let leftSwipeStart = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.8, dy: 0.03)
-                )
-                let leftSwipeEnd = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.4, dy: 0.03)
-                )
-                leftSwipeStart.press(forDuration: 0.1, thenDragTo: leftSwipeEnd)
-                if !(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
-                    predicate: NSPredicate { _, _ in scrollProbe.frame.midX < initialX - 20 },
-                    object: nil
-                )], timeout: 5) == .completed) {
-                    leftSwipeStart.press(forDuration: 0.1, thenDragTo: leftSwipeEnd)
+                // Drag on the header and pause before lifting so momentum cannot carry the 09:00 tick offscreen.
+                let headerCenter = timelineGrid.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+                    .withOffset(CGVector(dx: 0, dy: 12))
+                func dragTimeline(by distance: CGFloat) {
+                    headerCenter.press(
+                        forDuration: 0.1,
+                        thenDragTo: headerCenter.withOffset(CGVector(dx: distance, dy: 0)),
+                        withVelocity: .slow,
+                        thenHoldForDuration: 0.3
+                    )
                 }
-                let movedLeftExpectation = XCTNSPredicateExpectation(
-                    predicate: NSPredicate { _, _ in
-                        scrollProbe.frame.midX < initialX - 20
-                    },
-                    object: nil
-                )
-                guard XCTWaiter.wait(for: [movedLeftExpectation], timeout: 45) == .completed else {
+
+                let viewport = timelineGrid.frame
+                func waitForTimelineMovement(direction: CGFloat, from initialX: CGFloat) -> Bool {
+                    let movement = XCTNSPredicateExpectation(
+                        predicate: NSPredicate { _, _ in
+                            guard nextHourLabel.exists else { return false }
+                            let x = nextHourLabel.frame.midX
+                            return x > viewport.minX && x < viewport.maxX && direction * (x - initialX) > 20
+                        },
+                        object: nil
+                    )
+                    return XCTWaiter.wait(for: [movement], timeout: 15) == .completed
+                }
+
+                let initialX = nextHourLabel.frame.midX
+                dragTimeline(by: -80)
+                guard waitForTimelineMovement(direction: -1, from: initialX) else {
                     attachScreenshot(named: "HANSplanner Calendar Day left swipe failed")
                     XCTFail("Swiping left should move the Day timeline toward later hours.")
                     return
@@ -426,20 +430,8 @@ final class LoginScreenTests: XCTestCase {
                     return
                 }
 
-                let rightSwipeStart = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.2, dy: 0.03)
-                )
-                let rightSwipeEnd = timelineGrid.coordinate(
-                    withNormalizedOffset: CGVector(dx: 0.8, dy: 0.03)
-                )
-                rightSwipeStart.press(forDuration: 0.1, thenDragTo: rightSwipeEnd)
-                let movedRightExpectation = XCTNSPredicateExpectation(
-                    predicate: NSPredicate { _, _ in
-                        hourLabel.frame.midX > timelineGrid.frame.minX + 32
-                    },
-                    object: nil
-                )
-                guard XCTWaiter.wait(for: [movedRightExpectation], timeout: 5) == .completed else {
+                dragTimeline(by: 80)
+                guard waitForTimelineMovement(direction: 1, from: initialX) else {
                     attachScreenshot(named: "HANSplanner Calendar Day right swipe failed")
                     XCTFail("Swiping right should move the Day timeline toward earlier hours.")
                     return
