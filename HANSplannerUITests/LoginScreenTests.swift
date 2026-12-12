@@ -288,11 +288,18 @@ final class LoginScreenTests: XCTestCase {
             }
         }
 
-        guard calendarToday.waitForExistence(timeout: 45) else {
-            let loginError = app.staticTexts["login.error"]
+        let loginError = app.staticTexts["login.error"]
+        let loginFinished = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                calendarToday.exists || loginError.exists
+            },
+            object: nil
+        )
+        let loginFinishedInTime = XCTWaiter.wait(for: [loginFinished], timeout: 40) == .completed
+        guard loginFinishedInTime, calendarToday.exists else {
             let message = loginError.exists
                 ? loginError.label
-                : "Calendar did not open after signing in."
+                : "Login did not finish before the request timeout."
             attachScreenshot(named: "HANSplanner demo login failure")
             return try XCTUnwrap(nil, "Demo login failed: \(message)")
         }

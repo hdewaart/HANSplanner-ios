@@ -1429,6 +1429,7 @@ struct PlannerAPI {
     ) async throws -> PlannerSession {
         var request = URLRequest(url: try makeURL(path: "api/v1/auth/login"))
         request.httpMethod = "POST"
+        request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         var body: [String: String] = [
