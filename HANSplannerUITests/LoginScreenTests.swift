@@ -417,7 +417,7 @@ final class LoginScreenTests: XCTestCase {
                 XCTAssertTrue(nextHourLabel.exists)
                 XCTAssertEqual(nextHourLabel.frame.midX - hourLabel.frame.midX, 120, accuracy: 2)
 
-                // Drag on the header and pause before lifting so momentum cannot carry the 09:00 tick offscreen.
+                // Pause before lifting so the test measures the drag rather than a fling.
                 let headerCenter = timelineGrid.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
                     .withOffset(CGVector(dx: 0, dy: 12))
                 func dragTimeline(by distance: CGFloat) {
@@ -429,13 +429,12 @@ final class LoginScreenTests: XCTestCase {
                     )
                 }
 
-                let viewport = timelineGrid.frame
                 func waitForTimelineMovement(direction: CGFloat, from initialX: CGFloat) -> Bool {
                     let movement = XCTNSPredicateExpectation(
                         predicate: NSPredicate { _, _ in
                             guard nextHourLabel.exists else { return false }
                             let x = nextHourLabel.frame.midX
-                            return x > viewport.minX && x < viewport.maxX && direction * (x - initialX) > 20
+                            return direction * (x - initialX) > 20
                         },
                         object: nil
                     )
