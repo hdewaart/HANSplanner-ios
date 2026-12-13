@@ -94,10 +94,16 @@ final class LoginScreenTests: XCTestCase {
         }
         searchResult.tap()
 
+        let selectedEvent = app.buttons.matching(
+            NSPredicate(format: "value == %@", "Selected")
+        ).firstMatch
+        XCTAssertTrue(selectedEvent.waitForExistence(timeout: 5))
+        selectedEvent.tap()
+
         let editSchedule = app.buttons["calendar.event.editSchedule"]
         XCTAssertTrue(editSchedule.waitForExistence(timeout: 5))
         XCTAssertFalse(
-            searchResult.exists,
+            selectedEvent.exists,
             "The booking event should be replaced by its detail screen after tapping."
         )
         XCTAssertTrue(app.staticTexts["Project number"].exists)
