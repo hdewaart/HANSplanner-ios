@@ -126,8 +126,8 @@ final class LoginScreenTests: XCTestCase {
         }
         keyboardSearchButton.tap()
         let keyboardDismissed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "hasKeyboardFocus == false"),
-            object: searchField
+            predicate: NSPredicate(format: "exists == false"),
+            object: app.keyboards.firstMatch
         )
         guard XCTWaiter.wait(for: [keyboardDismissed], timeout: 5) == .completed else {
             XCTFail("Submitting the project search should dismiss the keyboard.")
