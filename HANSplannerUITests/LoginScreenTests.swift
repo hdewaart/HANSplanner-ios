@@ -136,12 +136,13 @@ final class LoginScreenTests: XCTestCase {
 
     private func signInToDemoCalendar() throws -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = appLaunchArguments + ["-defaultCalendarStartMinutes", "480"]
+        app.launchArguments = appLaunchArguments + [
+            "--uitesting-show-login",
+            "-defaultCalendarStartMinutes",
+            "480"
+        ]
         app.launch()
         let calendarToday = app.buttons["calendar.today"]
-        if calendarToday.waitForExistence(timeout: 5) {
-            return app
-        }
 
         let environment = ProcessInfo.processInfo.environment
         guard
