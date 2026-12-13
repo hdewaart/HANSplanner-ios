@@ -322,7 +322,7 @@ final class LoginScreenTests: XCTestCase {
     }
 
     private var twoFactorSecretEnvironmentVariable: String {
-        useRelease ? "HANSPLANNER_DEMO_2FA_SECRET" : "HANSPLANNER_RELEASE_DEMO_2FA_SECRET"
+        useRelease ? "HANSPLANNER_RELEASE_DEMO_2FA_SECRET" : "HANSPLANNER_DEMO_2FA_SECRET"
     }
 
     private func waitForHourSpacing(

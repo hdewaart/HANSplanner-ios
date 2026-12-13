@@ -36,8 +36,8 @@ jobs:
           HANSPLANNER_USE_RELEASE: ${{ inputs.use_release || false }}
           HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL || '' }}
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
-          HANSPLANNER_DEMO_2FA_SECRET: ${{ inputs.use_release && secrets.HANSPLANNER_DEMO_2FA_SECRET || '' }}
-          HANSPLANNER_RELEASE_DEMO_2FA_SECRET: ${{ !inputs.use_release && secrets.HANSPLANNER_RELEASE_DEMO_2FA_SECRET || '' }}
+          HANSPLANNER_DEMO_2FA_SECRET: ${{ !inputs.use_release && secrets.HANSPLANNER_DEMO_2FA_SECRET || '' }}
+          HANSPLANNER_RELEASE_DEMO_2FA_SECRET: ${{ inputs.use_release && secrets.HANSPLANNER_RELEASE_DEMO_2FA_SECRET || '' }}
         run: |
           if [ "$HANSPLANNER_USE_RELEASE" = "true" ]; then
             api_base_url="https://hansplanner.com"
