@@ -247,7 +247,11 @@ final class LoginScreenTests: XCTestCase {
 
     func testDemoLoginOpensCalendarWhenSecretsAreConfigured() throws {
         let app = try signInToDemoCalendar()
-        attachScreenshot(named: "HANSplanner Calendar screen")
+        let createEventButton = app.buttons["calendar.createEvent"]
+        guard createEventButton.waitForExistence(timeout: 5) else {
+            XCTFail("The Create event button should be available.")
+            return
+        }
 
         for period in ["day", "week", "month"] {
             let periodButton = app.buttons["calendar.period.\(period)"]
@@ -261,22 +265,18 @@ final class LoginScreenTests: XCTestCase {
                 return
             }
             periodButton.tap()
-            attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
-        }
 
-        let createEventButton = app.buttons["calendar.createEvent"]
-        guard createEventButton.waitForExistence(timeout: 5) else {
-            XCTFail("The Create event button should be available.")
-            return
-        }
-        let createEventEnabled = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "isEnabled == true"),
-            object: createEventButton
-        )
-        guard XCTWaiter.wait(for: [createEventEnabled], timeout: 60) == .completed else {
-            attachScreenshot(named: "HANSplanner Create event button unavailable")
-            XCTFail("The Create event button should become enabled after resources load.")
-            return
+            let createEventEnabled = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "isEnabled == true"),
+                object: createEventButton
+            )
+            guard XCTWaiter.wait(for: [createEventEnabled], timeout: 60) == .completed else {
+                attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) resources unavailable")
+                XCTFail("The calendar should finish loading after switching to \(period) view.")
+                return
+            }
+
+            attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
         }
 
         func openCreateEventMenu() {
