@@ -123,6 +123,31 @@ final class PlannerProjectTests: XCTestCase {
         )
     }
 
+    func testCalendarSearchCyclesFromNearestMatchInStartOrder() throws {
+        let data = Data("""
+        [
+          {"id":3,"title":"Studio","start":"2026-12-03T10:00:00Z","end":"2026-12-03T11:00:00Z"},
+          {"id":1,"title":"Studio","start":"2026-12-01T10:00:00Z","end":"2026-12-01T11:00:00Z"},
+          {"id":2,"title":"Studio","start":"2026-12-02T10:00:00Z","end":"2026-12-02T11:00:00Z"}
+        ]
+        """.utf8)
+        let events = try JSONDecoder().decode(PlannerCalendarEventsEnvelope.self, from: data).events
+        let matches = plannerCalendarSearchEvents(events + events, query: "studio", locale: .current)
+        XCTAssertEqual(matches.map(\.id), [1, 2, 3])
+        let middle = try XCTUnwrap(events.first { $0.id == 2 })
+        var results = PlannerCalendarSearchResults(matches: matches, referenceDate: middle.start)
+        XCTAssertEqual(results.current?.id, 2)
+        results.advance()
+        XCTAssertEqual(results.current?.id, 3)
+        results.advance()
+        XCTAssertEqual(results.current?.id, 1)
+
+        results = PlannerCalendarSearchResults()
+        XCTAssertFalse(results.canAdvance)
+        results.advance()
+        XCTAssertNil(results.current)
+    }
+
     func testDecodesCalendarEventsFromSupportedLaravelEnvelopes() throws {
         let event = """
         {
@@ -218,15 +243,11 @@ final class PlannerProjectTests: XCTestCase {
             }
             XCTAssertNotNil(plannerCalendarSearchDate("2026-12-01", locale: searchLocale))
             XCTAssertNil(plannerCalendarSearchDate("31/02/2026", locale: searchLocale))
-            XCTAssertEqual(
-                plannerCalendarFindSearchEvent(
-                    [decodedEvent],
-                    query: "1204",
-                    locale: searchLocale,
-                    referenceDate: decodedEvent.start
-                )?.id,
-                decodedEvent.id
-            )
+            let matches = plannerCalendarSearchEvents([decodedEvent], query: "1204", locale: searchLocale)
+            var results = PlannerCalendarSearchResults(matches: matches)
+            XCTAssertFalse(results.canAdvance)
+            results.advance()
+            XCTAssertEqual(results.current?.id, decodedEvent.id)
             XCTAssertEqual(decodedEvent.eventType, 1)
             XCTAssertEqual(plannerCalendarBookingNumberSearch(" 1204 "), 1204)
             XCTAssertNil(plannerCalendarBookingNumberSearch("0"))
