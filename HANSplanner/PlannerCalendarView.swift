@@ -246,6 +246,12 @@ struct PlannerCalendarView: View {
     @State private var calendarSearchQuery = ""
     @State private var searchResults = PlannerCalendarSearchResults()
     private var searchedCalendarEvent: PlannerCalendarEvent? { searchResults.current }
+    @State private var selectedEventID: Int?
+    private var selectedEvent: PlannerCalendarEvent? {
+        guard let selectedEventID else { return nil }
+        return events.first { $0.id == selectedEventID }
+            ?? searchResults.matches.first { $0.id == selectedEventID }
+    }
     @State private var calendarSearchError: String?
     @State private var events: [PlannerCalendarEvent] = []
     @State private var resources: [PlannerCalendarResource] = []
@@ -625,6 +631,7 @@ struct PlannerCalendarView: View {
         }
         .onChange(of: selectedCompanyID) { _, _ in
             calendarSearchQuery = ""
+            selectedEventID = nil
         }
     }
 
@@ -839,6 +846,28 @@ struct PlannerCalendarView: View {
                         changeZoom(.zoomIn)
                     }
                     .disabled(zoomScale >= plannerCalendarMaximumZoomScale - 0.1)
+
+                    Button(role: .destructive) {
+                        if let selectedEvent {
+                            eventToDelete = selectedEvent
+                        }
+                    } label: {
+                        Image(systemName: "trash")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Delete")
+                    .accessibilityIdentifier("calendar.deleteSelection")
+                    .disabled(selectedEvent == nil || isDeletingCalendarEvent)
+
+                    calendarControlButton(
+                        "Clear selection",
+                        icon: "xmark",
+                        id: "calendar.clearSelection"
+                    ) {
+                        selectedEventID = nil
+                    }
+                    .disabled(selectedEvent == nil)
                 }
                 .padding(.horizontal, 8)
             }
@@ -1045,6 +1074,7 @@ struct PlannerCalendarView: View {
                             locale: locale,
                             isSaving: isSavingCalendarEvent,
                             highlightedSearchEventID: searchedCalendarEvent?.id,
+                            selectedEventID: selectedEventID,
                             onVisibleDateChange: { date in
                                 let day = Calendar.current.startOfDay(for: date)
                                 if Calendar.current.startOfDay(for: visibleTimelineDate ?? selectedDate) != day {
@@ -1057,7 +1087,13 @@ struct PlannerCalendarView: View {
                                     proxy.scrollTo("calendar.timeline.label.\(rowID)", anchor: .center)
                                 }
                             },
-                            onEventSelected: { navigationPath.append($0.id) },
+                            onEventSelected: { event in
+                                if selectedEventID == event.id {
+                                    navigationPath.append(event.id)
+                                } else {
+                                    selectedEventID = event.id
+                                }
+                            },
                             onEventTimeChange: { event, start, end, resourceID, assignedResources in
                                 await saveCalendarEvent(
                                     event,
@@ -1274,6 +1310,9 @@ struct PlannerCalendarView: View {
                 event: event
             )
             eventToDelete = nil
+            if selectedEventID == event.id {
+                selectedEventID = nil
+            }
             navigationPath = NavigationPath()
             await loadCalendar()
         } catch {

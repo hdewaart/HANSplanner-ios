@@ -377,6 +377,7 @@ struct PlannerCalendarTimeline: View {
     let locale: Locale
     let isSaving: Bool
     let highlightedSearchEventID: Int?
+    let selectedEventID: Int?
     let onVisibleDateChange: (Date) -> Void
     let onWindowShift: (Date) -> Void
     let onSearchTargetRow: (String) -> Void
@@ -1236,7 +1237,8 @@ struct PlannerCalendarTimeline: View {
                 ?? "calendar.event.\(block.event.id)"
         )
         .accessibilityValue(
-            block.event.id == highlightedSearchEventID ? "Search result" : ""
+            block.event.id == selectedEventID ? "Selected"
+                : block.event.id == highlightedSearchEventID ? "Search result" : ""
         )
         .overlay(alignment: .leading) {
             if !isDragging {
@@ -1599,10 +1601,11 @@ struct PlannerCalendarTimeline: View {
                 content: .primary
             )
         let isSearchHighlighted = block.event.id == highlightedSearchEventID
+        let isSelected = block.event.id == selectedEventID
         let fill = isSearchHighlighted
             ? Color(red: 0xFF / 255, green: 0xEB / 255, blue: 0x3B / 255)
             : colors.fill
-        let border = isSearchHighlighted ? Color.red : colors.border
+        let border = isSearchHighlighted ? Color.red : isSelected ? Color.accentColor : colors.border
         let content = isSearchHighlighted ? Color.black : colors.content
         let summary = timelineSummaryText(for: block.event, start: start, end: end)
 
@@ -1642,7 +1645,7 @@ struct PlannerCalendarTimeline: View {
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(border, lineWidth: isSearchHighlighted ? 2 : 1)
+                .stroke(border, lineWidth: isSearchHighlighted || isSelected ? 2 : 1)
         }
         .opacity(block.event.enabled ? 1 : 0.5)
     }
