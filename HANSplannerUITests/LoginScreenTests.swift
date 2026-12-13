@@ -28,17 +28,13 @@ final class LoginScreenTests: XCTestCase {
     func testDemoLoginOpensDayView() throws {
         let app = try signInToDemoCalendar()
         let dayButton = app.buttons["calendar.period.day"]
-        let hittable = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "isHittable == true"),
-            object: dayButton
-        )
-        guard XCTWaiter.wait(for: [hittable], timeout: 5) == .completed else {
-            attachScreenshot(named: "HANSplanner Calendar Day button unavailable")
-            XCTFail("The Day button was not available.")
-            return
-        }
-        dayButton.tap()
+        let weekButton = app.buttons["calendar.period.week"]
+        XCTAssertTrue(dayButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(dayButton.isSelected, "The calendar should open in Day view after login.")
+        XCTAssertFalse(weekButton.isSelected, "The calendar should not open in Week view.")
+
         let timelineGrid = app.scrollViews["calendar.timeline.grid"]
+        XCTAssertTrue(timelineGrid.waitForExistence(timeout: 5))
         let hourLabel = app.staticTexts["calendar.timeline.hour.8"]
         let dayOpened = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in

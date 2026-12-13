@@ -563,20 +563,6 @@ struct PlannerCalendarTimeline: View {
                             )
                         }
                     }
-                    .overlay(alignment: .topLeading) {
-                        Canvas { context, size in
-                            guard let nowX = liveTimeX else { return }
-                            var line = Path()
-                            line.move(to: CGPoint(x: nowX, y: headerHeight))
-                            line.addLine(to: CGPoint(x: nowX, y: size.height))
-                            context.stroke(
-                                line,
-                                with: .color(PlannerPalette.calendarNowIndicator),
-                                lineWidth: 1
-                            )
-                        }
-                        .allowsHitTesting(false)
-                    }
                 }
                 .coordinateSpace(name: scrollSpace)
                 .accessibilityIdentifier("calendar.timeline.grid")
@@ -1111,6 +1097,21 @@ struct PlannerCalendarTimeline: View {
         .frame(width: axis.contentWidth, height: height, alignment: .topLeading)
         .overlay(alignment: .bottom) {
             PlannerPalette.outline(for: colorScheme).frame(height: 1)
+        }
+        .overlay(alignment: .topLeading) {
+            if let nowX = liveTimeX {
+                Canvas { context, size in
+                    var line = Path()
+                    line.move(to: CGPoint(x: nowX, y: 0))
+                    line.addLine(to: CGPoint(x: nowX, y: size.height))
+                    context.stroke(
+                        line,
+                        with: .color(PlannerPalette.calendarNowIndicator),
+                        lineWidth: 1
+                    )
+                }
+                .allowsHitTesting(false)
+            }
         }
         .zIndex(isDraggingFromRow ? 2 : 0)
     }
