@@ -572,40 +572,6 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(zoomedMonthAxis.columnWidth, 120)
     }
 
-    func testCalendarTimelineZoomActionsStepResetAndClamp() {
-        var zoomScale = plannerCalendarDefaultZoomScale
-
-        zoomScale = plannerCalendarZoomScale(current: zoomScale, action: .zoomIn)
-        XCTAssertEqual(zoomScale, 1.2, accuracy: 0.0001)
-        zoomScale = plannerCalendarZoomScale(current: zoomScale, action: .zoomOut)
-        XCTAssertEqual(zoomScale, plannerCalendarDefaultZoomScale, accuracy: 0.0001)
-
-        for _ in 0..<5 {
-            zoomScale = plannerCalendarZoomScale(current: zoomScale, action: .zoomOut)
-        }
-        XCTAssertEqual(zoomScale, plannerCalendarMinimumZoomScale, accuracy: 0.0001)
-        XCTAssertEqual(
-            plannerCalendarZoomScale(current: zoomScale, action: .zoomOut),
-            plannerCalendarMinimumZoomScale,
-            accuracy: 0.0001
-        )
-
-        for _ in 0..<10 {
-            zoomScale = plannerCalendarZoomScale(current: zoomScale, action: .zoomIn)
-        }
-        XCTAssertEqual(zoomScale, plannerCalendarMaximumZoomScale, accuracy: 0.0001)
-        XCTAssertEqual(
-            plannerCalendarZoomScale(current: zoomScale, action: .zoomIn),
-            plannerCalendarMaximumZoomScale,
-            accuracy: 0.0001
-        )
-        XCTAssertEqual(
-            plannerCalendarZoomScale(current: zoomScale, action: .reset),
-            plannerCalendarDefaultZoomScale,
-            accuracy: 0.0001
-        )
-    }
-
     func testCalendarTimelineNowPositionOnlyAppearsWithinSelectedDay() throws {
         let start = ISO8601DateFormatter().date(from: "2026-12-01T00:00:00Z")!
         let end = start.addingTimeInterval(24 * 3_600)

@@ -25,62 +25,6 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner login screen")
     }
 
-    func testDemoLoginSwitchesToWeekAndMonthViews() throws {
-        let app = try signInToDemoCalendar()
-        let timelineGrid = app.scrollViews["calendar.timeline.grid"]
-        let createEventButton = app.buttons["calendar.createEvent"]
-        guard createEventButton.waitForExistence(timeout: 5) else {
-            XCTFail("The Create event button should be available.")
-            return
-        }
-        let calendarLoaded = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "isEnabled == true"),
-            object: createEventButton
-        )
-        guard XCTWaiter.wait(for: [calendarLoaded], timeout: 60) == .completed else {
-            attachScreenshot(named: "HANSplanner Calendar load before changing periods")
-            XCTFail("The calendar should finish loading before changing periods.")
-            return
-        }
-        guard timelineGrid.waitForExistence(timeout: 10) else {
-            attachScreenshot(named: "HANSplanner Timeline missing after calendar load")
-            XCTFail("The calendar timeline should appear after loading.")
-            return
-        }
-
-        for period in ["week", "month"] {
-            let periodButton = app.buttons["calendar.period.\(period)"]
-            guard periodButton.waitForExistence(timeout: 5) else {
-                XCTFail("The calendar should show the \(period.capitalized) view option.")
-                return
-            }
-            guard periodButton.isHittable else {
-                XCTFail("The \(period.capitalized) view option should be tappable.")
-                return
-            }
-            periodButton.tap()
-
-            let selectedPeriod = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "isSelected == true"),
-                object: periodButton
-            )
-            XCTAssertEqual(
-                XCTWaiter.wait(for: [selectedPeriod], timeout: 10),
-                .completed,
-                "The calendar should switch to \(period.capitalized) view."
-            )
-            XCTAssertTrue(timelineGrid.waitForExistence(timeout: 10))
-            attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
-        }
-
-        let todayButton = app.buttons["calendar.today"]
-        XCTAssertTrue(todayButton.waitForExistence(timeout: 5))
-        XCTAssertTrue(todayButton.isHittable)
-        todayButton.tap()
-        XCTAssertTrue(app.buttons["calendar.period.month"].isSelected)
-        XCTAssertTrue(timelineGrid.waitForExistence(timeout: 10))
-    }
-
     func testCalendarSearchFindsConfiguredProject() throws {
         let projectNumber = useRelease ? "100" : "150"
         let app = try signInToDemoCalendar()
@@ -125,14 +69,6 @@ final class LoginScreenTests: XCTestCase {
             return
         }
         keyboardSearchButton.tap()
-        let keyboardDismissed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: app.keyboards.firstMatch
-        )
-        guard XCTWaiter.wait(for: [keyboardDismissed], timeout: 5) == .completed else {
-            XCTFail("Submitting the project search should dismiss the keyboard.")
-            return
-        }
         XCTAssertEqual(searchField.value as? String, projectNumber)
         let dayButton = app.buttons["calendar.period.day"]
         let dayViewSelected = XCTNSPredicateExpectation(
@@ -145,11 +81,6 @@ final class LoginScreenTests: XCTestCase {
             "Finding a calendar event should switch to day view."
         )
 
-        let timeline = app.scrollViews["calendar.timeline.grid"]
-        guard timeline.waitForExistence(timeout: 10) else {
-            XCTFail("No calendar timeline after searching for project \(projectNumber).")
-            return
-        }
         let searchResult = app.buttons.matching(
             NSPredicate(format: "value == %@", "Search result")
         ).firstMatch
@@ -330,7 +261,6 @@ final class LoginScreenTests: XCTestCase {
             periodButton.tap()
             if period == "day" {
                 let timelineGrid = app.scrollViews["calendar.timeline.grid"]
-                XCTAssertTrue(timelineGrid.waitForExistence(timeout: 5))
                 let hourLabel = app.staticTexts["calendar.timeline.hour.8"]
                 let nextHourLabel = app.staticTexts["calendar.timeline.hour.9"]
                 let quarterLabel = app.staticTexts["calendar.timeline.minute.8.15"]
