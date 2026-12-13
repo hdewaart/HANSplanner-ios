@@ -181,11 +181,9 @@ func plannerCalendarSearchEvents(
     let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !normalizedQuery.isEmpty else { return [] }
 
+    var seen = Set<Int>()
     let matches = events
-        .reduce(into: [Int: PlannerCalendarEvent]()) { result, event in
-            result[event.id] = event
-        }
-        .values
+        .filter { seen.insert($0.id).inserted }
         .filter { plannerCalendarEventMatchesSearch($0, query: normalizedQuery, locale: locale) }
         .sorted { $0.start < $1.start }
 
@@ -202,14 +200,25 @@ func plannerCalendarSearchEvents(
     return projectMatches.isEmpty ? matches : projectMatches
 }
 
-func plannerCalendarFindSearchEvent(
-    _ events: [PlannerCalendarEvent],
-    query: String,
-    locale: Locale,
-    referenceDate: Date
-) -> PlannerCalendarEvent? {
-    plannerCalendarSearchEvents(events, query: query, locale: locale)
-        .min { abs($0.start.timeIntervalSince(referenceDate)) < abs($1.start.timeIntervalSince(referenceDate)) }
+struct PlannerCalendarSearchResults {
+    let matches: [PlannerCalendarEvent]
+    private(set) var index: Int?
+
+    init(matches: [PlannerCalendarEvent] = [], referenceDate: Date = Date()) {
+        self.matches = matches
+        index = matches.indices.min {
+            abs(matches[$0].start.timeIntervalSince(referenceDate)) <
+                abs(matches[$1].start.timeIntervalSince(referenceDate))
+        }
+    }
+
+    var current: PlannerCalendarEvent? { index.map { matches[$0] } }
+    var canAdvance: Bool { matches.count > 1 }
+
+    mutating func advance() {
+        guard canAdvance, let index else { return }
+        self.index = (index + 1) % matches.count
+    }
 }
 
 struct PlannerCalendarView: View {
@@ -235,9 +244,8 @@ struct PlannerCalendarView: View {
     @State private var zoomScale = plannerCalendarDefaultZoomScale
     @State private var isCalendarSearchVisible = false
     @State private var calendarSearchQuery = ""
-    @State private var highlightedSearchEventID: Int?
-    @State private var searchedCalendarEvent: PlannerCalendarEvent?
-    @State private var calendarSearchMatches: [PlannerCalendarEvent] = []
+    @State private var searchResults = PlannerCalendarSearchResults()
+    private var searchedCalendarEvent: PlannerCalendarEvent? { searchResults.current }
     @State private var calendarSearchError: String?
     @State private var events: [PlannerCalendarEvent] = []
     @State private var resources: [PlannerCalendarResource] = []
@@ -312,7 +320,7 @@ struct PlannerCalendarView: View {
                 .filter { hiddenResourceIDs.contains($0.id) }
                 .map(\.name)
         )
-        let searchableEvents = (events + calendarSearchMatches)
+        let searchableEvents = (events + searchResults.matches)
             .reduce(into: [Int: PlannerCalendarEvent]()) { result, event in
                 result[event.id] = event
             }
@@ -730,7 +738,10 @@ struct PlannerCalendarView: View {
                     .autocorrectionDisabled()
                     .focused($isCalendarSearchFocused)
                     .submitLabel(.search)
-                    .onSubmit { isCalendarSearchFocused = false }
+                    .onSubmit {
+                        isCalendarSearchFocused = false
+                        showNextSearchResult()
+                    }
                     .accessibilityIdentifier("calendar.search.field")
                 if !calendarSearchQuery.isEmpty {
                     Button {
@@ -742,6 +753,17 @@ struct PlannerCalendarView: View {
                     }
                     .accessibilityLabel("Clear calendar search")
                 }
+                Button(action: showNextSearchResult) {
+                    HStack(spacing: 4) {
+                        Text("Next")
+                        if let index = searchResults.index {
+                            Text(verbatim: "\(index + 1)/\(searchResults.matches.count)")
+                                .monospacedDigit()
+                        }
+                    }
+                }
+                .disabled(!searchResults.canAdvance)
+                .accessibilityIdentifier("calendar.search.next")
             }
             .padding(12)
             .background(
@@ -860,9 +882,7 @@ struct PlannerCalendarView: View {
 
     private func searchCalendarEvents() async {
         calendarSearchError = nil
-        highlightedSearchEventID = nil
-        searchedCalendarEvent = nil
-        calendarSearchMatches = []
+        searchResults = PlannerCalendarSearchResults()
         let query = calendarSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty,
               isVisible,
@@ -913,24 +933,28 @@ struct PlannerCalendarView: View {
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled else { return }
             calendarSearchError = error.localizedDescription
         }
         guard calendarSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines) == query else {
             return
         }
 
-        let matches = plannerCalendarSearchEvents(events + fetchedEvents, query: query, locale: locale)
-        calendarSearchMatches = matches
-        guard let event = plannerCalendarFindSearchEvent(
-            matches,
-            query: query,
-            locale: locale,
+        searchResults = PlannerCalendarSearchResults(
+            matches: plannerCalendarSearchEvents(fetchedEvents + events, query: query, locale: locale),
             referenceDate: visibleTimelineDate ?? selectedDate
-        ) else {
-            return
-        }
-        highlightedSearchEventID = event.id
-        searchedCalendarEvent = event
+        )
+        showCurrentSearchResult()
+    }
+
+    private func showNextSearchResult() {
+        guard searchResults.canAdvance else { return }
+        searchResults.advance()
+        showCurrentSearchResult()
+    }
+
+    private func showCurrentSearchResult() {
+        guard let event = searchedCalendarEvent else { return }
         period = .day
         jumpToDate(event.start)
     }
@@ -1020,7 +1044,7 @@ struct PlannerCalendarView: View {
                             zoomScale: zoomScale,
                             locale: locale,
                             isSaving: isSavingCalendarEvent,
-                            highlightedSearchEventID: highlightedSearchEventID,
+                            highlightedSearchEventID: searchedCalendarEvent?.id,
                             onVisibleDateChange: { date in
                                 let day = Calendar.current.startOfDay(for: date)
                                 if Calendar.current.startOfDay(for: visibleTimelineDate ?? selectedDate) != day {
