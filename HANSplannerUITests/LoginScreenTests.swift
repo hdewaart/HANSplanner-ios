@@ -297,13 +297,12 @@ final class LoginScreenTests: XCTestCase {
                 XCTAssertTrue(nextHourLabel.exists)
                 XCTAssertEqual(nextHourLabel.frame.midX - hourLabel.frame.midX, 120, accuracy: 2)
 
-                // Pause before lifting so the test measures the drag rather than a fling.
-                let headerCenter = timelineGrid.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
-                    .withOffset(CGVector(dx: 0, dy: 12))
+                // Start on a visible tick so the drag lands on the scrollable timeline header.
                 func dragTimeline(by distance: CGFloat) {
-                    headerCenter.press(
+                    let start = nextHourLabel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    start.press(
                         forDuration: 0.1,
-                        thenDragTo: headerCenter.withOffset(CGVector(dx: distance, dy: 0)),
+                        thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)),
                         withVelocity: .slow,
                         thenHoldForDuration: 0.3
                     )
