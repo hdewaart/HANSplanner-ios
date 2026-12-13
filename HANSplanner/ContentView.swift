@@ -24,8 +24,15 @@ struct ContentView: View {
     @State private var selectedTab = "calendar"
 
     init() {
-        let resetSession = ProcessInfo.processInfo.arguments.contains("--uitesting-reset-session")
-        _authStore = StateObject(wrappedValue: AuthStore(resetSession: resetSession))
+        let arguments = ProcessInfo.processInfo.arguments
+        let resetSession = arguments.contains("--uitesting-reset-session")
+        let ignoreStoredSession = arguments.contains("--uitesting-show-login")
+        _authStore = StateObject(
+            wrappedValue: AuthStore(
+                resetSession: resetSession,
+                ignoreStoredSession: ignoreStoredSession
+            )
+        )
     }
 
     var body: some View {

@@ -10,7 +10,8 @@ final class AuthStore: ObservableObject {
 
     init(
         secureStore: SecureSessionStore = SecureSessionStore(),
-        resetSession: Bool = false
+        resetSession: Bool = false,
+        ignoreStoredSession: Bool = false
     ) {
         self.secureStore = secureStore
         if resetSession {
@@ -21,6 +22,7 @@ final class AuthStore: ObservableObject {
                 return
             }
         }
+        guard !ignoreStoredSession else { return }
         do {
             session = try secureStore.load()
         } catch {

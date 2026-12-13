@@ -81,8 +81,9 @@ jobs:
             -scheme HANSplanner \
             -destination "platform=iOS Simulator,id=$simulator_id" \
             -resultBundlePath "$RUNNER_TEMP/HANSplanner.xcresult" \
+            -parallel-testing-enabled NO \
             -only-testing:HANSplannerTests \
-            -only-testing:HANSplannerUITests/LoginScreenTests/testDemoLoginSwitchesToWeekAndMonthViews \
+            -only-testing:HANSplannerUITests \
             CODE_SIGNING_ALLOWED=YES \
             CODE_SIGN_IDENTITY=-
 

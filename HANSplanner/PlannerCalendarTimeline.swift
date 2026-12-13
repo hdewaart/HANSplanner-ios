@@ -408,6 +408,31 @@ struct PlannerCalendarTimeline: View {
         return axis.nowPosition(for: liveTime).map { $0 * axis.columnWidth }
     }
 
+    private var periodBoundaryPositions: [CGFloat] {
+        var calendar = Calendar.current
+        calendar.firstWeekday = 2
+        var boundary = calendar.startOfDay(for: start)
+        if boundary < start {
+            guard let nextBoundary = calendar.date(byAdding: .day, value: 1, to: boundary) else {
+                return []
+            }
+            boundary = nextBoundary
+        }
+
+        var positions: [CGFloat] = []
+        while boundary < end {
+            if period.range(containing: boundary).start == boundary {
+                positions.append(axis.columnOffset(to: boundary) * axis.columnWidth)
+            }
+            guard let nextBoundary = calendar.date(byAdding: .day, value: 1, to: boundary),
+                  nextBoundary > boundary else {
+                break
+            }
+            boundary = nextBoundary
+        }
+        return positions
+    }
+
     private var initialScrollKey: String {
         "\(windowKey(start))-\(zoomScale)"
     }
@@ -673,11 +698,6 @@ struct PlannerCalendarTimeline: View {
     private func timelineGridLines(height: CGFloat, periodBoundariesOnly: Bool = false) -> some View {
         let subdivisions = period == .day ? 4 : 1
         let tickCount = axis.columnCount * subdivisions
-        let periodBoundaryPositions = (0..<axis.columnCount).compactMap { column -> CGFloat? in
-            let date = axis.date(atColumn: column)
-            guard period.range(containing: date).start == date else { return nil }
-            return CGFloat(column) * axis.columnWidth
-        }
         let nowX = liveTimeX
         return Canvas { context, size in
             if periodBoundariesOnly {
@@ -702,18 +722,25 @@ struct PlannerCalendarTimeline: View {
                         lineWidth: 1
                     )
                 }
-                for x in periodBoundaryPositions {
-                    context.stroke(
-                        verticalLine(x: x, height: size.height),
-                        with: .color(PlannerPalette.calendarPeriodBoundary(for: colorScheme)),
-                        lineWidth: 1
-                    )
-                }
             }
             if let nowX {
                 context.stroke(
                     verticalLine(x: nowX, height: size.height),
                     with: .color(PlannerPalette.calendarNowIndicator),
+                    lineWidth: 1
+                )
+            }
+        }
+        .frame(width: axis.contentWidth, height: height)
+        .allowsHitTesting(false)
+    }
+
+    private func timelinePeriodBoundaryLines(height: CGFloat) -> some View {
+        Canvas { context, size in
+            for x in periodBoundaryPositions {
+                context.stroke(
+                    verticalLine(x: x, height: size.height),
+                    with: .color(PlannerPalette.calendarPeriodBoundary(for: colorScheme)),
                     lineWidth: 1
                 )
             }
@@ -957,6 +984,7 @@ struct PlannerCalendarTimeline: View {
                 Rectangle().fill(PlannerPalette.background(for: colorScheme))
                 timelineGridLines(height: groupHeaderHeight)
                 Rectangle().fill(PlannerPalette.calendarGroupHeaderBackground(for: colorScheme))
+                timelinePeriodBoundaryLines(height: groupHeaderHeight)
             }
             .frame(height: groupHeaderHeight)
             .overlay(alignment: .bottom) {
@@ -1022,6 +1050,7 @@ struct PlannerCalendarTimeline: View {
                     }
                 }
             }
+            timelinePeriodBoundaryLines(height: height)
             if let highlightedSearchEventID,
                let highlightedEvent = events.first(where: { $0.id == highlightedSearchEventID }),
                let bounds = axis.eventBounds(for: highlightedEvent) {

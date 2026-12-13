@@ -11,7 +11,7 @@ final class LoginScreenTests: XCTestCase {
 
     func testLoginScreenLaunchesInSimulator() {
         let app = XCUIApplication()
-        app.launchArguments = appLaunchArguments
+        app.launchArguments = appLaunchArguments + ["--uitesting-show-login"]
         app.launch()
 
         XCTAssertTrue(app.staticTexts["HANSplanner"].waitForExistence(timeout: 5))
@@ -52,6 +52,13 @@ final class LoginScreenTests: XCTestCase {
             XCTAssertTrue(timelineGrid.waitForExistence(timeout: 10))
             attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
         }
+
+        let todayButton = app.buttons["calendar.today"]
+        XCTAssertTrue(todayButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(todayButton.isHittable)
+        todayButton.tap()
+        XCTAssertTrue(app.buttons["calendar.period.month"].isSelected)
+        XCTAssertTrue(timelineGrid.waitForExistence(timeout: 10))
     }
 
     func testDemoCalendarZoomButtonsAdjustAndResetTimelineScale() throws {
@@ -242,6 +249,14 @@ final class LoginScreenTests: XCTestCase {
     }
 
     private func signInToDemoCalendar() throws -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = appLaunchArguments + ["-defaultCalendarStartMinutes", "480"]
+        app.launch()
+        let calendarToday = app.buttons["calendar.today"]
+        if calendarToday.waitForExistence(timeout: 5) {
+            return app
+        }
+
         let environment = ProcessInfo.processInfo.environment
         guard
             let email = environment["HANSPLANNER_DEMO_EMAIL"], !email.isEmpty,
@@ -250,9 +265,6 @@ final class LoginScreenTests: XCTestCase {
             throw XCTSkip("Configure HANSPLANNER_DEMO_EMAIL and HANSPLANNER_DEMO_PASSWORD secrets to run the demo login.")
         }
 
-        let app = XCUIApplication()
-        app.launchArguments = appLaunchArguments + ["-defaultCalendarStartMinutes", "480"]
-        app.launch()
         let emailField = app.textFields["login.email"]
         let passwordField = app.secureTextFields["login.password"]
         let signInButton = app.buttons["login.signIn"]
@@ -271,26 +283,36 @@ final class LoginScreenTests: XCTestCase {
         passwordField.typeText(password)
         signInButton.tap()
 
-        let calendarToday = app.buttons["calendar.today"]
-        if !calendarToday.waitForExistence(timeout: 15) {
-            let verificationCodeField = app.secureTextFields["login.verificationCode"]
-            if verificationCodeField.waitForExistence(timeout: 5) {
-                guard
-                    let secret = environment[twoFactorSecretEnvironmentVariable],
-                    !secret.isEmpty
-                else {
-                    throw XCTSkip(
-                        "Configure \(twoFactorSecretEnvironmentVariable) to test this account's two-factor login."
-                    )
-                }
-                let code = try generateTOTPCode(secret: secret)
-                verificationCodeField.tap()
-                verificationCodeField.typeText(code)
-                signInButton.tap()
+        let verificationCodeField = app.secureTextFields["login.verificationCode"]
+        let loginError = app.staticTexts["login.error"]
+        let loginResponse = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                calendarToday.exists || verificationCodeField.exists || loginError.exists
+            },
+            object: nil
+        )
+        guard XCTWaiter.wait(for: [loginResponse], timeout: 20) == .completed else {
+            attachScreenshot(named: "HANSplanner demo login response timeout")
+            return try XCTUnwrap(
+                nil,
+                "Neither the calendar nor a login response appeared after signing in."
+            )
+        }
+        if verificationCodeField.exists {
+            guard
+                let secret = environment[twoFactorSecretEnvironmentVariable],
+                !secret.isEmpty
+            else {
+                throw XCTSkip(
+                    "Configure \(twoFactorSecretEnvironmentVariable) to test this account's two-factor login."
+                )
             }
+            let code = try generateTOTPCode(secret: secret)
+            verificationCodeField.tap()
+            verificationCodeField.typeText(code)
+            signInButton.tap()
         }
 
-        let loginError = app.staticTexts["login.error"]
         let loginFinished = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
                 calendarToday.exists || loginError.exists
@@ -310,7 +332,7 @@ final class LoginScreenTests: XCTestCase {
     }
 
     private var appLaunchArguments: [String] {
-        var arguments = ["--uitesting-reset-session"]
+        var arguments = ["-rememberSession", "YES", "-biometricUnlockEnabled", "NO"]
         if useRelease {
             arguments.append("--release")
         }
