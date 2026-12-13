@@ -274,19 +274,15 @@ private struct LoginView: View {
                             contentType: .username,
                             accessibilityIdentifier: "login.email"
                         )
-                        SecureField("Password", text: $password)
-                            .textContentType(.password)
-                            .padding(.horizontal, 12)
-                            .frame(height: 56)
-                            .background(
-                                PlannerPalette.surface(for: colorScheme),
-                                in: RoundedRectangle(cornerRadius: 10)
-                            )
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10)
-                                    .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
-                            }
-                            .accessibilityIdentifier("login.password")
+                        PlannerOutlinedTextField(
+                            title: "Password",
+                            text: $password,
+                            capitalization: .never,
+                            autocorrectionDisabled: true,
+                            contentType: .password,
+                            accessibilityIdentifier: "login.password",
+                            isSecure: true
+                        )
                         Toggle("Remember me on this device", isOn: $rememberSession)
                             .font(.subheadline)
                             .accessibilityIdentifier("login.rememberSession")

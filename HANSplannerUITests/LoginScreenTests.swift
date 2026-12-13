@@ -276,10 +276,13 @@ final class LoginScreenTests: XCTestCase {
         if !waitForKeyboardFocus(passwordField, timeout: 2) {
             passwordField.tap()
         }
-        XCTAssertTrue(
-            waitForKeyboardFocus(passwordField, timeout: 5),
-            "The password field should have keyboard focus before entering the demo password."
-        )
+        guard waitForKeyboardFocus(passwordField, timeout: 5) else {
+            attachScreenshot(named: "HANSplanner demo password focus failed")
+            return try XCTUnwrap(
+                nil,
+                "The password field should have keyboard focus before entering the demo password."
+            )
+        }
         passwordField.typeText(password)
         signInButton.tap()
 
