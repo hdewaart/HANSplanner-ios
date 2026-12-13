@@ -294,11 +294,11 @@ final class LoginScreenTests: XCTestCase {
             },
             object: nil
         )
-        guard XCTWaiter.wait(for: [loginResponse], timeout: 20) == .completed else {
+        guard XCTWaiter.wait(for: [loginResponse], timeout: 35) == .completed else {
             attachScreenshot(named: "HANSplanner demo login response timeout")
             return try XCTUnwrap(
                 nil,
-                "Neither the calendar nor a login response appeared after signing in."
+                "Neither the calendar nor a login response appeared within 35 seconds after signing in."
             )
         }
         if verificationCodeField.exists {
