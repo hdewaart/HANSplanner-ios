@@ -28,6 +28,26 @@ final class LoginScreenTests: XCTestCase {
     func testDemoLoginSwitchesToWeekAndMonthViews() throws {
         let app = try signInToDemoCalendar()
         let timelineGrid = app.scrollViews["calendar.timeline.grid"]
+        let createEventButton = app.buttons["calendar.createEvent"]
+        guard createEventButton.waitForExistence(timeout: 5) else {
+            XCTFail("The Create event button should be available.")
+            return
+        }
+        let calendarLoaded = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == true"),
+            object: createEventButton
+        )
+        guard XCTWaiter.wait(for: [calendarLoaded], timeout: 60) == .completed else {
+            attachScreenshot(named: "HANSplanner Calendar load before changing periods")
+            XCTFail("The calendar should finish loading before changing periods.")
+            return
+        }
+        guard timelineGrid.waitForExistence(timeout: 10) else {
+            attachScreenshot(named: "HANSplanner Timeline missing after calendar load")
+            XCTFail("The calendar timeline should appear after loading.")
+            return
+        }
+
         for period in ["week", "month"] {
             let periodButton = app.buttons["calendar.period.\(period)"]
             guard periodButton.waitForExistence(timeout: 5) else {
