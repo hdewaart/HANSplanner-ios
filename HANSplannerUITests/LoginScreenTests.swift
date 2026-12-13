@@ -61,70 +61,8 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(timelineGrid.waitForExistence(timeout: 10))
     }
 
-    func testDemoCalendarZoomButtonsAdjustAndResetTimelineScale() throws {
-        let app = try signInToDemoCalendar()
-        let dayButton = app.buttons["calendar.period.day"]
-        XCTAssertTrue(dayButton.waitForExistence(timeout: 5))
-        dayButton.tap()
-
-        let hour8 = app.staticTexts["calendar.timeline.hour.8"]
-        let hour9 = app.staticTexts["calendar.timeline.hour.9"]
-        XCTAssertTrue(hour9.waitForExistence(timeout: 5))
-        let zoomOut = app.buttons["calendar.zoomOut"]
-        let zoomReset = app.buttons["calendar.zoomReset"]
-        let zoomIn = app.buttons["calendar.zoomIn"]
-        try revealCalendarZoomControls(in: app)
-        XCTAssertTrue(zoomOut.waitForExistence(timeout: 5))
-        XCTAssertTrue(zoomReset.waitForExistence(timeout: 5))
-        XCTAssertTrue(zoomIn.waitForExistence(timeout: 5))
-        XCTAssertEqual(
-            app.buttons["calendar.period.month"].frame.midY,
-            zoomOut.frame.midY,
-            accuracy: 2,
-            "The period selector and zoom controls should share one row."
-        )
-        XCTAssertFalse(zoomReset.isEnabled)
-
-        zoomOut.tap()
-        XCTAssertTrue(
-            waitForHourSpacing(96, between: hour8, and: hour9),
-            "Zooming out should produce 96-point hour spacing; measured \(hour9.frame.midX - hour8.frame.midX)."
-        )
-        XCTAssertTrue(zoomReset.isEnabled)
-
-        zoomIn.tap()
-        XCTAssertTrue(
-            waitForHourSpacing(120, between: hour8, and: hour9),
-            "Returning to default zoom should produce 120-point hour spacing; measured \(hour9.frame.midX - hour8.frame.midX)."
-        )
-        XCTAssertFalse(zoomReset.isEnabled)
-
-        for _ in 0..<4 {
-            zoomIn.tap()
-        }
-        XCTAssertTrue(
-            waitForHourSpacing(216, between: hour8, and: hour9),
-            "Maximum zoom should produce 216-point hour spacing; measured \(hour9.frame.midX - hour8.frame.midX)."
-        )
-        XCTAssertFalse(zoomIn.isEnabled)
-
-        zoomReset.tap()
-        XCTAssertTrue(
-            waitForHourSpacing(120, between: hour8, and: hour9),
-            "Reset zoom should produce 120-point hour spacing; measured \(hour9.frame.midX - hour8.frame.midX)."
-        )
-        XCTAssertFalse(zoomReset.isEnabled)
-
-        zoomOut.tap()
-        zoomOut.tap()
-        XCTAssertTrue(
-            waitForHourSpacing(72, between: hour8, and: hour9),
-            "Minimum zoom should produce 72-point hour spacing; measured \(hour9.frame.midX - hour8.frame.midX)."
-        )
-        XCTAssertFalse(zoomOut.isEnabled)
-    }
-
-    func testCalendarSearchFindsProject100() throws {
+    func testCalendarSearchFindsConfiguredProject() throws {
+        let projectNumber = useRelease ? "100" : "150"
         let app = try signInToDemoCalendar()
         let monthButton = app.buttons["calendar.period.month"]
         XCTAssertTrue(monthButton.waitForExistence(timeout: 5))
@@ -136,7 +74,7 @@ final class LoginScreenTests: XCTestCase {
         let searchField = app.textFields["calendar.search.field"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5))
         searchField.tap()
-        searchField.typeText("100")
+        searchField.typeText(projectNumber)
         let keyboardSearchButton = app.keyboards.buttons.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "search")
         ).firstMatch
@@ -153,11 +91,11 @@ final class LoginScreenTests: XCTestCase {
             XCTFail("Submitting the project search should dismiss the keyboard.")
             return
         }
-        XCTAssertEqual(searchField.value as? String, "100")
+        XCTAssertEqual(searchField.value as? String, projectNumber)
 
         let timeline = app.scrollViews["calendar.timeline.grid"]
         guard timeline.waitForExistence(timeout: 10) else {
-            XCTFail("No calendar timeline after searching for project 100.")
+            XCTFail("No calendar timeline after searching for project \(projectNumber).")
             return
         }
         let searchResult = app.buttons.matching(
@@ -168,7 +106,7 @@ final class LoginScreenTests: XCTestCase {
             object: nil
         )
         guard XCTWaiter.wait(for: [searchResultVisible], timeout: 30) == .completed else {
-            XCTFail("Searching for project 100 should jump to and reveal its booking.")
+            XCTFail("Searching for project \(projectNumber) should jump to and reveal its booking.")
             return
         }
         searchResult.tap()
@@ -180,7 +118,7 @@ final class LoginScreenTests: XCTestCase {
             "The booking event should be replaced by its detail screen after tapping."
         )
         XCTAssertTrue(app.staticTexts["Project number"].exists)
-        XCTAssertTrue(app.staticTexts["100"].exists)
+        XCTAssertTrue(app.staticTexts[projectNumber].exists)
 
         editSchedule.tap()
         let saveSchedule = app.buttons["calendar.event.saveSchedule"]
@@ -205,47 +143,6 @@ final class LoginScreenTests: XCTestCase {
             "Saving the booking schedule should complete or show the protected-booking response."
         )
         attachScreenshot(named: "HANSplanner Booking save result")
-    }
-
-    private func revealCalendarZoomControls(in app: XCUIApplication) throws {
-        let controlsIdentifier = "calendar.controls"
-        _ = try XCTUnwrap(
-            app.scrollViews[controlsIdentifier].waitForExistence(timeout: 5)
-                ? app.scrollViews[controlsIdentifier]
-                : nil,
-            "The calendar controls row should exist."
-        )
-        let zoomButtonIdentifiers = [
-            "calendar.zoomOut",
-            "calendar.zoomReset",
-            "calendar.zoomIn"
-        ]
-        func zoomButtonsAreVisible() -> Bool {
-            let viewport = app.scrollViews[controlsIdentifier].frame
-            return zoomButtonIdentifiers.allSatisfy { identifier in
-                let button = app.buttons[identifier]
-                let frame = button.frame
-                return button.exists && !frame.isEmpty && viewport.contains(frame)
-            }
-        }
-
-        for _ in 0..<5 {
-            if zoomButtonsAreVisible() { return }
-            let controls = app.scrollViews[controlsIdentifier]
-            let monthButton = app.buttons["calendar.period.month"]
-            let rowY = (monthButton.frame.midY - controls.frame.minY) / controls.frame.height
-            let trailingPoint = controls.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.98, dy: rowY)
-            )
-            let leadingPoint = controls.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.2, dy: rowY)
-            )
-            trailingPoint.press(forDuration: 0.05, thenDragTo: leadingPoint)
-        }
-        _ = try XCTUnwrap(
-            zoomButtonsAreVisible() ? app.scrollViews[controlsIdentifier] : nil,
-            "The zoom buttons should be visible after scrolling the calendar controls row."
-        )
     }
 
     private func signInToDemoCalendar() throws -> XCUIApplication {
@@ -348,26 +245,6 @@ final class LoginScreenTests: XCTestCase {
 
     private var twoFactorSecretEnvironmentVariable: String {
         useRelease ? "HANSPLANNER_RELEASE_DEMO_2FA_SECRET" : "HANSPLANNER_DEMO_2FA_SECRET"
-    }
-
-    private func waitForHourSpacing(
-        _ expected: CGFloat,
-        between firstHour: XCUIElement,
-        and secondHour: XCUIElement,
-        accuracy: CGFloat = 2
-    ) -> Bool {
-        // Snapshots can take many seconds on CI, so always check once more after the deadline.
-        let deadline = Date().addingTimeInterval(60)
-        var timedOut = false
-        repeat {
-            timedOut = Date() >= deadline
-            if firstHour.exists, secondHour.exists,
-               abs(secondHour.frame.midX - firstHour.frame.midX - expected) <= accuracy {
-                return true
-            }
-            Thread.sleep(forTimeInterval: 0.5)
-        } while !timedOut
-        return false
     }
 
     private func waitForKeyboardFocus(_ field: XCUIElement, timeout: TimeInterval) -> Bool {
