@@ -865,6 +865,27 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertEqual(plannerCalendarEventHeight(for: nil), 44)
     }
 
+    func testOperatorBarSitsInsideShiftWithLongestOverlap() throws {
+        let payload = """
+        [
+          {"id":1,"type":3,"start":"2026-12-01T08:00:00Z","end":"2026-12-01T11:00:00Z"},
+          {"id":2,"type":3,"start":"2026-12-01T09:00:00Z","end":"2026-12-01T13:00:00Z"},
+          {"id":3,"type":1,"start":"2026-12-01T10:00:00Z","end":"2026-12-01T12:00:00Z"}
+        ]
+        """.data(using: .utf8)!
+        let events = try JSONDecoder().decode(PlannerCalendarEventsEnvelope.self, from: payload).events
+        let axis = PlannerCalendarTimelineAxis(period: .day, start: events[0].start, end: events[1].end)
+        let blocks = [
+            PlannerCalendarTimelineBlock(event: events[0], x: 0, y: 4, width: 360, height: 20),
+            PlannerCalendarTimelineBlock(event: events[1], x: 120, y: 26, width: 480, height: 20)
+        ]
+        let frame = try XCTUnwrap(axis.operatorBarFrame(for: events[2], blocks: blocks, rowHeight: 52))
+        XCTAssertEqual(frame, CGRect(x: 240, y: 39, width: 240, height: 6))
+
+        let single = try XCTUnwrap(axis.operatorBarFrame(for: events[2], blocks: [blocks[1]], rowHeight: 80))
+        XCTAssertEqual(single.maxY, blocks[1].y + blocks[1].height - 1)
+    }
+
     func testCalendarFeedSkipsFractionalOperatorGridDuplicateIDs() throws {
         let payload = """
         [

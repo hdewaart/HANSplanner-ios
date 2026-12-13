@@ -188,6 +188,28 @@ struct PlannerCalendarTimelineAxis {
         eventBounds(start: event.start, end: event.end)
     }
 
+    func operatorBarFrame(
+        for booking: PlannerCalendarEvent,
+        blocks: [PlannerCalendarTimelineBlock],
+        rowHeight: CGFloat
+    ) -> CGRect? {
+        guard let bounds = eventBounds(for: booking) else { return nil }
+        let visibleStart = max(start, booking.start)
+        let visibleEnd = min(end, booking.end)
+        var centerY = blocks.first.map { $0.y + $0.height / 2 } ?? rowHeight / 2
+        var longestOverlap: TimeInterval = 0
+        for block in blocks where block.event.eventType == 3 {
+            let overlap = min(visibleEnd, block.event.end).timeIntervalSince(max(visibleStart, block.event.start))
+            if overlap > longestOverlap {
+                longestOverlap = overlap
+                centerY = block.y + block.height / 2
+            }
+        }
+        let barHeight: CGFloat = 6
+        let y = centerY + plannerCalendarEventHeight(for: 3) / 2 - barHeight - 1
+        return CGRect(x: bounds.x, y: y, width: bounds.width, height: barHeight)
+    }
+
     func eventBounds(start eventStart: Date, end eventEnd: Date) -> (x: CGFloat, width: CGFloat)? {
         guard eventEnd > eventStart, eventEnd > start, eventStart < end else { return nil }
         if period == .day {
@@ -275,7 +297,7 @@ private struct PlannerCalendarTimelineRowFrame {
     let maxY: CGFloat
 }
 
-private struct PlannerCalendarTimelineBlock: Identifiable {
+struct PlannerCalendarTimelineBlock: Identifiable {
     let event: PlannerCalendarEvent
     let x: CGFloat
     let y: CGFloat
@@ -1156,20 +1178,17 @@ struct PlannerCalendarTimeline: View {
                 }
             }
             ForEach(operatorBookings) { booking in
-                if let bounds = axis.eventBounds(for: booking) {
+                if let frame = axis.operatorBarFrame(for: booking, blocks: blocks, rowHeight: height) {
                     Button {
                         onEventSelected(booking)
                     } label: {
                         Capsule()
                             .fill(PlannerPalette.calendarOperatorBar)
-                            .overlay {
-                                Capsule().stroke(Color.red.opacity(0.7), lineWidth: 1)
-                            }
-                            .frame(width: bounds.width, height: 10)
+                            .frame(width: frame.width, height: frame.height)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Operator booking")
-                    .offset(x: bounds.x, y: height - 13)
+                    .offset(x: frame.minX, y: frame.minY)
                 }
             }
         }
