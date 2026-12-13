@@ -11,7 +11,7 @@ struct ContentView: View {
     @AppStorage("rememberSession") private var rememberSession = true
     @AppStorage("biometricUnlockEnabled") private var biometricUnlockEnabled = false
     @AppStorage("defaultCalendarPeriod") private var defaultCalendarPeriod =
-        PlannerCalendarPeriod.week.rawValue
+        PlannerCalendarPeriod.day.rawValue
     @AppStorage("defaultCalendarStartMinutes") private var defaultCalendarStartMinutes = 8 * 60
     @AppStorage("calendarWorkdayStartMinutes") private var calendarWorkdayStartMinutes = -1
     @AppStorage("calendarWorkdayEndMinutes") private var calendarWorkdayEndMinutes = -1
@@ -42,7 +42,7 @@ struct ContentView: View {
                     TabView(selection: $selectedTab) {
                         PlannerCalendarView(
                             session: session,
-                            defaultPeriod: PlannerCalendarPeriod(rawValue: defaultCalendarPeriod) ?? .week,
+                            defaultPeriod: PlannerCalendarPeriod(rawValue: defaultCalendarPeriod) ?? .day,
                             defaultStartMinutes: defaultCalendarStartMinutes,
                             calendarWorkdayStartMinutes: validWorkdayMinutes(
                                 calendarWorkdayStartMinutes

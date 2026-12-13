@@ -264,7 +264,7 @@ struct PlannerCalendarView: View {
 
     init(
         session: PlannerSession,
-        defaultPeriod: PlannerCalendarPeriod = .week,
+        defaultPeriod: PlannerCalendarPeriod = .day,
         defaultStartMinutes: Int = 8 * 60,
         calendarWorkdayStartMinutes: Int? = nil,
         calendarWorkdayEndMinutes: Int? = nil,
