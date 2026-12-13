@@ -603,6 +603,26 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertNil(weekAxis.nowPosition(for: now))
     }
 
+    func testCalendarTimelineSearchScrollOffsetCentersEventInVisibleGrid() {
+        XCTAssertEqual(
+            plannerCalendarTimelineSearchScrollOffset(
+                eventX: 1_200,
+                viewportWidth: 400,
+                resourceColumnWidth: 140
+            ),
+            930,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            plannerCalendarTimelineSearchScrollOffset(
+                eventX: 100,
+                viewportWidth: 400,
+                resourceColumnWidth: 140
+            ),
+            0
+        )
+    }
+
     func testCalendarTimelineInitialPositionUsesConfiguredDayStartAndWeekAnchor() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current

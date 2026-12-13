@@ -249,6 +249,14 @@ func plannerCalendarTimelineInitialPosition(
     return (column, CGFloat(boundedPosition - Double(column)))
 }
 
+func plannerCalendarTimelineSearchScrollOffset(
+    eventX: CGFloat,
+    viewportWidth: CGFloat,
+    resourceColumnWidth: CGFloat
+) -> CGFloat {
+    max(0, eventX - (viewportWidth + resourceColumnWidth) / 2)
+}
+
 private struct PlannerCalendarTimelineRow: Identifiable {
     enum Content {
         case group(String, Text)
@@ -604,6 +612,11 @@ struct PlannerCalendarTimeline: View {
                 .onPreferenceChange(PlannerCalendarTimelineScrollGeometry.self) { geometry in
                     updateScrollWindow(geometry, proxy: proxy)
                 }
+                .task(id: highlightedSearchEventID) {
+                    guard searchTargetX != nil else { return }
+                    await Task.yield()
+                    proxy.scrollTo(initialScrollKey, anchor: .center)
+                }
             }
 
             VStack(spacing: 0) {
@@ -668,11 +681,21 @@ struct PlannerCalendarTimeline: View {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
-                proxy.scrollTo(initialScrollKey, anchor: .topLeading)
+                proxy.scrollTo(
+                    initialScrollKey,
+                    anchor: searchTargetX == nil ? .topLeading : .center
+                )
             }
         }
         if positionedScrollKey != initialScrollKey {
-            let target = min(initialScrollTargetX, maxOffset)
+            let desiredOffset = searchTargetX.map {
+                plannerCalendarTimelineSearchScrollOffset(
+                    eventX: $0,
+                    viewportWidth: viewportWidth,
+                    resourceColumnWidth: resourceColumnWidth
+                )
+            } ?? initialScrollTargetX
+            let target = min(desiredOffset, maxOffset)
             guard abs(offset - target) < 2 else { return }
             positionedScrollKey = initialScrollKey
         }
@@ -776,6 +799,9 @@ struct PlannerCalendarTimeline: View {
     }
 
     private var initialScrollTargetX: CGFloat {
+        if let searchTargetX {
+            return max(0, searchTargetX - resourceColumnWidth / 2)
+        }
         if let rebasedTarget, rebasedTarget.key == windowKey(start) {
             return rebasedTarget.column * axis.columnWidth
         }
@@ -783,6 +809,15 @@ struct PlannerCalendarTimeline: View {
         let x = (CGFloat(position.column) + position.fraction) * axis.columnWidth
         // Leave just enough room for the label centered on the opening tick.
         return period == .day ? max(0, x - hourLabelWidth / 2) : x + axis.columnWidth / 2
+    }
+
+    private var searchTargetX: CGFloat? {
+        guard period == .day,
+              let highlightedSearchEventID,
+              let event = events.first(where: { $0.id == highlightedSearchEventID }) else {
+            return nil
+        }
+        return axis.nowPosition(for: event.start).map { $0 * axis.columnWidth }
     }
 
     private var timelineHeader: some View {
