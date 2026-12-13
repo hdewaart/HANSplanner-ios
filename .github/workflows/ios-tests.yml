@@ -36,7 +36,8 @@ jobs:
           HANSPLANNER_USE_RELEASE: ${{ inputs.use_release || false }}
           HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL || '' }}
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
-          HANSPLANNER_DEMO_2FA_SECRET: ${{ (inputs.use_release && secrets.HANSPLANNER_RELEASE_DEMO_2FA_SECRET) || secrets.HANSPLANNER_DEMO_2FA_SECRET || '' }}
+          HANSPLANNER_DEMO_2FA_SECRET: ${{ inputs.use_release && secrets.HANSPLANNER_DEMO_2FA_SECRET || '' }}
+          HANSPLANNER_RELEASE_DEMO_2FA_SECRET: ${{ !inputs.use_release && secrets.HANSPLANNER_RELEASE_DEMO_2FA_SECRET || '' }}
         run: |
           if [ "$HANSPLANNER_USE_RELEASE" = "true" ]; then
             api_base_url="https://hansplanner.com"
@@ -62,7 +63,7 @@ jobs:
           xcrun simctl boot "$simulator_id" 2>/dev/null || true
           xcrun simctl bootstatus "$simulator_id" -b
           xcrun simctl ui "$simulator_id" appearance dark
-          for variable in HANSPLANNER_USE_RELEASE HANSPLANNER_DEMO_EMAIL HANSPLANNER_DEMO_PASSWORD HANSPLANNER_DEMO_2FA_SECRET; do
+          for variable in HANSPLANNER_USE_RELEASE HANSPLANNER_DEMO_EMAIL HANSPLANNER_DEMO_PASSWORD HANSPLANNER_DEMO_2FA_SECRET HANSPLANNER_RELEASE_DEMO_2FA_SECRET; do
             value="${!variable:-}"
             if [ -n "$value" ]; then
               xcrun simctl spawn "$simulator_id" launchctl setenv "$variable" "$value"

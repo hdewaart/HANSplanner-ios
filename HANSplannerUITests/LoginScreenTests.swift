@@ -276,10 +276,12 @@ final class LoginScreenTests: XCTestCase {
             let verificationCodeField = app.secureTextFields["login.verificationCode"]
             if verificationCodeField.waitForExistence(timeout: 5) {
                 guard
-                    let secret = environment["HANSPLANNER_DEMO_2FA_SECRET"],
+                    let secret = environment[twoFactorSecretEnvironmentVariable],
                     !secret.isEmpty
                 else {
-                    throw XCTSkip("Configure HANSPLANNER_DEMO_2FA_SECRET to test this account's two-factor login.")
+                    throw XCTSkip(
+                        "Configure \(twoFactorSecretEnvironmentVariable) to test this account's two-factor login."
+                    )
                 }
                 let code = try generateTOTPCode(secret: secret)
                 verificationCodeField.tap()
@@ -309,10 +311,18 @@ final class LoginScreenTests: XCTestCase {
 
     private var appLaunchArguments: [String] {
         var arguments = ["--uitesting-reset-session"]
-        if ProcessInfo.processInfo.environment["HANSPLANNER_USE_RELEASE"] == "true" {
+        if useRelease {
             arguments.append("--release")
         }
         return arguments
+    }
+
+    private var useRelease: Bool {
+        ProcessInfo.processInfo.environment["HANSPLANNER_USE_RELEASE"] == "true"
+    }
+
+    private var twoFactorSecretEnvironmentVariable: String {
+        useRelease ? "HANSPLANNER_DEMO_2FA_SECRET" : "HANSPLANNER_RELEASE_DEMO_2FA_SECRET"
     }
 
     private func waitForHourSpacing(
