@@ -673,14 +673,15 @@ struct PlannerCalendarTimeline: View {
     private func timelineGridLines(height: CGFloat, periodBoundariesOnly: Bool = false) -> some View {
         let subdivisions = period == .day ? 4 : 1
         let tickCount = axis.columnCount * subdivisions
+        let periodBoundaryPositions = (0..<axis.columnCount).compactMap { column -> CGFloat? in
+            let date = axis.date(atColumn: column)
+            guard period.range(containing: date).start == date else { return nil }
+            return CGFloat(column) * axis.columnWidth
+        }
         let nowX = liveTimeX
         return Canvas { context, size in
             if periodBoundariesOnly {
-                let boundaries = (1..<axis.columnCount).compactMap { column -> CGFloat? in
-                    let date = axis.date(atColumn: column)
-                    guard period.range(containing: date).start == date else { return nil }
-                    return CGFloat(column) * axis.columnWidth
-                }
+                let boundaries = periodBoundaryPositions.filter { $0 > 0 }
                 for x in [0.5] + boundaries + [size.width - 0.5] {
                     context.stroke(
                         verticalLine(x: x, height: size.height),
@@ -698,6 +699,13 @@ struct PlannerCalendarTimeline: View {
                             PlannerPalette.outline(for: colorScheme)
                                 .opacity(isColumnBoundary ? 1 : 0.45)
                         ),
+                        lineWidth: 1
+                    )
+                }
+                for x in periodBoundaryPositions {
+                    context.stroke(
+                        verticalLine(x: x, height: size.height),
+                        with: .color(PlannerPalette.calendarPeriodBoundary(for: colorScheme)),
                         lineWidth: 1
                     )
                 }
