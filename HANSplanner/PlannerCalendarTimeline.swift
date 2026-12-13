@@ -678,12 +678,14 @@ struct PlannerCalendarTimeline: View {
         if requestedScrollKey != initialScrollKey {
             requestedScrollKey = initialScrollKey
             positionedScrollKey = nil
+            let shouldCenter = searchTargetX != nil ||
+                (period != .day && rebasedTarget?.key != windowKey(start))
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
                 proxy.scrollTo(
                     initialScrollKey,
-                    anchor: searchTargetX == nil ? .topLeading : .center
+                    anchor: shouldCenter ? .center : .topLeading
                 )
             }
         }
@@ -694,7 +696,9 @@ struct PlannerCalendarTimeline: View {
                     viewportWidth: viewportWidth,
                     resourceColumnWidth: resourceColumnWidth
                 )
-            } ?? initialScrollTargetX
+            } ?? (period != .day && rebasedTarget?.key != windowKey(start)
+                ? initialScrollTargetX - viewportWidth / 2
+                : initialScrollTargetX)
             let target = min(desiredOffset, maxOffset)
             guard abs(offset - target) < 2 else { return }
             positionedScrollKey = initialScrollKey
@@ -808,7 +812,10 @@ struct PlannerCalendarTimeline: View {
         let position = initialScrollPosition
         let x = (CGFloat(position.column) + position.fraction) * axis.columnWidth
         // Leave just enough room for the label centered on the opening tick.
-        return period == .day ? max(0, x - hourLabelWidth / 2) : x + axis.columnWidth / 2
+        if period == .day {
+            return max(0, x - hourLabelWidth / 2)
+        }
+        return x + axis.columnWidth / 2 - resourceColumnWidth / 2
     }
 
     private var searchTargetX: CGFloat? {
