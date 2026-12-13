@@ -87,6 +87,28 @@ final class LoginScreenTests: XCTestCase {
         let monthButton = app.buttons["calendar.period.month"]
         XCTAssertTrue(monthButton.waitForExistence(timeout: 5))
         monthButton.tap()
+        let monthSelected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isSelected == true"),
+            object: monthButton
+        )
+        guard XCTWaiter.wait(for: [monthSelected], timeout: 10) == .completed else {
+            XCTFail("The calendar should switch to Month before searching.")
+            return
+        }
+        let createEventButton = app.buttons["calendar.createEvent"]
+        guard createEventButton.waitForExistence(timeout: 5) else {
+            XCTFail("The Create event button should be available before searching.")
+            return
+        }
+        let calendarLoaded = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isEnabled == true"),
+            object: createEventButton
+        )
+        guard XCTWaiter.wait(for: [calendarLoaded], timeout: 60) == .completed else {
+            attachScreenshot(named: "HANSplanner Calendar load before project search")
+            XCTFail("The calendar should finish loading before searching for a project.")
+            return
+        }
 
         let searchToggle = app.buttons["calendar.search.toggle"]
         XCTAssertTrue(searchToggle.waitForExistence(timeout: 5))
@@ -327,9 +349,11 @@ final class LoginScreenTests: XCTestCase {
                 XCTAssertTrue(nextHourLabel.exists)
                 XCTAssertEqual(nextHourLabel.frame.midX - hourLabel.frame.midX, 120, accuracy: 2)
 
-                // Start on a visible tick so the drag lands on the scrollable timeline header.
+                // Start in the timeline header, clear of event blocks.
                 func dragTimeline(by distance: CGFloat) {
-                    let start = nextHourLabel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    let start = timelineGrid.coordinate(
+                        withNormalizedOffset: CGVector(dx: 0.5, dy: 0)
+                    ).withOffset(CGVector(dx: 0, dy: 12))
                     start.press(
                         forDuration: 0.1,
                         thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)),
@@ -350,9 +374,9 @@ final class LoginScreenTests: XCTestCase {
                     return XCTWaiter.wait(for: [movement], timeout: 15) == .completed
                 }
 
-                let initialX = nextHourLabel.frame.midX
+                let leftSwipeInitialX = nextHourLabel.frame.midX
                 dragTimeline(by: -80)
-                guard waitForTimelineMovement(direction: -1, from: initialX) else {
+                guard waitForTimelineMovement(direction: -1, from: leftSwipeInitialX) else {
                     attachScreenshot(named: "HANSplanner Calendar Day left swipe failed")
                     XCTFail("Swiping left should move the Day timeline toward later hours.")
                     return
@@ -367,8 +391,9 @@ final class LoginScreenTests: XCTestCase {
                     return
                 }
 
+                let rightSwipeInitialX = nextHourLabel.frame.midX
                 dragTimeline(by: 80)
-                guard waitForTimelineMovement(direction: 1, from: initialX) else {
+                guard waitForTimelineMovement(direction: 1, from: rightSwipeInitialX) else {
                     attachScreenshot(named: "HANSplanner Calendar Day right swipe failed")
                     XCTFail("Swiping right should move the Day timeline toward earlier hours.")
                     return
