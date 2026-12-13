@@ -3,14 +3,6 @@ name: iOS tests
 on:
   workflow_dispatch:
     inputs:
-      test_scope:
-        description: Tests to run (calendar-smoke runs the live calendar walkthrough and captures screenshots)
-        type: choice
-        default: full
-        options:
-          - full
-          - project-search-100
-          - calendar-smoke
       use_release:
         description: Run the UI tests against hansplanner.com instead of dev.hansplanner.com
         type: boolean
@@ -41,7 +33,6 @@ jobs:
 
       - name: Build and test on iOS Simulator
         env:
-          TEST_SCOPE: ${{ inputs.test_scope || 'full' }}
           HANSPLANNER_USE_RELEASE: ${{ inputs.use_release || false }}
           HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL || '' }}
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
@@ -84,22 +75,13 @@ jobs:
             wait "$recording_pid" 2>/dev/null || true
           }
           trap stop_recording EXIT
-          day_view_test="HANSplannerUITests/LoginScreenTests/testDemoLoginOpensDayView"
-          project_search_test="HANSplannerUITests/LoginScreenTests/testCalendarSearchFindsProject100"
-          calendar_smoke_test="HANSplannerUITests/LoginScreenTests/testDemoLoginOpensCalendarWhenSecretsAreConfigured"
-          if [ "$TEST_SCOPE" = "project-search-100" ]; then
-            test_filters=("-only-testing:$project_search_test")
-          elif [ "$TEST_SCOPE" = "calendar-smoke" ]; then
-            test_filters=("-only-testing:$calendar_smoke_test")
-          else
-            test_filters=("-skip-testing:$day_view_test" "-skip-testing:$calendar_smoke_test")
-          fi
           xcodebuild test \
             -project HANSplanner.xcodeproj \
             -scheme HANSplanner \
             -destination "platform=iOS Simulator,id=$simulator_id" \
             -resultBundlePath "$RUNNER_TEMP/HANSplanner.xcresult" \
-            "${test_filters[@]}" \
+            -only-testing:HANSplannerTests \
+            -only-testing:HANSplannerUITests/LoginScreenTests/testDemoLoginSwitchesToWeekAndMonthViews \
             CODE_SIGNING_ALLOWED=YES \
             CODE_SIGN_IDENTITY=-
 

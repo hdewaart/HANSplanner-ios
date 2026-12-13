@@ -25,29 +25,33 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner login screen")
     }
 
-    func testDemoLoginOpensDayView() throws {
+    func testDemoLoginSwitchesToWeekAndMonthViews() throws {
         let app = try signInToDemoCalendar()
-        let dayButton = app.buttons["calendar.period.day"]
-        let weekButton = app.buttons["calendar.period.week"]
-        XCTAssertTrue(dayButton.waitForExistence(timeout: 5))
-        XCTAssertTrue(dayButton.isSelected, "The calendar should open in Day view after login.")
-        XCTAssertFalse(weekButton.isSelected, "The calendar should not open in Week view.")
-
         let timelineGrid = app.scrollViews["calendar.timeline.grid"]
-        XCTAssertTrue(timelineGrid.waitForExistence(timeout: 5))
-        let hourLabel = app.staticTexts["calendar.timeline.hour.8"]
-        let dayOpened = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in
-                timelineGrid.exists && self.isAtDayStart(hourLabel, in: timelineGrid)
-            },
-            object: nil
-        )
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [dayOpened], timeout: 15),
-            .completed,
-            "Day view should open at 08:00."
-        )
-        attachScreenshot(named: "HANSplanner Calendar Day view")
+        for period in ["week", "month"] {
+            let periodButton = app.buttons["calendar.period.\(period)"]
+            guard periodButton.waitForExistence(timeout: 5) else {
+                XCTFail("The calendar should show the \(period.capitalized) view option.")
+                return
+            }
+            guard periodButton.isHittable else {
+                XCTFail("The \(period.capitalized) view option should be tappable.")
+                return
+            }
+            periodButton.tap()
+
+            let selectedPeriod = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "isSelected == true"),
+                object: periodButton
+            )
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [selectedPeriod], timeout: 10),
+                .completed,
+                "The calendar should switch to \(period.capitalized) view."
+            )
+            XCTAssertTrue(timelineGrid.waitForExistence(timeout: 10))
+            attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
+        }
     }
 
     func testDemoCalendarZoomButtonsAdjustAndResetTimelineScale() throws {
