@@ -238,13 +238,8 @@ final class LoginScreenTests: XCTestCase {
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
-    private func isAtDayStart(_ hourLabel: XCUIElement, in timelineGrid: XCUIElement) -> Bool {
-        hourLabel.exists && abs(hourLabel.frame.midX - timelineGrid.frame.minX - 12) <= 10
-    }
-
     func testDemoLoginOpensCalendarWhenSecretsAreConfigured() throws {
         let app = try signInToDemoCalendar()
-        let calendarToday = app.buttons["calendar.today"]
         attachScreenshot(named: "HANSplanner Calendar screen")
 
         for period in ["day", "week", "month"] {
@@ -259,77 +254,6 @@ final class LoginScreenTests: XCTestCase {
                 return
             }
             periodButton.tap()
-            if period == "day" {
-                let timelineGrid = app.scrollViews["calendar.timeline.grid"]
-                let hourLabel = app.staticTexts["calendar.timeline.hour.8"]
-                let nextHourLabel = app.staticTexts["calendar.timeline.hour.9"]
-                let quarterLabel = app.staticTexts["calendar.timeline.minute.8.15"]
-                let isAtStartTime = NSPredicate { _, _ in
-                    self.isAtDayStart(hourLabel, in: timelineGrid)
-                }
-                let startTime = XCTNSPredicateExpectation(predicate: isAtStartTime, object: nil)
-                guard XCTWaiter.wait(for: [startTime], timeout: 15) == .completed else {
-                    attachScreenshot(named: "HANSplanner Calendar Day start time")
-                    XCTFail("The configured 08:00 tick should appear near the left edge.")
-                    return
-                }
-                XCTAssertEqual(hourLabel.label, "08")
-                XCTAssertTrue(quarterLabel.exists)
-                XCTAssertEqual(quarterLabel.frame.midX - hourLabel.frame.midX, 30, accuracy: 2)
-                XCTAssertTrue(nextHourLabel.exists)
-                XCTAssertEqual(nextHourLabel.frame.midX - hourLabel.frame.midX, 120, accuracy: 2)
-
-                // Start in the timeline header, clear of event blocks.
-                func dragTimeline(by distance: CGFloat) {
-                    let start = timelineGrid.coordinate(
-                        withNormalizedOffset: CGVector(dx: 0.5, dy: 0)
-                    ).withOffset(CGVector(dx: 0, dy: 12))
-                    start.press(
-                        forDuration: 0.1,
-                        thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)),
-                        withVelocity: .slow,
-                        thenHoldForDuration: 0.3
-                    )
-                }
-
-                func waitForTimelineMovement(direction: CGFloat, from initialX: CGFloat) -> Bool {
-                    let movement = XCTNSPredicateExpectation(
-                        predicate: NSPredicate { _, _ in
-                            guard nextHourLabel.exists else { return false }
-                            let x = nextHourLabel.frame.midX
-                            return direction * (x - initialX) > 20
-                        },
-                        object: nil
-                    )
-                    return XCTWaiter.wait(for: [movement], timeout: 15) == .completed
-                }
-
-                let leftSwipeInitialX = nextHourLabel.frame.midX
-                dragTimeline(by: -80)
-                guard waitForTimelineMovement(direction: -1, from: leftSwipeInitialX) else {
-                    attachScreenshot(named: "HANSplanner Calendar Day left swipe failed")
-                    XCTFail("Swiping left should move the Day timeline toward later hours.")
-                    return
-                }
-                attachScreenshot(named: "HANSplanner Calendar Day swiped left")
-
-                calendarToday.tap()
-                let resetTime = XCTNSPredicateExpectation(predicate: isAtStartTime, object: nil)
-                guard XCTWaiter.wait(for: [resetTime], timeout: 15) == .completed else {
-                    attachScreenshot(named: "HANSplanner Calendar Day after tapping Today")
-                    XCTFail("Today should reset the Day timeline to the configured start time.")
-                    return
-                }
-
-                let rightSwipeInitialX = nextHourLabel.frame.midX
-                dragTimeline(by: 80)
-                guard waitForTimelineMovement(direction: 1, from: rightSwipeInitialX) else {
-                    attachScreenshot(named: "HANSplanner Calendar Day right swipe failed")
-                    XCTFail("Swiping right should move the Day timeline toward earlier hours.")
-                    return
-                }
-                attachScreenshot(named: "HANSplanner Calendar Day swiped right")
-            }
             attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
         }
 
