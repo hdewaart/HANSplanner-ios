@@ -92,6 +92,16 @@ final class LoginScreenTests: XCTestCase {
             return
         }
         XCTAssertEqual(searchField.value as? String, projectNumber)
+        let dayButton = app.buttons["calendar.period.day"]
+        let dayViewSelected = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in dayButton.isSelected },
+            object: nil
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [dayViewSelected], timeout: 10),
+            .completed,
+            "Finding a calendar event should switch to day view."
+        )
 
         let timeline = app.scrollViews["calendar.timeline.grid"]
         guard timeline.waitForExistence(timeout: 10) else {

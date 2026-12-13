@@ -931,6 +931,7 @@ struct PlannerCalendarView: View {
         }
         highlightedSearchEventID = event.id
         searchedCalendarEvent = event
+        period = .day
         jumpToDate(event.start)
     }
 
