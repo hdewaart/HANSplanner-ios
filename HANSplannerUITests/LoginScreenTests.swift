@@ -301,9 +301,6 @@ final class LoginScreenTests: XCTestCase {
                 ? loginError.label
                 : "Login did not finish before the request timeout."
             attachScreenshot(named: "HANSplanner demo login failure")
-            if message.contains("NSURLErrorDomain") || !loginFinishedInTime {
-                throw XCTSkip("Demo server unreachable: \(message)")
-            }
             return try XCTUnwrap(nil, "Demo login failed: \(message)")
         }
         dismissPasswordSavePrompt(in: app)
