@@ -1253,11 +1253,13 @@ struct PlannerCalendarView: View {
                 } label: {
                     Label("Settings", systemImage: "gearshape")
                 }
+                .accessibilityIdentifier("calendar.navigationMenu.settings")
                 Button {
                     onSelectTab("account")
                 } label: {
                     Label("Account", systemImage: "person.crop.circle")
                 }
+                .accessibilityIdentifier("calendar.navigationMenu.account")
             } header: {
                 Text(currentUserName)
             }

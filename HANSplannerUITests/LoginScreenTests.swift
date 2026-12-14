@@ -303,9 +303,9 @@ final class LoginScreenTests: XCTestCase {
         let navigationMenuButton = app.buttons["calendar.navigationMenu"]
         XCTAssertTrue(navigationMenuButton.waitForExistence(timeout: 5))
         navigationMenuButton.tap()
-        let settingsMenuItem = app.buttons["Settings"]
+        let settingsMenuItem = app.buttons["calendar.navigationMenu.settings"]
         XCTAssertTrue(settingsMenuItem.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Account"].exists)
+        XCTAssertTrue(app.buttons["calendar.navigationMenu.account"].exists)
         settingsMenuItem.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Calendar"].tap()
