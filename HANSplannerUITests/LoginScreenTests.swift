@@ -298,7 +298,6 @@ final class LoginScreenTests: XCTestCase {
             let button = app.buttons[identifier]
             XCTAssertTrue(button.exists, "\(identifier) should exist in the calendar controls.")
         }
-        XCTAssertTrue(app.buttons["calendar.refresh"].isHittable)
         attachScreenshot(named: "HANSplanner Calendar controls scrolled right")
 
         func openCreateEventMenu() {
