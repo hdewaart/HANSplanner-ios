@@ -665,7 +665,7 @@ struct PlannerCalendarTimeline: View {
             if case let .resource(resource, _) = row.content,
                let groupKey = resourceGroupKey(for: resource),
                collapsedResourceGroups.contains(groupKey) {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                _ = withAnimation(.easeInOut(duration: 0.2)) {
                     collapsedResourceGroups.remove(groupKey)
                 }
                 DispatchQueue.main.async {

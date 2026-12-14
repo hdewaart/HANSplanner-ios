@@ -209,9 +209,12 @@ final class LoginScreenTests: XCTestCase {
         let passwordField = app.secureTextFields["login.password"]
         let signInButton = app.buttons["login.signIn"]
 
-        try XCTUnwrap(emailField.waitForExistence(timeout: 5) ? emailField : nil, "The login form should open.")
-        emailField.tap()
-        emailField.typeText(email)
+        let readyEmailField = try XCTUnwrap(
+            emailField.waitForExistence(timeout: 5) ? emailField : nil,
+            "The login form should open."
+        )
+        readyEmailField.tap()
+        readyEmailField.typeText(email)
         passwordField.tap()
         if !waitForKeyboardFocus(passwordField, timeout: 2) {
             passwordField.tap()
