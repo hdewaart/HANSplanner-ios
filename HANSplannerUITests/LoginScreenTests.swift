@@ -147,9 +147,14 @@ final class LoginScreenTests: XCTestCase {
             XCTFail("The Today button should be visible before scrolling calendar controls.")
             return
         }
+        let rightmostControl = app.buttons["calendar.refresh"]
+        guard rightmostControl.waitForExistence(timeout: 5) else {
+            XCTFail("The rightmost calendar control should exist before scrolling.")
+            return
+        }
         let appFrame = app.frame
         let normalizedRowY = (todayButton.frame.midY - appFrame.minY) / appFrame.height
-        for _ in 0..<3 {
+        for _ in 0..<3 where !rightmostControl.isHittable {
             let start = app.coordinate(
                 withNormalizedOffset: CGVector(dx: 0.9, dy: normalizedRowY)
             )
@@ -163,12 +168,26 @@ final class LoginScreenTests: XCTestCase {
     private func signInToDemoCalendar() throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = appLaunchArguments + [
-            "--uitesting-show-login",
             "-defaultCalendarStartMinutes",
             "480"
         ]
         app.launch()
         let calendarToday = app.buttons["calendar.today"]
+        let emailField = app.textFields["login.email"]
+        let startupScreenReady = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in calendarToday.exists || emailField.exists },
+            object: nil
+        )
+        guard XCTWaiter.wait(for: [startupScreenReady], timeout: 10) == .completed else {
+            attachScreenshot(named: "HANSplanner demo startup timeout")
+            return try XCTUnwrap(
+                nil,
+                "Neither the calendar nor the login form appeared after launching the app."
+            )
+        }
+        if calendarToday.exists {
+            return app
+        }
 
         let environment = ProcessInfo.processInfo.environment
         guard
@@ -178,7 +197,6 @@ final class LoginScreenTests: XCTestCase {
             throw XCTSkip("Configure HANSPLANNER_DEMO_EMAIL and HANSPLANNER_DEMO_PASSWORD secrets to run the demo login.")
         }
 
-        let emailField = app.textFields["login.email"]
         let passwordField = app.secureTextFields["login.password"]
         let signInButton = app.buttons["login.signIn"]
 
@@ -290,7 +308,9 @@ final class LoginScreenTests: XCTestCase {
                 XCTFail("Calendar \(period) period button should be hittable before tapping.")
                 return
             }
-            periodButton.tap()
+            if !periodButton.isSelected {
+                periodButton.tap()
+            }
 
             let createEventEnabled = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "isEnabled == true"),
