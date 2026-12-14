@@ -401,10 +401,11 @@ struct PlannerCalendarView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         HStack(spacing: 6) {
                             PlannerCompanyLogo(company: selectedCompany)
-                            Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
+                            Text(selectedCompany.name)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
                     }
                 }
