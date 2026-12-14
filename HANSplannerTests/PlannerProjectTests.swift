@@ -148,6 +148,79 @@ final class PlannerProjectTests: XCTestCase {
         XCTAssertNil(results.current)
     }
 
+    func testCalendarFiltersMatchOperatorTypeAccountAndDateRange() throws {
+        let data = Data("""
+        [
+          {
+            "id":1,
+            "start":"2026-12-01T10:00:00Z",
+            "end":"2026-12-01T12:00:00Z",
+            "type":1,
+            "booked_operator_id":17,
+            "account":{"id":42,"name":"Example client"}
+          },
+          {
+            "id":2,
+            "start":"2026-12-01T10:00:00Z",
+            "end":"2026-12-01T12:00:00Z",
+            "type":3,
+            "resource_id":17,
+            "account":{"id":42,"name":"Example client"}
+          }
+        ]
+        """.utf8)
+        let events = try JSONDecoder().decode(PlannerCalendarEventsEnvelope.self, from: data).events
+        let calendar = Calendar(identifier: .gregorian)
+        let startDate = try XCTUnwrap(calendar.date(from: DateComponents(
+            timeZone: TimeZone(secondsFromGMT: 0),
+            year: 2026,
+            month: 12,
+            day: 1
+        )))
+        let filters = PlannerCalendarFilters(
+            operatorID: 17,
+            eventType: 1,
+            accountID: 42,
+            startDate: startDate,
+            endDate: startDate
+        )
+
+        XCTAssertEqual(events.map(\.accountID), [42, 42])
+        XCTAssertTrue(filters.matches(try XCTUnwrap(events.first)))
+        XCTAssertFalse(filters.matches(try XCTUnwrap(events.last)))
+    }
+
+    func testDecodesProjectDeadlinesPage() throws {
+        let data = Data("""
+        {
+          "data":[
+            {
+              "id":"7",
+              "project_nr":"2026007",
+              "product":"Winter campaign",
+              "due_date":"2026-12-01",
+              "deadline_status":"overdue",
+              "days_until_due":-3
+            }
+          ],
+          "pagination":{
+            "current_page":1,
+            "last_page":2,
+            "total":21,
+            "from":1,
+            "to":20
+          }
+        }
+        """.utf8)
+        let page = try JSONDecoder().decode(PlannerProjectDeadlinesPage.self, from: data)
+
+        XCTAssertEqual(page.data.first?.projectNumber, 2026007)
+        XCTAssertEqual(page.data.first?.deadlineStatus, "overdue")
+        XCTAssertEqual(page.data.first?.daysUntilDue, -3)
+        XCTAssertEqual(page.lastPage, 2)
+        XCTAssertEqual(page.total, 21)
+    }
+
     func testDecodesCalendarEventsFromSupportedLaravelEnvelopes() throws {
         let event = """
         {

@@ -75,6 +75,8 @@ private enum PlannerCalendarEditor: String, Identifiable {
     case agenda
     case employee
     case booking
+    case filters
+    case deadlines
 
     var id: String { rawValue }
 }
@@ -245,6 +247,11 @@ struct PlannerCalendarView: View {
     @State private var isCalendarSearchVisible = false
     @State private var calendarSearchQuery = ""
     @State private var searchResults = PlannerCalendarSearchResults()
+    @State private var calendarFilters = PlannerCalendarFilters()
+    @State private var projectDeadlinesPage = PlannerProjectDeadlinesPage.empty
+    @State private var projectDeadlinesError: String?
+    @State private var isLoadingProjectDeadlines = false
+    @State private var projectDeadlineLoadID = UUID()
     private var searchedCalendarEvent: PlannerCalendarEvent? { searchResults.current }
     @State private var selectedEventID: Int?
     private var selectedEvent: PlannerCalendarEvent? {
@@ -304,6 +311,13 @@ struct PlannerCalendarView: View {
         session.companies.first { $0.id == selectedCompanyID }
     }
 
+    private var projectDeadlineIndicatorColor: Color {
+        if projectDeadlinesPage.data.contains(where: { $0.deadlineStatus == "overdue" }) {
+            return .red
+        }
+        return projectDeadlinesPage.data.isEmpty ? .secondary : .orange
+    }
+
     private var selectedRange: PlannerCalendarDateRange {
         period.range(containing: visibleTimelineDate ?? selectedDate)
     }
@@ -347,7 +361,7 @@ struct PlannerCalendarView: View {
 
     private var visibleEvents: [PlannerCalendarEvent] {
         var filteredEvents = resourceVisibleEvents.filter { event in
-            plannerCalendarEventMatchesSearch(
+            calendarFilters.matches(event) && plannerCalendarEventMatchesSearch(
                 event,
                 query: calendarSearchQuery,
                 locale: locale
@@ -355,6 +369,7 @@ struct PlannerCalendarView: View {
         }
         if let searchedCalendarEvent,
            !calendarSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           calendarFilters.matches(searchedCalendarEvent),
            !filteredEvents.contains(where: { $0.id == searchedCalendarEvent.id }) {
             filteredEvents.append(searchedCalendarEvent)
         }
@@ -505,6 +520,9 @@ struct PlannerCalendarView: View {
             .task(id: loadKey) {
                 await loadCalendar()
             }
+            .task(id: "\(selectedCompanyID ?? -1)-\(isVisible)-\(scenePhase == .active)") {
+                await loadProjectDeadlines(page: 1)
+            }
         }
         .sheet(item: $activeCalendarEditor, onDismiss: {
             agendaEventToEdit = nil
@@ -564,6 +582,47 @@ struct PlannerCalendarView: View {
                     }
                 case .booking:
                     calendarBookingEditor
+                case .filters:
+                    PlannerCalendarFiltersSheet(
+                        filters: calendarFilters,
+                        events: events,
+                        resources: resources
+                    ) { filters in
+                        let updatedVisibleEvents = resourceVisibleEvents.filter { event in
+                            filters.matches(event) && plannerCalendarEventMatchesSearch(
+                                event,
+                                query: calendarSearchQuery,
+                                locale: locale
+                            )
+                        }
+                        if let selectedEventID,
+                           !updatedVisibleEvents.contains(where: { $0.id == selectedEventID }) {
+                            self.selectedEventID = nil
+                        }
+                        calendarFilters = filters
+                    }
+                case .deadlines:
+                    PlannerProjectDeadlinesSheet(
+                        page: projectDeadlinesPage,
+                        isLoading: isLoadingProjectDeadlines,
+                        error: projectDeadlinesError,
+                        locale: locale,
+                        onRetry: {
+                            Task {
+                                await loadProjectDeadlines(
+                                    page: projectDeadlinesPage.currentPage
+                                )
+                            }
+                        },
+                        onPageChange: { page in
+                            Task { await loadProjectDeadlines(page: page) }
+                        },
+                        onProjectNumberSelected: { projectNumber in
+                            calendarSearchQuery = String(projectNumber)
+                            isCalendarSearchVisible = true
+                            selectedEventID = nil
+                        }
+                    )
                 }
             }
             .presentationDetents([.medium, .large])
@@ -632,6 +691,11 @@ struct PlannerCalendarView: View {
         .onChange(of: selectedCompanyID) { _, _ in
             calendarSearchQuery = ""
             selectedEventID = nil
+            calendarFilters = PlannerCalendarFilters()
+            projectDeadlinesPage = .empty
+            projectDeadlinesError = nil
+            isLoadingProjectDeadlines = false
+            projectDeadlineLoadID = UUID()
         }
     }
 
@@ -832,6 +896,24 @@ struct PlannerCalendarView: View {
                     }
                     .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
 
+                    calendarControlButton(
+                        "Calendar filters",
+                        icon: "line.3.horizontal.decrease",
+                        id: "calendar.filters",
+                        tint: calendarFilters.isActive ? .accentColor : nil
+                    ) {
+                        activeCalendarEditor = .filters
+                    }
+
+                    calendarControlButton(
+                        "Project deadlines",
+                        icon: "clock",
+                        id: "calendar.projectDeadlines",
+                        tint: projectDeadlineIndicatorColor
+                    ) {
+                        activeCalendarEditor = .deadlines
+                    }
+
                     calendarControlButton("Zoom out", icon: "minus.magnifyingglass", id: "calendar.zoomOut") {
                         changeZoom(.zoomOut)
                     }
@@ -862,12 +944,30 @@ struct PlannerCalendarView: View {
 
                     calendarControlButton(
                         "Clear selection",
-                        icon: "xmark",
+                        icon: "xmark.circle",
                         id: "calendar.clearSelection"
                     ) {
                         selectedEventID = nil
                     }
                     .disabled(selectedEvent == nil)
+
+                    Button {
+                        Task { await loadCalendar() }
+                    } label: {
+                        Group {
+                            if isLoading {
+                                ProgressView()
+                                    .frame(width: 44, height: 44)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .frame(width: 44, height: 44)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Refresh calendar")
+                    .accessibilityIdentifier("calendar.refresh")
+                    .disabled(isLoading || selectedCompanyID == nil)
                 }
                 .padding(.horizontal, 8)
             }
@@ -886,12 +986,14 @@ struct PlannerCalendarView: View {
         _ label: LocalizedStringKey,
         icon: String,
         id: String,
+        tint: Color? = nil,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .foregroundStyle(tint ?? Color.primary)
         }
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
@@ -1147,6 +1249,48 @@ struct PlannerCalendarView: View {
         formatter.calendar = Calendar.current
         formatter.setLocalizedDateFormatFromTemplate("EEEE")
         return formatter.string(from: date)
+    }
+
+    private func loadProjectDeadlines(page: Int) async {
+        guard isVisible,
+              scenePhase == .active,
+              session.user?.emailVerified == true,
+              let companyID = selectedCompanyID else {
+            return
+        }
+
+        let requestID = UUID()
+        projectDeadlineLoadID = requestID
+        isLoadingProjectDeadlines = true
+        projectDeadlinesError = nil
+        defer {
+            if projectDeadlineLoadID == requestID {
+                isLoadingProjectDeadlines = false
+            }
+        }
+
+        do {
+            let response = try await api.getProjectDeadlines(
+                session: session,
+                companyID: companyID,
+                page: page
+            )
+            guard !Task.isCancelled,
+                  projectDeadlineLoadID == requestID,
+                  selectedCompanyID == companyID else {
+                return
+            }
+            projectDeadlinesPage = response
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled,
+                  projectDeadlineLoadID == requestID,
+                  selectedCompanyID == companyID else {
+                return
+            }
+            projectDeadlinesError = error.localizedDescription
+        }
     }
 
     private func loadCalendar() async {

@@ -63,11 +63,153 @@ struct PlannerProjectPage: Decodable {
     }
 }
 
+struct PlannerProjectDeadline: Decodable, Identifiable {
+    let id: Int
+    let projectNumber: Int
+    let product: String?
+    let title: String?
+    let dueDate: String
+    let deadlineStatus: String
+    let daysUntilDue: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case projectNumber = "project_nr"
+        case product
+        case title
+        case dueDate = "due_date"
+        case deadlineStatus = "deadline_status"
+        case daysUntilDue = "days_until_due"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        projectNumber = try container.decodeFlexibleInt(forKey: .projectNumber)
+        product = try container.decodeIfPresent(String.self, forKey: .product)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        let decodedDueDate = try container.decode(String.self, forKey: .dueDate)
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.calendar = Calendar(identifier: .gregorian)
+        dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        dateFormatter.isLenient = false
+        guard let parsedDueDate = dateFormatter.date(from: decodedDueDate),
+              dateFormatter.string(from: parsedDueDate) == decodedDueDate else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .dueDate,
+                in: container,
+                debugDescription: "A project deadline contained an invalid due date."
+            )
+        }
+        dueDate = decodedDueDate
+        deadlineStatus = try container.decode(String.self, forKey: .deadlineStatus)
+        daysUntilDue = try container.decodeFlexibleIntIfPresent(forKey: .daysUntilDue) ?? 0
+        guard id > 0, projectNumber > 0 else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .id,
+                in: container,
+                debugDescription: "A project deadline contained an invalid project identifier."
+            )
+        }
+        guard deadlineStatus == "overdue" || deadlineStatus == "due_soon" else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .deadlineStatus,
+                in: container,
+                debugDescription: "A project deadline contained an invalid status."
+            )
+        }
+    }
+}
+
+struct PlannerProjectDeadlinesPage: Decodable {
+    let data: [PlannerProjectDeadline]
+    let currentPage: Int
+    let lastPage: Int
+    let total: Int
+    let from: Int
+    let to: Int
+
+    private struct Pagination: Decodable {
+        let currentPage: Int
+        let lastPage: Int
+        let total: Int
+        let from: Int
+        let to: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case currentPage = "current_page"
+            case lastPage = "last_page"
+            case total
+            case from
+            case to
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            currentPage = max(
+                1,
+                try container.decodeFlexibleIntIfPresent(forKey: .currentPage) ?? 1
+            )
+            lastPage = max(
+                1,
+                try container.decodeFlexibleIntIfPresent(forKey: .lastPage) ?? 1
+            )
+            total = max(0, try container.decodeFlexibleIntIfPresent(forKey: .total) ?? 0)
+            from = max(0, try container.decodeFlexibleIntIfPresent(forKey: .from) ?? 0)
+            to = max(0, try container.decodeFlexibleIntIfPresent(forKey: .to) ?? 0)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case data
+        case pagination
+    }
+
+    static let empty = PlannerProjectDeadlinesPage(
+        data: [],
+        currentPage: 1,
+        lastPage: 1,
+        total: 0,
+        from: 0,
+        to: 0
+    )
+
+    private init(
+        data: [PlannerProjectDeadline],
+        currentPage: Int,
+        lastPage: Int,
+        total: Int,
+        from: Int,
+        to: Int
+    ) {
+        self.data = data
+        self.currentPage = currentPage
+        self.lastPage = lastPage
+        self.total = total
+        self.from = from
+        self.to = to
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let pagination = try container.decode(Pagination.self, forKey: .pagination)
+        data = try container.decode([PlannerProjectDeadline].self, forKey: .data)
+        currentPage = pagination.currentPage
+        lastPage = pagination.lastPage
+        total = pagination.total
+        from = pagination.from
+        to = pagination.to
+    }
+}
+
 struct PlannerProject: Decodable, Identifiable {
     struct Account: Decodable {
         let name: String?
 
         enum CodingKeys: String, CodingKey {
+            case id
             case name
         }
 
@@ -806,16 +948,20 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
     }
 
     private struct NamedRelation: Decodable {
+        let id: Int?
         let name: String?
 
         enum CodingKeys: String, CodingKey {
+            case id
             case name
         }
 
         init(from decoder: Decoder) throws {
             if let container = try? decoder.container(keyedBy: CodingKeys.self) {
+                id = try container.decodeFlexibleIntIfPresent(forKey: .id)
                 name = try container.decodeIfPresent(String.self, forKey: .name)
             } else if (try? decoder.unkeyedContainer()) != nil {
+                id = nil
                 name = nil
             } else {
                 throw DecodingError.typeMismatch(
@@ -841,6 +987,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
     let assignedResources: String?
     let resourceName: String?
     let resourceCategory: Int?
+    let accountID: Int?
     let accountName: String?
     let agencyName: String?
     let productionCompanyName: String?
@@ -885,6 +1032,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         case resourceID = "resource_id"
         case assignedResources = "resources"
         case resource
+        case accountID = "account_id"
         case account
         case agency
         case productionCompany = "production_company"
@@ -930,7 +1078,9 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         assignedResources = try container.decodeFlexibleStringIfPresent(forKey: .assignedResources)
         resourceName = resource?.name
         resourceCategory = resource?.category
-        accountName = try container.decodeIfPresent(NamedRelation.self, forKey: .account)?.name
+        let account = try container.decodeIfPresent(NamedRelation.self, forKey: .account)
+        accountID = try container.decodeFlexibleIntIfPresent(forKey: .accountID) ?? account?.id
+        accountName = account?.name
         agencyName = try container.decodeIfPresent(NamedRelation.self, forKey: .agency)?.name
         productionCompanyName = try container.decodeIfPresent(
             NamedRelation.self,
@@ -2057,6 +2207,31 @@ struct PlannerAPI {
                 queryItems: [
                     URLQueryItem(name: "q", value: search),
                     URLQueryItem(name: "page", value: String(max(1, page)))
+                ]
+            )
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        return try await perform(request)
+    }
+
+    func getProjectDeadlines(
+        session: PlannerSession,
+        companyID: Int,
+        page: Int = 1,
+        perPage: Int = 20
+    ) async throws -> PlannerProjectDeadlinesPage {
+        var request = URLRequest(
+            url: try makeURL(
+                path: "api/v1/projects/deadlines",
+                queryItems: [
+                    URLQueryItem(name: "page", value: String(max(1, page))),
+                    URLQueryItem(name: "per_page", value: String(min(100, max(1, perPage))))
                 ]
             )
         )

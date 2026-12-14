@@ -279,6 +279,28 @@ final class LoginScreenTests: XCTestCase {
             attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
         }
 
+        let calendarControls = app.scrollViews["calendar.controls"]
+        XCTAssertTrue(calendarControls.waitForExistence(timeout: 5))
+        for identifier in [
+            "calendar.filters",
+            "calendar.projectDeadlines",
+            "calendar.zoomOut",
+            "calendar.zoomReset",
+            "calendar.zoomIn",
+            "calendar.deleteSelection",
+            "calendar.clearSelection",
+            "calendar.refresh"
+        ] {
+            let button = app.buttons[identifier]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            var swipeCount = 0
+            while !button.isHittable && swipeCount < 4 {
+                calendarControls.swipeLeft()
+                swipeCount += 1
+            }
+            XCTAssertTrue(button.isHittable, "\(identifier) should be reachable by scrolling the calendar controls.")
+        }
+
         func openCreateEventMenu() {
             createEventButton.coordinate(
                 withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)
