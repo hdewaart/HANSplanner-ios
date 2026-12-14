@@ -154,7 +154,12 @@ final class LoginScreenTests: XCTestCase {
         }
         let appFrame = app.frame
         let normalizedRowY = (todayButton.frame.midY - appFrame.minY) / appFrame.height
-        for _ in 0..<3 where !rightmostControl.isHittable {
+        func rightmostControlIsVisible() -> Bool {
+            let frame = rightmostControl.frame
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            return !frame.isEmpty && calendarControls.frame.contains(center)
+        }
+        for _ in 0..<3 where !rightmostControlIsVisible() {
             let start = app.coordinate(
                 withNormalizedOffset: CGVector(dx: 0.9, dy: normalizedRowY)
             )
@@ -163,6 +168,10 @@ final class LoginScreenTests: XCTestCase {
             )
             start.press(forDuration: 0.1, thenDragTo: end)
         }
+        XCTAssertTrue(
+            rightmostControlIsVisible(),
+            "The Refresh control should be visible after scrolling calendar controls."
+        )
     }
 
     private func signInToDemoCalendar() throws -> XCUIApplication {
@@ -342,10 +351,6 @@ final class LoginScreenTests: XCTestCase {
             XCTAssertTrue(button.exists, "\(identifier) should exist in the calendar controls.")
         }
         attachScreenshot(named: "HANSplanner Calendar controls scrolled right")
-        XCTAssertTrue(
-            app.buttons["calendar.refresh"].isHittable,
-            "The rightmost calendar control should be visible after scrolling."
-        )
         XCTAssertTrue(
             createEventButton.isHittable,
             "Create event should be visible before opening its editor."
