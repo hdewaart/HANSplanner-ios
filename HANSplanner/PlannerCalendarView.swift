@@ -714,7 +714,7 @@ struct PlannerCalendarView: View {
             defaultStartMinutes: defaultStartMinutes,
             workdayStartMinutes: calendarWorkdayStartMinutes,
             workdayEndMinutes: calendarWorkdayEndMinutes
-        ) { title, description, start, end, resourceIDs, blockOperator, hideRemarks in
+        ) { title, description, start, end, resourceIDs, maintenance, blockOperator, hideRemarks in
             try await saveAgendaEvent(
                 event: agendaEventToEdit,
                 title: title,
@@ -722,6 +722,7 @@ struct PlannerCalendarView: View {
                 start: start,
                 end: end,
                 resourceIDs: resourceIDs,
+                maintenance: maintenance,
                 blockOperator: blockOperator,
                 hideRemarks: hideRemarks
             )
@@ -1623,6 +1624,7 @@ struct PlannerCalendarView: View {
         start: Date,
         end: Date,
         resourceIDs: [Int],
+        maintenance: Bool,
         blockOperator: Bool,
         hideRemarks: Bool
     ) async throws {
@@ -1642,6 +1644,7 @@ struct PlannerCalendarView: View {
                 start: start,
                 end: end,
                 resourceIDs: resourceIDs,
+                maintenance: maintenance,
                 blockOperator: blockOperator,
                 hideRemarks: hideRemarks
             )

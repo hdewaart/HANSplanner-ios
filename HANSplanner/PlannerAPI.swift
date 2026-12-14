@@ -1761,6 +1761,7 @@ struct PlannerAPI {
         start: Date,
         end: Date,
         resourceIDs: [Int],
+        maintenance: Bool,
         blockOperator: Bool,
         hideRemarks: Bool
     ) async throws {
@@ -1789,6 +1790,7 @@ struct PlannerAPI {
             "resources": selectedResourceIDs.map(String.init).joined(separator: ","),
             "booked_start": Self.apiDateString(start),
             "booked_end": Self.apiDateString(end),
+            "maintenance": maintenance,
             "block_operator": blockOperator,
             "hide": hideRemarks
         ]

@@ -300,16 +300,6 @@ final class LoginScreenTests: XCTestCase {
 
     func testDemoLoginOpensCalendarWhenSecretsAreConfigured() throws {
         let app = try signInToDemoCalendar()
-        let navigationMenuButton = app.buttons["calendar.navigationMenu"]
-        XCTAssertTrue(navigationMenuButton.waitForExistence(timeout: 5))
-        navigationMenuButton.tap()
-        let settingsMenuItem = app.buttons["calendar.navigationMenu.settings"]
-        XCTAssertTrue(settingsMenuItem.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["calendar.navigationMenu.account"].exists)
-        settingsMenuItem.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-        app.tabBars.buttons["Calendar"].tap()
-        XCTAssertTrue(navigationMenuButton.waitForExistence(timeout: 5))
 
         let createEventButton = app.buttons["calendar.createEvent"]
         guard createEventButton.waitForExistence(timeout: 5) else {
@@ -468,9 +458,16 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Contacts"].waitForExistence(timeout: 10))
         attachScreenshot(named: "HANSplanner Contacts screen")
 
-        let settingsTab = tabBar.buttons["Settings"]
-        XCTAssertTrue(settingsTab.waitForExistence(timeout: 5))
-        settingsTab.tap()
+        let calendarTab = tabBar.buttons["Calendar"]
+        XCTAssertTrue(calendarTab.waitForExistence(timeout: 5))
+        calendarTab.tap()
+        let navigationMenuButton = app.buttons["calendar.navigationMenu"]
+        XCTAssertTrue(navigationMenuButton.waitForExistence(timeout: 5))
+        navigationMenuButton.tap()
+        let settingsMenuItem = app.buttons["calendar.navigationMenu.settings"]
+        XCTAssertTrue(settingsMenuItem.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["calendar.navigationMenu.account"].exists)
+        settingsMenuItem.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         attachScreenshot(named: "HANSplanner Settings screen")
 

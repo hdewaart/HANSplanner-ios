@@ -3,7 +3,7 @@ import SwiftUI
 struct PlannerAgendaEditorView: View {
     let resources: [PlannerCalendarResource]
     let event: PlannerCalendarEvent?
-    let onSave: (String, String, Date, Date, [Int], Bool, Bool) async throws -> Void
+    let onSave: (String, String, Date, Date, [Int], Bool, Bool, Bool) async throws -> Void
     let onConflict: (String) -> Void
     let workdayStartMinutes: Int?
     let workdayEndMinutes: Int?
@@ -14,6 +14,7 @@ struct PlannerAgendaEditorView: View {
     @State private var start: Date
     @State private var end: Date
     @State private var fullWorkday = false
+    @State private var maintenance: Bool
     @State private var blockOperator: Bool
     @State private var hideRemarks: Bool
     @State private var selectedResourceIDs: [Int]
@@ -28,7 +29,7 @@ struct PlannerAgendaEditorView: View {
         defaultStartMinutes: Int,
         workdayStartMinutes: Int? = nil,
         workdayEndMinutes: Int? = nil,
-        onSave: @escaping (String, String, Date, Date, [Int], Bool, Bool) async throws -> Void,
+        onSave: @escaping (String, String, Date, Date, [Int], Bool, Bool, Bool) async throws -> Void,
         onConflict: @escaping (String) -> Void
     ) {
         self.resources = resources
@@ -61,6 +62,7 @@ struct PlannerAgendaEditorView: View {
                 workdayEndMinutes: workdayEndMinutes
             )
         )
+        _maintenance = State(initialValue: event?.maintenance ?? false)
         _blockOperator = State(initialValue: event?.blockOperator ?? false)
         _hideRemarks = State(initialValue: event?.hideRemarks ?? false)
         var initialResourceIDs = (event?.assignedResources ?? "")
@@ -82,38 +84,57 @@ struct PlannerAgendaEditorView: View {
     var body: some View {
         Form {
             Section("Resources") {
-                if resources.isEmpty && event == nil {
-                    Text("No editable resources are available.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(resources) { resource in
-                        Toggle(
-                            resource.name,
-                            isOn: Binding(
-                                get: { selectedResourceIDs.contains(resource.id) },
-                                set: { setResourceSelected(resource.id, selected: $0) }
-                            )
-                        )
-                    }
-                    ForEach(
-                        selectedResourceIDs.filter { id in
-                            !resources.contains { $0.id == id }
-                        },
-                        id: \.self
-                    ) { resourceID in
-                        Toggle(
-                            "Unavailable resource \(String(resourceID))",
-                            isOn: Binding(
-                                get: { selectedResourceIDs.contains(resourceID) },
-                                set: { setResourceSelected(resourceID, selected: $0) }
-                            )
-                        )
-                    }
-                    if selectedResourceIDs.isEmpty {
-                        Text("Select at least one resource.")
+                HStack(spacing: 12) {
+                    if resources.isEmpty && event == nil {
+                        Text("No editable resources are available.")
                             .font(.footnote)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        PlannerDropdownField(
+                            title: "Resources",
+                            selection: resourceSelectionSummary,
+                            emptySelectionLabel: "Select resources"
+                        ) {
+                            ForEach(resources) { resource in
+                                Button {
+                                    setResourceSelected(
+                                        resource.id,
+                                        selected: !selectedResourceIDs.contains(resource.id)
+                                    )
+                                } label: {
+                                    if selectedResourceIDs.contains(resource.id) {
+                                        Label(resource.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(resource.name)
+                                    }
+                                }
+                            }
+                            ForEach(
+                                selectedResourceIDs.filter { id in
+                                    !resources.contains { $0.id == id }
+                                },
+                                id: \.self
+                            ) { resourceID in
+                                Button {
+                                    setResourceSelected(resourceID, selected: false)
+                                } label: {
+                                    Label(
+                                        "Unavailable resource \(String(resourceID))",
+                                        systemImage: "checkmark"
+                                    )
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
                     }
+                    Toggle("Maintenance", isOn: $maintenance)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                if selectedResourceIDs.isEmpty {
+                    Text("Select at least one resource.")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
                 }
             }
 
@@ -210,6 +231,14 @@ struct PlannerAgendaEditorView: View {
         }
     }
 
+    private var resourceSelectionSummary: String {
+        selectedResourceIDs.map { resourceID in
+            resources.first(where: { $0.id == resourceID })?.name
+                ?? "Unavailable resource \(resourceID)"
+        }
+        .joined(separator: ", ")
+    }
+
     private var fullWorkdayBinding: Binding<Bool> {
         Binding(
             get: { fullWorkday },
@@ -271,6 +300,7 @@ struct PlannerAgendaEditorView: View {
                     start,
                     end,
                     selectedResourceIDs,
+                    maintenance,
                     blockOperator,
                     hideRemarks
                 )
