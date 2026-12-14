@@ -133,13 +133,7 @@ struct ProjectDetailsView: View {
                                 .padding(.vertical, 5)
                                 .background(.secondary.opacity(0.14), in: Capsule())
                         }
-                        Text(
-                            project.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-                                .flatMap { $0.isEmpty ? nil : $0 }
-                                ?? project.product?.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    .flatMap { $0.isEmpty ? nil : $0 }
-                                ?? "Untitled project"
-                        )
+                        Text(projectSummaryTitle(for: project))
                         .font(.title3.weight(.semibold))
                     }
                     .padding(.horizontal, 16)
@@ -197,6 +191,18 @@ struct ProjectDetailsView: View {
             .padding(16)
         }
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+    }
+
+    private func projectSummaryTitle(for project: PlannerProjectDetails) -> String {
+        if let title = project.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !title.isEmpty {
+            return title
+        }
+        if let product = project.product?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !product.isEmpty {
+            return product
+        }
+        return "Untitled project"
     }
 
     @ViewBuilder
