@@ -57,6 +57,7 @@ final class LoginScreenTests: XCTestCase {
         scrollCalendarControlsToRight(in: app)
         let searchToggle = app.buttons["calendar.search.toggle"]
         XCTAssertTrue(searchToggle.waitForExistence(timeout: 5))
+        XCTAssertTrue(searchToggle.isHittable, "Search should be visible after scrolling the calendar controls.")
         searchToggle.tap()
         let searchField = app.textFields["calendar.search.field"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5))
@@ -142,7 +143,13 @@ final class LoginScreenTests: XCTestCase {
             return
         }
         for _ in 0..<3 {
-            calendarControls.swipeLeft()
+            let start = calendarControls.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)
+            )
+            let end = calendarControls.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)
+            )
+            start.press(forDuration: 0.1, thenDragTo: end)
         }
     }
 
@@ -309,6 +316,14 @@ final class LoginScreenTests: XCTestCase {
             XCTAssertTrue(button.exists, "\(identifier) should exist in the calendar controls.")
         }
         attachScreenshot(named: "HANSplanner Calendar controls scrolled right")
+        XCTAssertTrue(
+            app.buttons["calendar.refresh"].isHittable,
+            "The rightmost calendar control should be visible after scrolling."
+        )
+        XCTAssertTrue(
+            createEventButton.isHittable,
+            "Create event should be visible before opening its menu."
+        )
 
         func openCreateEventMenu() {
             createEventButton.coordinate(

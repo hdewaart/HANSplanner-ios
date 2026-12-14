@@ -969,7 +969,9 @@ struct PlannerCalendarView: View {
                     .disabled(isLoading || selectedCompanyID == nil)
                 }
                 .padding(.horizontal, 8)
+                .fixedSize(horizontal: true, vertical: false)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .scrollIndicators(.hidden)
             .accessibilityIdentifier("calendar.controls")
 
