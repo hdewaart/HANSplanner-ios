@@ -106,7 +106,7 @@ struct ContactEditorView: View {
                     countries: countries
                 )
                 PlannerPhoneField(
-                    title: "Fax",
+                    title: "Private mobile nr.",
                     text: $fax,
                     countryCode: $faxCountryCode,
                     countries: countries

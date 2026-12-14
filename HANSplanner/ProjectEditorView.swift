@@ -97,49 +97,61 @@ struct ProjectEditorView: View {
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
-                PlannerDropdownField(
-                    title: "Rate",
-                    selection: rates.first(where: { $0.id == rateID })?.name ?? "",
-                    emptySelectionLabel: "Select rate"
-                ) {
-                    ForEach(rates) { rate in
-                        Button(rate.name) { rateID = rate.id }
+                HStack(spacing: 10) {
+                    PlannerDropdownField(
+                        title: "Rate",
+                        selection: rates.first(where: { $0.id == rateID })?.name ?? "",
+                        emptySelectionLabel: "Select rate"
+                    ) {
+                        ForEach(rates) { rate in
+                            Button(rate.name) { rateID = rate.id }
+                        }
                     }
+                    .frame(maxWidth: .infinity)
+                    PlannerOutlinedTextField(
+                        title: "Fixed price",
+                        text: $fixedPrice,
+                        keyboardType: .decimalPad,
+                        capitalization: .never
+                    )
+                    .frame(maxWidth: .infinity)
                 }
-                PlannerOutlinedTextField(
-                    title: "Fixed price",
-                    text: $fixedPrice,
-                    keyboardType: .decimalPad,
-                    capitalization: .never
-                )
 
                 PlannerFormSectionTitle(title: "Status and deadline")
-                PlannerDropdownField(
-                    title: "Status",
-                    selection: "",
-                    emptySelectionLabel: status == 1
-                        ? LocalizedStringKey("Confirmed")
-                        : LocalizedStringKey("Unconfirmed")
-                ) {
-                    Button("Unconfirmed") { status = 2 }
-                    Button("Confirmed") { status = 1 }
-                }
-                Toggle(
-                    "Set due date",
-                    isOn: Binding(
-                        get: { dueDate != nil },
-                        set: { dueDate = $0 ? (dueDate ?? .now) : nil }
-                    )
-                )
-                .tint(PlannerPalette.primary)
-                if dueDate != nil {
-                    datePickerField(
-                        title: "Due date",
-                        selection: Binding(
-                            get: { dueDate ?? .now },
-                            set: { dueDate = $0 }
+                HStack(alignment: .top, spacing: 10) {
+                    PlannerDropdownField(
+                        title: "Status",
+                        selection: "",
+                        emptySelectionLabel: status == 1
+                            ? LocalizedStringKey("Confirmed")
+                            : LocalizedStringKey("Unconfirmed")
+                    ) {
+                        Button("Unconfirmed") { status = 2 }
+                        Button("Confirmed") { status = 1 }
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(
+                            "Set due date",
+                            isOn: Binding(
+                                get: { dueDate != nil },
+                                set: { dueDate = $0 ? (dueDate ?? .now) : nil }
+                            )
                         )
-                    )
+                        .tint(PlannerPalette.primary)
+                        .frame(minHeight: 56)
+                        if dueDate != nil {
+                            datePickerField(
+                                title: "Due date",
+                                selection: Binding(
+                                    get: { dueDate ?? .now },
+                                    set: { dueDate = $0 }
+                                )
+                            )
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
                 }
 
                 PlannerFormSectionTitle(title: "Project details")
@@ -160,8 +172,12 @@ struct ProjectEditorView: View {
                 )
 
                 PlannerFormSectionTitle(title: "Created")
-                datePickerField(title: "Created", selection: $createdDate)
-                PlannerOutlinedTextField(title: "Created by", text: $createdBy)
+                HStack(spacing: 10) {
+                    datePickerField(title: "Created", selection: $createdDate)
+                        .frame(maxWidth: .infinity)
+                    PlannerOutlinedTextField(title: "Created by", text: $createdBy)
+                        .frame(maxWidth: .infinity)
+                }
             }
             .padding(20)
         }
