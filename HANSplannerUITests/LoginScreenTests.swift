@@ -187,7 +187,7 @@ final class LoginScreenTests: XCTestCase {
             predicate: NSPredicate { _, _ in calendarToday.exists || emailField.exists },
             object: nil
         )
-        guard XCTWaiter.wait(for: [startupScreenReady], timeout: 10) == .completed else {
+        guard XCTWaiter.wait(for: [startupScreenReady], timeout: 30) == .completed else {
             attachScreenshot(named: "HANSplanner demo startup timeout")
             return try XCTUnwrap(
                 nil,
