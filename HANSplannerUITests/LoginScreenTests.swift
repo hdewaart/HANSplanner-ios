@@ -54,6 +54,7 @@ final class LoginScreenTests: XCTestCase {
             return
         }
 
+        scrollCalendarControlsToRight(in: app)
         let searchToggle = app.buttons["calendar.search.toggle"]
         XCTAssertTrue(searchToggle.waitForExistence(timeout: 5))
         searchToggle.tap()
@@ -132,6 +133,17 @@ final class LoginScreenTests: XCTestCase {
             "Saving the booking schedule should complete or show the protected-booking response."
         )
         attachScreenshot(named: "HANSplanner Booking save result")
+    }
+
+    private func scrollCalendarControlsToRight(in app: XCUIApplication) {
+        let calendarControls = app.scrollViews["calendar.controls"]
+        guard calendarControls.waitForExistence(timeout: 5) else {
+            XCTFail("Calendar controls should exist before scrolling.")
+            return
+        }
+        for _ in 0..<3 {
+            calendarControls.swipeLeft()
+        }
     }
 
     private func signInToDemoCalendar() throws -> XCUIApplication {
@@ -279,17 +291,15 @@ final class LoginScreenTests: XCTestCase {
             attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
         }
 
-        let calendarControls = app.scrollViews["calendar.controls"]
-        XCTAssertTrue(calendarControls.waitForExistence(timeout: 5))
-        for _ in 0..<3 {
-            calendarControls.swipeLeft()
-        }
+        scrollCalendarControlsToRight(in: app)
         let trailingControlIdentifiers = [
             "calendar.filters",
             "calendar.projectDeadlines",
             "calendar.zoomOut",
             "calendar.zoomReset",
             "calendar.zoomIn",
+            "calendar.search.toggle",
+            "calendar.createEvent",
             "calendar.deleteSelection",
             "calendar.clearSelection",
             "calendar.refresh"
@@ -365,6 +375,7 @@ final class LoginScreenTests: XCTestCase {
             app.navigationBars[title].buttons["Cancel"].tap()
         }
 
+        scrollCalendarControlsToRight(in: app)
         let searchToggle = app.buttons["calendar.search.toggle"]
         XCTAssertTrue(searchToggle.waitForExistence(timeout: 5))
         searchToggle.tap()

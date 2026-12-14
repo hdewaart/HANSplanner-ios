@@ -409,65 +409,6 @@ struct PlannerCalendarView: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            isCalendarSearchVisible.toggle()
-                            if !isCalendarSearchVisible {
-                                calendarSearchQuery = ""
-                                isCalendarSearchFocused = false
-                            }
-                        }
-                    } label: {
-                        Image(systemName: isCalendarSearchVisible ? "xmark" : "magnifyingglass")
-                    }
-                    .accessibilityLabel(
-                        LocalizedStringKey(
-                            isCalendarSearchVisible ? "Close calendar search" : "Search calendar"
-                        )
-                    )
-                    .accessibilityIdentifier("calendar.search.toggle")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            agendaEventToEdit = nil
-                            activeCalendarEditor = .agenda
-                        } label: {
-                            Label("Agenda event", systemImage: "text.alignleft")
-                        }
-                        .accessibilityIdentifier("calendar.createAgenda")
-
-                        Button {
-                            employeeEventToEdit = nil
-                            activeCalendarEditor = .employee
-                        } label: {
-                            Label("Employee event", systemImage: "person")
-                        }
-                        .accessibilityIdentifier("calendar.createEmployee")
-
-                        Button {
-                            bookingEventType = 1
-                            activeCalendarEditor = .booking
-                        } label: {
-                            Label("Room booking", systemImage: "door.left.hand.open")
-                        }
-                        .accessibilityIdentifier("calendar.createRoomBooking")
-
-                        Button {
-                            bookingEventType = 5
-                            activeCalendarEditor = .booking
-                        } label: {
-                            Label("Equipment event", systemImage: "camera")
-                        }
-                        .accessibilityIdentifier("calendar.createEquipment")
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Create event")
-                    .accessibilityIdentifier("calendar.createEvent")
-                    .disabled(selectedCompanyID == nil || resources.isEmpty || isLoading)
-                }
             }
             .navigationDestination(for: Int.self) { eventID in
                 if let event = events.first(where: { $0.id == eventID }) {
@@ -929,6 +870,63 @@ struct PlannerCalendarView: View {
                         changeZoom(.zoomIn)
                     }
                     .disabled(zoomScale >= plannerCalendarMaximumZoomScale - 0.1)
+
+                    calendarControlButton(
+                        LocalizedStringKey(
+                            isCalendarSearchVisible ? "Close calendar search" : "Search calendar"
+                        ),
+                        icon: isCalendarSearchVisible ? "xmark" : "magnifyingglass",
+                        id: "calendar.search.toggle"
+                    ) {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isCalendarSearchVisible.toggle()
+                            if !isCalendarSearchVisible {
+                                calendarSearchQuery = ""
+                                isCalendarSearchFocused = false
+                            }
+                        }
+                    }
+
+                    Menu {
+                        Button {
+                            agendaEventToEdit = nil
+                            activeCalendarEditor = .agenda
+                        } label: {
+                            Label("Agenda event", systemImage: "text.alignleft")
+                        }
+                        .accessibilityIdentifier("calendar.createAgenda")
+
+                        Button {
+                            employeeEventToEdit = nil
+                            activeCalendarEditor = .employee
+                        } label: {
+                            Label("Employee event", systemImage: "person")
+                        }
+                        .accessibilityIdentifier("calendar.createEmployee")
+
+                        Button {
+                            bookingEventType = 1
+                            activeCalendarEditor = .booking
+                        } label: {
+                            Label("Room booking", systemImage: "door.left.hand.open")
+                        }
+                        .accessibilityIdentifier("calendar.createRoomBooking")
+
+                        Button {
+                            bookingEventType = 5
+                            activeCalendarEditor = .booking
+                        } label: {
+                            Label("Equipment event", systemImage: "camera")
+                        }
+                        .accessibilityIdentifier("calendar.createEquipment")
+                    } label: {
+                        Image(systemName: "plus")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Create event")
+                    .accessibilityIdentifier("calendar.createEvent")
+                    .disabled(selectedCompanyID == nil || resources.isEmpty || isLoading)
 
                     Button(role: .destructive) {
                         if let selectedEvent {
