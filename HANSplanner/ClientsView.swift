@@ -347,7 +347,32 @@ private struct ClientDetailsView: View {
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                PlannerDetailCard(title: "Contact") {
+                PlannerDetailCard(title: "Summary") {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(client.name)
+                            .font(.title3.weight(.semibold))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if client.enabled == 2 {
+                            Text("Inactive")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(.secondary.opacity(0.14), in: Capsule())
+                        }
+                        if let relationNumber = client.relationNumber {
+                            Text("#\(String(relationNumber))")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(.secondary.opacity(0.14), in: Capsule())
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
+                }
+                PlannerDetailCard(title: "General") {
                     detailRow("Client number", value: client.relationNumber.map(String.init))
                     detailRow(
                         "Status",

@@ -119,7 +119,33 @@ struct ProjectDetailsView: View {
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                PlannerDetailCard(title: "Project") {
+                PlannerDetailCard(title: "Summary") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("P#\(String(project.projectNumber))")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(project.status == 1 ? "Confirmed" : "Unconfirmed")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(.secondary.opacity(0.14), in: Capsule())
+                        }
+                        Text(
+                            project.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+                                .flatMap { $0.isEmpty ? nil : $0 }
+                                ?? project.product?.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    .flatMap { $0.isEmpty ? nil : $0 }
+                                ?? "Untitled project"
+                        )
+                        .font(.title3.weight(.semibold))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
+                }
+                PlannerDetailCard(title: "Project details") {
                     detailRow("Project number", value: String(project.projectNumber))
                     detailRow("Title", value: project.title)
                     detailRow("Product", value: project.product)

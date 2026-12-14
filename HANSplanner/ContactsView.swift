@@ -258,6 +258,22 @@ private struct ContactDetailsView: View {
                                 .foregroundStyle(.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    PlannerDetailCard(title: "Summary") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(contact.name)
+                                .font(.title3.weight(.semibold))
+                            if contact.status == 2 {
+                                Text("Inactive")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(.secondary.opacity(0.14), in: Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 14)
+                    }
                         PlannerDetailCard(title: "Contact") {
                             detailRow("Function", value: contact.function)
                             detailRow(
