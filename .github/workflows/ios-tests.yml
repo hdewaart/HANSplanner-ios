@@ -7,6 +7,10 @@ on:
         description: Run the UI tests against hansplanner.com instead of dev.hansplanner.com
         type: boolean
         default: false
+      run_tests:
+        description: Run the unit and UI test suites
+        type: boolean
+        default: true
 
 jobs:
   test:
@@ -21,7 +25,7 @@ jobs:
         run: xcodegen generate
 
       - name: Verify demo login credentials
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
+        if: inputs.run_tests && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false)
         env:
           HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL }}
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD }}
@@ -34,6 +38,7 @@ jobs:
       - name: Build and test on iOS Simulator
         env:
           HANSPLANNER_USE_RELEASE: ${{ inputs.use_release || false }}
+          HANSPLANNER_RUN_TESTS: ${{ inputs.run_tests }}
           HANSPLANNER_DEMO_EMAIL: ${{ secrets.HANSPLANNER_DEMO_EMAIL || '' }}
           HANSPLANNER_DEMO_PASSWORD: ${{ secrets.HANSPLANNER_DEMO_PASSWORD || '' }}
           HANSPLANNER_DEMO_2FA_SECRET: ${{ !inputs.use_release && secrets.HANSPLANNER_DEMO_2FA_SECRET || '' }}
@@ -44,16 +49,18 @@ jobs:
           else
             api_base_url="https://dev.hansplanner.com"
           fi
-          echo "UI tests configured to use $api_base_url"
-          echo "Checking API reachability from the GitHub-hosted runner..."
-          if ! curl --silent --show-error --output /dev/null \
-            --write-out "API login endpoint HTTP %{http_code}; remote IP %{remote_ip}; %{time_total}s\n" \
-            --connect-timeout 10 --max-time 25 \
-            --request POST --header "Content-Type: application/json" --header "Accept: application/json" \
-            --data '{"email":"ci-probe@example.invalid","password":"invalid"}' \
-            "$api_base_url/api/v1/auth/login"; then
-            echo "::error::$api_base_url did not answer a login request from the GitHub-hosted runner, so the demo login UI tests would time out. Re-run later or dispatch with use_release disabled to use dev.hansplanner.com."
-            exit 1
+          if [ "$HANSPLANNER_RUN_TESTS" = "true" ]; then
+            echo "UI tests configured to use $api_base_url"
+            echo "Checking API reachability from the GitHub-hosted runner..."
+            if ! curl --silent --show-error --output /dev/null \
+              --write-out "API login endpoint HTTP %{http_code}; remote IP %{remote_ip}; %{time_total}s\n" \
+              --connect-timeout 10 --max-time 25 \
+              --request POST --header "Content-Type: application/json" --header "Accept: application/json" \
+              --data '{"email":"ci-probe@example.invalid","password":"invalid"}' \
+              "$api_base_url/api/v1/auth/login"; then
+              echo "::error::$api_base_url did not answer a login request from the GitHub-hosted runner, so the demo login UI tests would time out. Re-run later or dispatch with use_release disabled to use dev.hansplanner.com."
+              exit 1
+            fi
           fi
           simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/ { print $2; exit }')"
           if [ -z "$simulator_id" ]; then
@@ -63,29 +70,38 @@ jobs:
           xcrun simctl boot "$simulator_id" 2>/dev/null || true
           xcrun simctl bootstatus "$simulator_id" -b
           xcrun simctl ui "$simulator_id" appearance dark
-          for variable in HANSPLANNER_USE_RELEASE HANSPLANNER_DEMO_EMAIL HANSPLANNER_DEMO_PASSWORD HANSPLANNER_DEMO_2FA_SECRET HANSPLANNER_RELEASE_DEMO_2FA_SECRET; do
-            value="${!variable:-}"
-            if [ -n "$value" ]; then
-              xcrun simctl spawn "$simulator_id" launchctl setenv "$variable" "$value"
-            fi
-          done
-          xcrun simctl io "$simulator_id" recordVideo "$RUNNER_TEMP/HANSplanner-simulator.mp4" &
-          recording_pid=$!
-          stop_recording() {
-            kill -INT "$recording_pid" 2>/dev/null || true
-            wait "$recording_pid" 2>/dev/null || true
-          }
-          trap stop_recording EXIT
-          xcodebuild test \
-            -project HANSplanner.xcodeproj \
-            -scheme HANSplanner \
-            -destination "platform=iOS Simulator,id=$simulator_id" \
-            -resultBundlePath "$RUNNER_TEMP/HANSplanner.xcresult" \
-            -parallel-testing-enabled NO \
-            -only-testing:HANSplannerTests \
-            -only-testing:HANSplannerUITests \
-            CODE_SIGNING_ALLOWED=YES \
-            CODE_SIGN_IDENTITY=-
+          if [ "$HANSPLANNER_RUN_TESTS" = "true" ]; then
+            for variable in HANSPLANNER_USE_RELEASE HANSPLANNER_DEMO_EMAIL HANSPLANNER_DEMO_PASSWORD HANSPLANNER_DEMO_2FA_SECRET HANSPLANNER_RELEASE_DEMO_2FA_SECRET; do
+              value="${!variable:-}"
+              if [ -n "$value" ]; then
+                xcrun simctl spawn "$simulator_id" launchctl setenv "$variable" "$value"
+              fi
+            done
+            xcrun simctl io "$simulator_id" recordVideo "$RUNNER_TEMP/HANSplanner-simulator.mp4" &
+            recording_pid=$!
+            stop_recording() {
+              kill -INT "$recording_pid" 2>/dev/null || true
+              wait "$recording_pid" 2>/dev/null || true
+            }
+            trap stop_recording EXIT
+            xcodebuild test \
+              -project HANSplanner.xcodeproj \
+              -scheme HANSplanner \
+              -destination "platform=iOS Simulator,id=$simulator_id" \
+              -resultBundlePath "$RUNNER_TEMP/HANSplanner.xcresult" \
+              -parallel-testing-enabled NO \
+              -only-testing:HANSplannerTests \
+              -only-testing:HANSplannerUITests \
+              CODE_SIGNING_ALLOWED=YES \
+              CODE_SIGN_IDENTITY=-
+          else
+            xcodebuild build \
+              -project HANSplanner.xcodeproj \
+              -scheme HANSplanner \
+              -destination "platform=iOS Simulator,id=$simulator_id" \
+              CODE_SIGNING_ALLOWED=YES \
+              CODE_SIGN_IDENTITY=-
+          fi
 
       - name: Export simulator screenshots
         if: always()
