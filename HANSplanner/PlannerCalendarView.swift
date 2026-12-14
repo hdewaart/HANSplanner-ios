@@ -1232,6 +1232,7 @@ struct PlannerCalendarView: View {
             companyHeader
         }
         .accessibilityLabel("Select company")
+        .buttonStyle(.plain)
     }
 
     private var companyHeader: some View {
@@ -1273,6 +1274,7 @@ struct PlannerCalendarView: View {
         }
         .accessibilityLabel("Open navigation menu")
         .accessibilityIdentifier("calendar.navigationMenu")
+        .buttonStyle(.plain)
     }
 
     private var eventContent: some View {
