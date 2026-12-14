@@ -286,6 +286,7 @@ struct PlannerCalendarView: View {
     let calendarWorkdayEndMinutes: Int?
     let hiddenResourceIDs: Set<Int>
     let showDeletedEvents: Bool
+    let onSelectTab: (String) -> Void
     let isVisible: Bool
 
     @Environment(\.locale) private var locale
@@ -347,6 +348,7 @@ struct PlannerCalendarView: View {
         calendarWorkdayEndMinutes: Int? = nil,
         hiddenResourceIDs: Set<Int> = [],
         showDeletedEvents: Bool = false,
+        onSelectTab: @escaping (String) -> Void,
         isVisible: Bool = true
     ) {
         self.session = session
@@ -356,6 +358,7 @@ struct PlannerCalendarView: View {
         self.calendarWorkdayEndMinutes = calendarWorkdayEndMinutes
         self.hiddenResourceIDs = hiddenResourceIDs
         self.showDeletedEvents = showDeletedEvents
+        self.onSelectTab = onSelectTab
         self.isVisible = isVisible
         _period = State(initialValue: defaultPeriod)
         _selectedCompanyID = State(
@@ -454,23 +457,50 @@ struct PlannerCalendarView: View {
                         .padding(.bottom, 16)
                 }
             }
-            .navigationTitle("Calendar")
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PlannerPalette.background(for: colorScheme), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    HStack(spacing: 12) {
+                        Menu {
+                            Section {
+                                Button {
+                                    onSelectTab("settings")
+                                } label: {
+                                    Label("Settings", systemImage: "gearshape")
+                                }
+                                Button {
+                                    onSelectTab("account")
+                                } label: {
+                                    Label("Account", systemImage: "person.crop.circle")
+                                }
+                            } header: {
+                                Text(session.user.name)
+                            }
+                        } label: {
+                            Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 18))
+                                .frame(width: 32, height: 44)
+                                .contentShape(Rectangle())
+                                .foregroundStyle(.primary)
+                        }
+                        .accessibilityLabel("Open navigation menu")
+                        .accessibilityIdentifier("calendar.navigationMenu")
+
+                        Text("Calendar")
+                            .font(.system(size: 20, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                }
                 if session.companies.count > 1 {
                     ToolbarItem(placement: .topBarTrailing) {
                         companyPicker
                     }
-                } else if let selectedCompany {
+                } else {
                     ToolbarItem(placement: .topBarTrailing) {
-                        HStack(spacing: 6) {
-                            PlannerCompanyLogo(company: selectedCompany)
-                            Text(selectedCompany.name)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }
+                        companyHeader
                     }
                 }
             }
@@ -1218,12 +1248,21 @@ struct PlannerCalendarView: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                PlannerCompanyLogo(company: selectedCompany)
-                Image(systemName: "building.2")
-            }
+            companyHeader
         }
         .accessibilityLabel("Select company")
+    }
+
+    private var companyHeader: some View {
+        HStack(spacing: 6) {
+            PlannerCompanyLogo(company: selectedCompany)
+            Text(selectedCompany?.name ?? session.user.name)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var eventContent: some View {

@@ -300,6 +300,17 @@ final class LoginScreenTests: XCTestCase {
 
     func testDemoLoginOpensCalendarWhenSecretsAreConfigured() throws {
         let app = try signInToDemoCalendar()
+        let navigationMenuButton = app.buttons["calendar.navigationMenu"]
+        XCTAssertTrue(navigationMenuButton.waitForExistence(timeout: 5))
+        navigationMenuButton.tap()
+        let settingsMenuItem = app.buttons["Settings"]
+        XCTAssertTrue(settingsMenuItem.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Account"].exists)
+        settingsMenuItem.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Calendar"].tap()
+        XCTAssertTrue(navigationMenuButton.waitForExistence(timeout: 5))
+
         let createEventButton = app.buttons["calendar.createEvent"]
         guard createEventButton.waitForExistence(timeout: 5) else {
             XCTFail("The Create event button should be available.")

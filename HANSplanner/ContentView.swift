@@ -59,6 +59,7 @@ struct ContentView: View {
                             ),
                             hiddenResourceIDs: hiddenCalendarResourceIDs,
                             showDeletedEvents: showDeletedCalendarEvents,
+                            onSelectTab: { selectedTab = $0 },
                             isVisible: selectedTab == "calendar"
                         )
                         .tabItem {
