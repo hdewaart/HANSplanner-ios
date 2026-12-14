@@ -333,7 +333,6 @@ final class LoginScreenTests: XCTestCase {
             "calendar.zoomReset",
             "calendar.zoomIn",
             "calendar.search.toggle",
-            "calendar.createEvent",
             "calendar.deleteSelection",
             "calendar.clearSelection",
             "calendar.refresh"

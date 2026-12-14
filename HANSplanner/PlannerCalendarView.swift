@@ -121,6 +121,19 @@ private struct PlannerCalendarZoomResetIcon: View {
     }
 }
 
+private struct PlannerCalendarAddIcon: View {
+    var body: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 12, y: 5))
+            path.addLine(to: CGPoint(x: 12, y: 19))
+            path.move(to: CGPoint(x: 5, y: 12))
+            path.addLine(to: CGPoint(x: 19, y: 12))
+        }
+        .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        .frame(width: 24, height: 24)
+    }
+}
+
 func plannerCalendarBookingNumberSearch(_ query: String) -> Int? {
     let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !value.isEmpty,
@@ -431,6 +444,11 @@ struct PlannerCalendarView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+            .overlay(alignment: .bottomTrailing) {
+                createCalendarItemButton
+                    .padding(.trailing, 20)
+                    .padding(.bottom, 16)
+            }
             .navigationTitle("Calendar")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -968,12 +986,6 @@ struct PlannerCalendarView: View {
                         }
                     }
 
-                    calendarControlButton("Create event", icon: "plus", id: "calendar.createEvent") {
-                        createEventType = .roomBooking
-                        activeCalendarEditor = .createEvent
-                    }
-                    .disabled(selectedCompanyID == nil || resources.isEmpty || isLoading)
-
                     Button(role: .destructive) {
                         if let selectedEvent {
                             eventToDelete = selectedEvent
@@ -1028,6 +1040,28 @@ struct PlannerCalendarView: View {
                 .padding(.horizontal, 16)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var createCalendarItemButton: some View {
+        Button {
+            createEventType = .roomBooking
+            activeCalendarEditor = .createEvent
+        } label: {
+            HStack(spacing: 10) {
+                PlannerCalendarAddIcon()
+                Text("Create calendar item")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 50)
+            .background(PlannerPalette.primary, in: Capsule())
+            .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("calendar.createEvent")
+        .disabled(selectedCompanyID == nil || resources.isEmpty || isLoading)
     }
 
     private func calendarControlButton(
