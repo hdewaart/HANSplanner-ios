@@ -102,11 +102,6 @@ struct ClientEditorView: View {
                 }
 
                 PlannerFormSectionTitle(title: "Client")
-                PlannerStaticField(
-                    title: "Client number",
-                    value: client?.relationNumber.map(String.init) ?? "",
-                    localizedValue: client?.relationNumber == nil ? "Assigned when saved" : nil
-                )
                 PlannerOutlinedTextField(
                     title: "Name",
                     text: $name,
@@ -122,9 +117,11 @@ struct ClientEditorView: View {
                     Button("Active") { status = 1 }
                     Button("Inactive") { status = 2 }
                 }
-                Toggle("Internal account", isOn: $internalAccount)
-                    .tint(PlannerPalette.primary)
-                    .padding(.horizontal, 4)
+                PlannerStaticField(
+                    title: "Client number",
+                    value: client?.relationNumber.map(String.init) ?? "",
+                    localizedValue: client?.relationNumber == nil ? "Assigned when saved" : nil
+                )
 
                 PlannerFormSectionTitle(title: "Address")
                 PlannerOutlinedTextField(title: "Street address", text: $address)
@@ -170,6 +167,14 @@ struct ClientEditorView: View {
                     autocorrectionDisabled: true
                 )
 
+                PlannerFormSectionTitle(title: "Remarks")
+                PlannerOutlinedTextField(
+                    title: "Remarks",
+                    text: $remarks,
+                    axis: .vertical,
+                    lineLimit: 3...8
+                )
+
                 PlannerFormSectionTitle(title: "Postal address")
                 PlannerOutlinedTextField(title: "Street address", text: $postAddress)
                 HStack(spacing: 10) {
@@ -186,19 +191,19 @@ struct ClientEditorView: View {
                 PlannerFormSectionTitle(title: "Invoice details")
                 PlannerOutlinedTextField(title: "Attention", text: $invoiceAttention)
                 PlannerOutlinedTextField(
-                    title: "Invoice email",
-                    text: $invoiceEmail,
-                    keyboardType: .emailAddress,
-                    capitalization: .never,
-                    autocorrectionDisabled: true
-                )
-                PlannerOutlinedTextField(
                     title: "IBAN",
                     text: $iban,
                     capitalization: .characters,
                     autocorrectionDisabled: true
                 )
                 PlannerOutlinedTextField(title: "Tax number", text: $taxNumber)
+                PlannerOutlinedTextField(
+                    title: "Invoice email",
+                    text: $invoiceEmail,
+                    keyboardType: .emailAddress,
+                    capitalization: .never,
+                    autocorrectionDisabled: true
+                )
 
                 PlannerFormSectionTitle(title: "Rates and currency")
                 PlannerDropdownField(
@@ -226,13 +231,9 @@ struct ClientEditorView: View {
                     }
                 )
 
-                PlannerFormSectionTitle(title: "Remarks")
-                PlannerOutlinedTextField(
-                    title: "Remarks",
-                    text: $remarks,
-                    axis: .vertical,
-                    lineLimit: 3...8
-                )
+                Toggle("Internal account", isOn: $internalAccount)
+                    .tint(PlannerPalette.primary)
+                    .padding(.horizontal, 4)
             }
             .padding(20)
         }

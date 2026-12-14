@@ -215,7 +215,49 @@ struct PlannerCalendarBookingEditorView: View {
                 }
             }
 
-            Section("Resource and schedule") {
+            Section("Linked relations") {
+                ForEach(PlannerCalendarRelationField.allCases) { field in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(field.title)
+                                .font(.subheadline)
+                            if let name = relationName(field) {
+                                Text(verbatim: name)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            } else if let id = relationID(field) {
+                                Text("Relation #\(String(id))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            } else {
+                                Text("Not selected")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer()
+                        Button("Choose") {
+                            activeSheet = .relationLookup(field)
+                        }
+                        .accessibilityIdentifier("calendar.booking.relation.\(field.id)")
+                        if relationID(field) != nil {
+                            Button {
+                                setRelation(nil, name: nil, for: field)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Clear selection")
+                        }
+                    }
+                }
+            }
+
+            Section("Resource") {
                 if resourceOptions.isEmpty {
                     if isRoomBooking {
                         Text("No editable room resources are available.")
@@ -261,83 +303,6 @@ struct PlannerCalendarBookingEditorView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                DatePicker("Start", selection: $start)
-                DatePicker("End", selection: $end)
-                Stepper(
-                    "Lead time: \(durationText(leadTimeMinutes))",
-                    value: $leadTimeMinutes,
-                    in: 0...1425,
-                    step: 15
-                )
-                Stepper(
-                    "Bumper time: \(durationText(bumperTimeMinutes))",
-                    value: $bumperTimeMinutes,
-                    in: 0...1425,
-                    step: 15
-                )
-                Stepper(
-                    "Cleanup time: \(durationText(cleanupTimeMinutes))",
-                    value: $cleanupTimeMinutes,
-                    in: 0...1425,
-                    step: 15
-                )
-            }
-
-            Section("Booking details") {
-                TextField("Product", text: $product)
-                    .textInputAutocapitalization(.sentences)
-                TextField("Title", text: $title)
-                    .textInputAutocapitalization(.sentences)
-                TextField("Advertiser", text: $advertiser)
-                    .textInputAutocapitalization(.words)
-                if isRoomBooking {
-                    TextField("Description", text: $description, axis: .vertical)
-                        .lineLimit(2...5)
-                }
-                Toggle("Option", isOn: $option)
-                Toggle("Maintenance", isOn: $maintenance)
-            }
-
-            Section("Linked relations") {
-                ForEach(PlannerCalendarRelationField.allCases) { field in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(field.title)
-                                .font(.subheadline)
-                            if let name = relationName(field) {
-                                Text(verbatim: name)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            } else if let id = relationID(field) {
-                                Text("Relation #\(String(id))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            } else {
-                                Text("Not selected")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        Spacer()
-                        Button("Choose") {
-                            activeSheet = .relationLookup(field)
-                        }
-                        .accessibilityIdentifier("calendar.booking.relation.\(field.id)")
-                        if relationID(field) != nil {
-                            Button {
-                                setRelation(nil, name: nil, for: field)
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel("Clear selection")
-                        }
-                    }
-                }
             }
 
             Section("Rate") {
@@ -369,6 +334,44 @@ struct PlannerCalendarBookingEditorView: View {
                     }
                     .accessibilityIdentifier("calendar.booking.rate")
                 }
+                Toggle("Option", isOn: $option)
+            }
+
+            Section("Schedule") {
+                DatePicker("Start", selection: $start)
+                DatePicker("End", selection: $end)
+                Stepper(
+                    "Lead time: \(durationText(leadTimeMinutes))",
+                    value: $leadTimeMinutes,
+                    in: 0...1425,
+                    step: 15
+                )
+                Stepper(
+                    "Bumper time: \(durationText(bumperTimeMinutes))",
+                    value: $bumperTimeMinutes,
+                    in: 0...1425,
+                    step: 15
+                )
+                Stepper(
+                    "Cleanup time: \(durationText(cleanupTimeMinutes))",
+                    value: $cleanupTimeMinutes,
+                    in: 0...1425,
+                    step: 15
+                )
+            }
+
+            Section("Booking details") {
+                TextField("Product", text: $product)
+                    .textInputAutocapitalization(.sentences)
+                TextField("Title", text: $title)
+                    .textInputAutocapitalization(.sentences)
+                if isRoomBooking {
+                    TextField("Description", text: $description, axis: .vertical)
+                        .lineLimit(2...5)
+                }
+                TextField("Advertiser", text: $advertiser)
+                    .textInputAutocapitalization(.words)
+                Toggle("Maintenance", isOn: $maintenance)
             }
 
             if isLoadingProjectDetails {

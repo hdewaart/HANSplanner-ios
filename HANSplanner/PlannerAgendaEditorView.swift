@@ -77,35 +77,6 @@ struct PlannerAgendaEditorView: View {
 
     var body: some View {
         Form {
-            Section("Details") {
-                TextField("Title", text: $title)
-                    .textInputAutocapitalization(.sentences)
-                    .onChange(of: title) { _, value in
-                        if value.count > 100 {
-                            title = String(value.prefix(100))
-                        }
-                    }
-                TextField("Description", text: $descriptionText, axis: .vertical)
-                    .lineLimit(3...6)
-                    .onChange(of: descriptionText) { _, value in
-                        if value.count > 100 {
-                            descriptionText = String(value.prefix(100))
-                        }
-                    }
-            }
-
-            Section("Schedule") {
-                Toggle("Full workday", isOn: fullWorkdayBinding)
-                    .disabled(workdayStartMinutes == nil || workdayEndMinutes == nil)
-                if workdayStartMinutes == nil || workdayEndMinutes == nil {
-                    Text("Set both workday times in Settings to use this option.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                DatePicker("Start", selection: $start)
-                DatePicker("End", selection: $end)
-            }
-
             Section("Resources") {
                 if resources.isEmpty && event == nil {
                     Text("No editable resources are available.")
@@ -140,6 +111,35 @@ struct PlannerAgendaEditorView: View {
                             .foregroundStyle(.red)
                     }
                 }
+            }
+
+            Section("Schedule") {
+                DatePicker("Start", selection: $start)
+                DatePicker("End", selection: $end)
+                Toggle("Full workday", isOn: fullWorkdayBinding)
+                    .disabled(workdayStartMinutes == nil || workdayEndMinutes == nil)
+                if workdayStartMinutes == nil || workdayEndMinutes == nil {
+                    Text("Set both workday times in Settings to use this option.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Details") {
+                TextField("Title", text: $title)
+                    .textInputAutocapitalization(.sentences)
+                    .onChange(of: title) { _, value in
+                        if value.count > 100 {
+                            title = String(value.prefix(100))
+                        }
+                    }
+                TextField("Description", text: $descriptionText, axis: .vertical)
+                    .lineLimit(3...6)
+                    .onChange(of: descriptionText) { _, value in
+                        if value.count > 100 {
+                            descriptionText = String(value.prefix(100))
+                        }
+                    }
             }
 
             if let validationMessage {

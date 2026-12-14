@@ -85,6 +85,39 @@ struct ContactEditorView: View {
                     text: $displayName,
                     capitalization: .words
                 )
+
+                PlannerFormSectionTitle(title: "Contact details")
+                PlannerPhoneField(
+                    title: "Phone",
+                    text: $phone,
+                    countryCode: $phoneCountryCode,
+                    countries: countries
+                )
+                PlannerPhoneField(
+                    title: "Mobile",
+                    text: $mobile,
+                    countryCode: $mobileCountryCode,
+                    countries: countries
+                )
+                PlannerPhoneField(
+                    title: "Private phone",
+                    text: $privatePhone,
+                    countryCode: $privatePhoneCountryCode,
+                    countries: countries
+                )
+                PlannerPhoneField(
+                    title: "Fax",
+                    text: $fax,
+                    countryCode: $faxCountryCode,
+                    countries: countries
+                )
+                PlannerOutlinedTextField(
+                    title: "Email",
+                    text: $email,
+                    keyboardType: .emailAddress,
+                    capitalization: .never,
+                    autocorrectionDisabled: true
+                )
                 PlannerOutlinedTextField(title: "Function", text: $function)
                 if isLoadingFunctionSuggestions {
                     ProgressView()
@@ -121,39 +154,6 @@ struct ContactEditorView: View {
                     Button("Active") { status = 1 }
                     Button("Inactive") { status = 2 }
                 }
-
-                PlannerFormSectionTitle(title: "Contact details")
-                PlannerOutlinedTextField(
-                    title: "Email",
-                    text: $email,
-                    keyboardType: .emailAddress,
-                    capitalization: .never,
-                    autocorrectionDisabled: true
-                )
-                PlannerPhoneField(
-                    title: "Phone",
-                    text: $phone,
-                    countryCode: $phoneCountryCode,
-                    countries: countries
-                )
-                PlannerPhoneField(
-                    title: "Fax",
-                    text: $fax,
-                    countryCode: $faxCountryCode,
-                    countries: countries
-                )
-                PlannerPhoneField(
-                    title: "Mobile",
-                    text: $mobile,
-                    countryCode: $mobileCountryCode,
-                    countries: countries
-                )
-                PlannerPhoneField(
-                    title: "Private phone",
-                    text: $privatePhone,
-                    countryCode: $privatePhoneCountryCode,
-                    countries: countries
-                )
 
                 PlannerFormSectionTitle(title: "Remarks")
                 PlannerOutlinedTextField(

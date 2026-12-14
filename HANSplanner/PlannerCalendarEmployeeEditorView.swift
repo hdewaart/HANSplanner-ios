@@ -82,12 +82,8 @@ struct PlannerCalendarEmployeeEditorView: View {
                     }
                 }
 
-                Picker("Type", selection: $worktype) {
-                    Text("Work").tag(0)
-                    Text("Vacation").tag(1)
-                    Text("Illness").tag(2)
-                    Text("Other").tag(3)
-                }
+                DatePicker("Start", selection: $start)
+                DatePicker("End", selection: $end)
 
                 Toggle("Full workday", isOn: fullWorkdayBinding)
                     .disabled(workdayStartMinutes == nil || workdayEndMinutes == nil)
@@ -97,8 +93,12 @@ struct PlannerCalendarEmployeeEditorView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                DatePicker("Start", selection: $start)
-                DatePicker("End", selection: $end)
+                Picker("Type", selection: $worktype) {
+                    Text("Work").tag(0)
+                    Text("Vacation").tag(1)
+                    Text("Illness").tag(2)
+                    Text("Other").tag(3)
+                }
             }
 
             if event?.updatedAt == nil && event != nil {

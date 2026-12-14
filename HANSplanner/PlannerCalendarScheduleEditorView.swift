@@ -63,6 +63,8 @@ struct PlannerCalendarScheduleEditorView: View {
                         }
                     }
                 }
+                DatePicker("Start", selection: $start)
+                DatePicker("End", selection: $end)
                 if event.eventType == 3 {
                     Toggle("Full workday", isOn: fullWorkdayBinding)
                         .disabled(workdayStartMinutes == nil || workdayEndMinutes == nil)
@@ -72,8 +74,6 @@ struct PlannerCalendarScheduleEditorView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                DatePicker("Start", selection: $start)
-                DatePicker("End", selection: $end)
             } header: {
                 plannerCalendarLocalizedDetailsTitle(event)
             }

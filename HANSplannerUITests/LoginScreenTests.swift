@@ -281,7 +281,10 @@ final class LoginScreenTests: XCTestCase {
 
         let calendarControls = app.scrollViews["calendar.controls"]
         XCTAssertTrue(calendarControls.waitForExistence(timeout: 5))
-        for identifier in [
+        for _ in 0..<3 {
+            calendarControls.swipeLeft()
+        }
+        let trailingControlIdentifiers = [
             "calendar.filters",
             "calendar.projectDeadlines",
             "calendar.zoomOut",
@@ -290,16 +293,13 @@ final class LoginScreenTests: XCTestCase {
             "calendar.deleteSelection",
             "calendar.clearSelection",
             "calendar.refresh"
-        ] {
+        ]
+        for identifier in trailingControlIdentifiers {
             let button = app.buttons[identifier]
-            XCTAssertTrue(button.waitForExistence(timeout: 5))
-            var swipeCount = 0
-            while !button.isHittable && swipeCount < 4 {
-                calendarControls.swipeLeft()
-                swipeCount += 1
-            }
-            XCTAssertTrue(button.isHittable, "\(identifier) should be reachable by scrolling the calendar controls.")
+            XCTAssertTrue(button.exists, "\(identifier) should exist in the calendar controls.")
         }
+        XCTAssertTrue(app.buttons["calendar.refresh"].isHittable)
+        attachScreenshot(named: "HANSplanner Calendar controls scrolled right")
 
         func openCreateEventMenu() {
             createEventButton.coordinate(

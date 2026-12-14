@@ -75,40 +75,6 @@ struct ProjectEditorView: View {
                 if let project {
                     PlannerStaticField(title: "Project number", value: String(project.projectNumber))
                 }
-                PlannerOutlinedTextField(title: "Product", text: $product)
-                PlannerOutlinedTextField(title: "Title", text: $title)
-                PlannerOutlinedTextField(title: "Advertiser", text: $advertiser)
-                PlannerOutlinedTextField(title: "Created by", text: $createdBy)
-                PlannerDropdownField(
-                    title: "Status",
-                    selection: "",
-                    emptySelectionLabel: status == 1
-                        ? LocalizedStringKey("Confirmed")
-                        : LocalizedStringKey("Unconfirmed")
-                ) {
-                    Button("Unconfirmed") { status = 2 }
-                    Button("Confirmed") { status = 1 }
-                }
-
-                PlannerFormSectionTitle(title: "Dates")
-                datePickerField(title: "Created", selection: $createdDate)
-                Toggle(
-                    "Set due date",
-                    isOn: Binding(
-                        get: { dueDate != nil },
-                        set: { dueDate = $0 ? (dueDate ?? .now) : nil }
-                    )
-                )
-                .tint(PlannerPalette.primary)
-                if dueDate != nil {
-                    datePickerField(
-                        title: "Due date",
-                        selection: Binding(
-                            get: { dueDate ?? .now },
-                            set: { dueDate = $0 }
-                        )
-                    )
-                }
 
                 PlannerFormSectionTitle(title: "Client and production")
                 Picker("Client type", selection: $selectedClientTab) {
@@ -147,19 +113,55 @@ struct ProjectEditorView: View {
                     capitalization: .never
                 )
 
-                PlannerFormSectionTitle(title: "Description")
+                PlannerFormSectionTitle(title: "Status and deadline")
+                PlannerDropdownField(
+                    title: "Status",
+                    selection: "",
+                    emptySelectionLabel: status == 1
+                        ? LocalizedStringKey("Confirmed")
+                        : LocalizedStringKey("Unconfirmed")
+                ) {
+                    Button("Unconfirmed") { status = 2 }
+                    Button("Confirmed") { status = 1 }
+                }
+                Toggle(
+                    "Set due date",
+                    isOn: Binding(
+                        get: { dueDate != nil },
+                        set: { dueDate = $0 ? (dueDate ?? .now) : nil }
+                    )
+                )
+                .tint(PlannerPalette.primary)
+                if dueDate != nil {
+                    datePickerField(
+                        title: "Due date",
+                        selection: Binding(
+                            get: { dueDate ?? .now },
+                            set: { dueDate = $0 }
+                        )
+                    )
+                }
+
+                PlannerFormSectionTitle(title: "Project details")
+                PlannerOutlinedTextField(title: "Product", text: $product)
+                PlannerOutlinedTextField(title: "Title", text: $title)
                 PlannerOutlinedTextField(
                     title: "Description",
                     text: $descriptionText,
                     axis: .vertical,
                     lineLimit: 2...5
                 )
+                PlannerOutlinedTextField(title: "Advertiser", text: $advertiser)
                 PlannerOutlinedTextField(
                     title: "Instructions",
                     text: $instructions,
                     axis: .vertical,
                     lineLimit: 3...8
                 )
+
+                PlannerFormSectionTitle(title: "Created")
+                datePickerField(title: "Created", selection: $createdDate)
+                PlannerOutlinedTextField(title: "Created by", text: $createdBy)
             }
             .padding(20)
         }
