@@ -382,17 +382,20 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner Calendar project lookup")
         app.navigationBars["Find project"].buttons["Cancel"].tap()
         let accountRelationButton = app.buttons["calendar.booking.relation.account"]
-        for _ in 0..<4 {
-            if accountRelationButton.exists { break }
-            app.swipeUp()
-        }
         XCTAssertTrue(accountRelationButton.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["calendar.booking.relation.agency"].exists)
-        XCTAssertTrue(app.buttons["calendar.booking.relation.productionCompany"].exists)
         accountRelationButton.tap()
         XCTAssertTrue(app.navigationBars["Find relation"].waitForExistence(timeout: 5))
         attachScreenshot(named: "HANSplanner Calendar relation lookup")
         app.navigationBars["Find relation"].buttons["Cancel"].tap()
+
+        let agencyRelationButton = app.buttons["calendar.booking.relation.agency"]
+        let productionCompanyRelationButton = app.buttons["calendar.booking.relation.productionCompany"]
+        for _ in 0..<4 {
+            if productionCompanyRelationButton.exists { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(agencyRelationButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(productionCompanyRelationButton.waitForExistence(timeout: 5))
         app.navigationBars["Create room booking"].buttons["Cancel"].tap()
 
         for (eventType, title, screenshotName) in [

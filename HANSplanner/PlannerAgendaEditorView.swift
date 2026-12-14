@@ -3,7 +3,7 @@ import SwiftUI
 struct PlannerAgendaEditorView: View {
     let resources: [PlannerCalendarResource]
     let event: PlannerCalendarEvent?
-    let onSave: (String, String, Date, Date, [Int]) async throws -> Void
+    let onSave: (String, String, Date, Date, [Int], Bool, Bool) async throws -> Void
     let onConflict: (String) -> Void
     let workdayStartMinutes: Int?
     let workdayEndMinutes: Int?
@@ -14,6 +14,8 @@ struct PlannerAgendaEditorView: View {
     @State private var start: Date
     @State private var end: Date
     @State private var fullWorkday = false
+    @State private var blockOperator: Bool
+    @State private var hideRemarks: Bool
     @State private var selectedResourceIDs: [Int]
     @State private var validationMessage: String?
     @State private var saveError: String?
@@ -26,7 +28,7 @@ struct PlannerAgendaEditorView: View {
         defaultStartMinutes: Int,
         workdayStartMinutes: Int? = nil,
         workdayEndMinutes: Int? = nil,
-        onSave: @escaping (String, String, Date, Date, [Int]) async throws -> Void,
+        onSave: @escaping (String, String, Date, Date, [Int], Bool, Bool) async throws -> Void,
         onConflict: @escaping (String) -> Void
     ) {
         self.resources = resources
@@ -59,6 +61,8 @@ struct PlannerAgendaEditorView: View {
                 workdayEndMinutes: workdayEndMinutes
             )
         )
+        _blockOperator = State(initialValue: event?.blockOperator ?? false)
+        _hideRemarks = State(initialValue: event?.hideRemarks ?? false)
         var initialResourceIDs = (event?.assignedResources ?? "")
             .split(separator: ",")
             .compactMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
@@ -140,6 +144,14 @@ struct PlannerAgendaEditorView: View {
                             descriptionText = String(value.prefix(100))
                         }
                     }
+                HStack(spacing: 12) {
+                    Toggle("Block operator", isOn: $blockOperator)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Toggle("Hide remarks", isOn: $hideRemarks)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
 
             if let validationMessage {
@@ -258,7 +270,9 @@ struct PlannerAgendaEditorView: View {
                     descriptionText.trimmingCharacters(in: .whitespacesAndNewlines),
                     start,
                     end,
-                    selectedResourceIDs
+                    selectedResourceIDs,
+                    blockOperator,
+                    hideRemarks
                 )
                 dismiss()
             } catch let error as PlannerAPIError {

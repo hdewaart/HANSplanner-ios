@@ -704,14 +704,16 @@ struct PlannerCalendarView: View {
             defaultStartMinutes: defaultStartMinutes,
             workdayStartMinutes: calendarWorkdayStartMinutes,
             workdayEndMinutes: calendarWorkdayEndMinutes
-        ) { title, description, start, end, resourceIDs in
+        ) { title, description, start, end, resourceIDs, blockOperator, hideRemarks in
             try await saveAgendaEvent(
                 event: agendaEventToEdit,
                 title: title,
                 description: description,
                 start: start,
                 end: end,
-                resourceIDs: resourceIDs
+                resourceIDs: resourceIDs,
+                blockOperator: blockOperator,
+                hideRemarks: hideRemarks
             )
         } onConflict: { message in
             pendingAgendaConflict = message
@@ -1572,7 +1574,9 @@ struct PlannerCalendarView: View {
         description: String,
         start: Date,
         end: Date,
-        resourceIDs: [Int]
+        resourceIDs: [Int],
+        blockOperator: Bool,
+        hideRemarks: Bool
     ) async throws {
         guard let companyID = selectedCompanyID else {
             throw PlannerAPIError.requestFailed("Select a company before saving an agenda event.")
@@ -1589,7 +1593,9 @@ struct PlannerCalendarView: View {
                 description: description,
                 start: start,
                 end: end,
-                resourceIDs: resourceIDs
+                resourceIDs: resourceIDs,
+                blockOperator: blockOperator,
+                hideRemarks: hideRemarks
             )
         } catch let error as PlannerAPIError {
             if case .conflict = error {

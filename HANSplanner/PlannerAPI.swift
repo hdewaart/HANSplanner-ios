@@ -1003,6 +1003,8 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
     let completed: Bool
     let maintenance: Bool
     let bookingOption: Bool
+    let blockOperator: Bool
+    let hideRemarks: Bool
     let invoiceStatus: String?
     let created: Date?
     let worktype: Int
@@ -1048,6 +1050,8 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         case completed
         case maintenance
         case bookingOption = "option"
+        case blockOperator = "block_operator"
+        case hideRemarks = "hide"
         case invoiceStatus = "invoice_status"
         case created
         case worktype
@@ -1097,6 +1101,8 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         completed = try container.decodeFlexibleBoolIfPresent(forKey: .completed) ?? false
         maintenance = try container.decodeFlexibleBoolIfPresent(forKey: .maintenance) ?? false
         bookingOption = try container.decodeFlexibleBoolIfPresent(forKey: .bookingOption) ?? false
+        blockOperator = try container.decodeFlexibleBoolIfPresent(forKey: .blockOperator) ?? false
+        hideRemarks = try container.decodeFlexibleBoolIfPresent(forKey: .hideRemarks) ?? false
         invoiceStatus = try container.decodeFlexibleStringIfPresent(forKey: .invoiceStatus)
         created = try decodeOptionalPlannerCalendarDate(container, forKey: .created)
         worktype = try container.decodeFlexibleIntIfPresent(forKey: .worktype) ?? 0
@@ -1754,7 +1760,9 @@ struct PlannerAPI {
         description: String,
         start: Date,
         end: Date,
-        resourceIDs: [Int]
+        resourceIDs: [Int],
+        blockOperator: Bool,
+        hideRemarks: Bool
     ) async throws {
         if let event, event.eventType != 2 {
             throw PlannerAPIError.requestFailed("Only agenda events can be edited here.")
@@ -1780,7 +1788,9 @@ struct PlannerAPI {
             "resource_id": resourceID,
             "resources": selectedResourceIDs.map(String.init).joined(separator: ","),
             "booked_start": Self.apiDateString(start),
-            "booked_end": Self.apiDateString(end)
+            "booked_end": Self.apiDateString(end),
+            "block_operator": blockOperator,
+            "hide": hideRemarks
         ]
         let requestPayload = try event.map {
             try versionedMutationPayload(
