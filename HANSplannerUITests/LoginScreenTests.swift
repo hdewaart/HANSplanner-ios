@@ -349,71 +349,67 @@ final class LoginScreenTests: XCTestCase {
         )
         XCTAssertTrue(
             createEventButton.isHittable,
-            "Create event should be visible before opening its menu."
+            "Create event should be visible before opening its editor."
         )
 
-        func openCreateEventMenu() {
-            createEventButton.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)
-            ).tap()
+        func openCreateEventEditor(title: String, selecting eventType: String? = nil) {
+            createEventButton.tap()
+            let eventTypePicker = app.descendants(matching: .any)
+                .matching(identifier: "calendar.createEventType")
+                .firstMatch
+            XCTAssertTrue(eventTypePicker.waitForExistence(timeout: 5))
+            if let eventType = eventType {
+                eventTypePicker.tap()
+                let eventTypeOption = app.buttons[eventType]
+                XCTAssertTrue(eventTypeOption.waitForExistence(timeout: 5))
+                eventTypeOption.tap()
+            }
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
         }
 
-        openCreateEventMenu()
-        let employeeEventButton = app.buttons["calendar.createEmployee"]
-        guard employeeEventButton.waitForExistence(timeout: 5) else {
-            attachScreenshot(named: "HANSplanner Create event menu missing")
-            XCTFail("The Create event menu should contain the Employee event option.")
-            return
+        openCreateEventEditor(title: "Create room booking")
+        attachScreenshot(named: "HANSplanner Calendar room booking editor")
+        app.buttons["calendar.booking.search"].tap()
+        XCTAssertTrue(app.navigationBars["Find booking"].waitForExistence(timeout: 5))
+        attachScreenshot(named: "HANSplanner Calendar booking lookup")
+        app.navigationBars["Find booking"].buttons["Cancel"].tap()
+        app.buttons["calendar.project.search"].tap()
+        XCTAssertTrue(app.navigationBars["Find project"].waitForExistence(timeout: 5))
+        attachScreenshot(named: "HANSplanner Calendar project lookup")
+        app.navigationBars["Find project"].buttons["Cancel"].tap()
+        let accountRelationButton = app.buttons["calendar.booking.relation.account"]
+        for _ in 0..<4 {
+            if accountRelationButton.exists { break }
+            app.swipeUp()
         }
-        employeeEventButton.tap()
-        XCTAssertTrue(app.navigationBars["Create employee event"].waitForExistence(timeout: 5))
-        attachScreenshot(named: "HANSplanner Calendar employee event editor")
-        app.navigationBars["Create employee event"].buttons["Cancel"].tap()
+        XCTAssertTrue(accountRelationButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["calendar.booking.relation.agency"].exists)
+        XCTAssertTrue(app.buttons["calendar.booking.relation.productionCompany"].exists)
+        accountRelationButton.tap()
+        XCTAssertTrue(app.navigationBars["Find relation"].waitForExistence(timeout: 5))
+        attachScreenshot(named: "HANSplanner Calendar relation lookup")
+        app.navigationBars["Find relation"].buttons["Cancel"].tap()
+        app.navigationBars["Create room booking"].buttons["Cancel"].tap()
 
-        for (identifier, title, screenshotName) in [
+        for (eventType, title, screenshotName) in [
             (
-                "calendar.createRoomBooking",
-                "Create room booking",
-                "HANSplanner Calendar room booking editor"
+                "Employee event",
+                "Create employee event",
+                "HANSplanner Calendar employee event editor"
             ),
             (
-                "calendar.createEquipment",
+                "Agenda event",
+                "New agenda event",
+                "HANSplanner Calendar agenda event editor"
+            ),
+            (
+                "Equipment event",
                 "Create equipment event",
                 "HANSplanner Calendar equipment editor"
             )
         ] {
-            openCreateEventMenu()
-            let eventTypeButton = app.buttons[identifier]
-            guard eventTypeButton.waitForExistence(timeout: 5) else {
-                attachScreenshot(named: "HANSplanner Create event menu missing")
-                XCTFail("The Create event menu should contain \(title).")
-                return
-            }
-            eventTypeButton.tap()
-            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+            openCreateEventEditor(title: title, selecting: eventType)
             attachScreenshot(named: screenshotName)
-            if identifier == "calendar.createRoomBooking" {
-                app.buttons["calendar.booking.search"].tap()
-                XCTAssertTrue(app.navigationBars["Find booking"].waitForExistence(timeout: 5))
-                attachScreenshot(named: "HANSplanner Calendar booking lookup")
-                app.navigationBars["Find booking"].buttons["Cancel"].tap()
-                app.buttons["calendar.project.search"].tap()
-                XCTAssertTrue(app.navigationBars["Find project"].waitForExistence(timeout: 5))
-                attachScreenshot(named: "HANSplanner Calendar project lookup")
-                app.navigationBars["Find project"].buttons["Cancel"].tap()
-                let accountRelationButton = app.buttons["calendar.booking.relation.account"]
-                for _ in 0..<4 {
-                    if accountRelationButton.exists { break }
-                    app.swipeUp()
-                }
-                XCTAssertTrue(accountRelationButton.waitForExistence(timeout: 5))
-                XCTAssertTrue(app.buttons["calendar.booking.relation.agency"].exists)
-                XCTAssertTrue(app.buttons["calendar.booking.relation.productionCompany"].exists)
-                accountRelationButton.tap()
-                XCTAssertTrue(app.navigationBars["Find relation"].waitForExistence(timeout: 5))
-                attachScreenshot(named: "HANSplanner Calendar relation lookup")
-                app.navigationBars["Find relation"].buttons["Cancel"].tap()
-            }
             app.navigationBars[title].buttons["Cancel"].tap()
         }
 

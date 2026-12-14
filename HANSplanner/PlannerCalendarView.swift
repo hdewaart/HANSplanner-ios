@@ -74,11 +74,51 @@ struct PlannerCalendarDateRange: Equatable {
 private enum PlannerCalendarEditor: String, Identifiable {
     case agenda
     case employee
-    case booking
+    case createEvent
     case filters
     case deadlines
 
     var id: String { rawValue }
+}
+
+private enum PlannerCalendarCreateEventType: String, CaseIterable, Identifiable {
+    case roomBooking
+    case equipment
+    case employee
+    case agenda
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .roomBooking: return "Room booking"
+        case .equipment: return "Equipment event"
+        case .employee: return "Employee event"
+        case .agenda: return "Agenda event"
+        }
+    }
+}
+
+private struct PlannerCalendarZoomResetIcon: View {
+    var body: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 21, y: 3))
+            path.addLine(to: CGPoint(x: 13, y: 11))
+            path.move(to: CGPoint(x: 13, y: 5))
+            path.addLine(to: CGPoint(x: 13, y: 11))
+            path.addLine(to: CGPoint(x: 19, y: 11))
+            path.move(to: CGPoint(x: 3, y: 21))
+            path.addLine(to: CGPoint(x: 11, y: 13))
+            path.move(to: CGPoint(x: 11, y: 19))
+            path.addLine(to: CGPoint(x: 11, y: 13))
+            path.addLine(to: CGPoint(x: 5, y: 13))
+        }
+        .stroke(
+            Color.primary,
+            style: StrokeStyle(lineWidth: 2, lineCap: .square, lineJoin: .miter)
+        )
+        .frame(width: 24, height: 24)
+    }
 }
 
 func plannerCalendarBookingNumberSearch(_ query: String) -> Int? {
@@ -270,7 +310,7 @@ struct PlannerCalendarView: View {
     @State private var activeCalendarEditor: PlannerCalendarEditor?
     @State private var agendaEventToEdit: PlannerCalendarEvent?
     @State private var employeeEventToEdit: PlannerCalendarEvent?
-    @State private var bookingEventType = 1
+    @State private var createEventType: PlannerCalendarCreateEventType = .roomBooking
     @State private var pendingAgendaConflict: String?
     @State private var pendingEmployeeConflict: String?
     @State private var pendingBookingConflict: String?
@@ -485,46 +525,37 @@ struct PlannerCalendarView: View {
             NavigationStack {
                 switch editor {
                 case .agenda:
-                    PlannerAgendaEditorView(
-                        resources: resources,
-                        event: agendaEventToEdit,
-                        selectedDate: visibleTimelineDate ?? selectedDate,
-                        defaultStartMinutes: defaultStartMinutes,
-                        workdayStartMinutes: calendarWorkdayStartMinutes,
-                        workdayEndMinutes: calendarWorkdayEndMinutes
-                    ) { title, description, start, end, resourceIDs in
-                        try await saveAgendaEvent(
-                            event: agendaEventToEdit,
-                            title: title,
-                            description: description,
-                            start: start,
-                            end: end,
-                            resourceIDs: resourceIDs
-                        )
-                    } onConflict: { message in
-                        pendingAgendaConflict = message
-                    }
+                    calendarAgendaEditor
                 case .employee:
-                    PlannerCalendarEmployeeEditorView(
-                        event: employeeEventToEdit,
-                        resources: resources,
-                        selectedDate: visibleTimelineDate ?? selectedDate,
-                        defaultStartMinutes: defaultStartMinutes,
-                        workdayStartMinutes: calendarWorkdayStartMinutes,
-                        workdayEndMinutes: calendarWorkdayEndMinutes
-                    ) { event, start, end, resourceID, worktype in
-                        try await saveEmployeeEvent(
-                            event: event,
-                            start: start,
-                            end: end,
-                            resourceID: resourceID,
-                            worktype: worktype
-                        )
-                    } onConflict: { message in
-                        pendingEmployeeConflict = message
+                    calendarEmployeeEditor
+                case .createEvent:
+                    Group {
+                        switch createEventType {
+                        case .roomBooking:
+                            calendarBookingEditor(eventType: 1)
+                        case .equipment:
+                            calendarBookingEditor(eventType: 5)
+                        case .employee:
+                            calendarEmployeeEditor
+                        case .agenda:
+                            calendarAgendaEditor
+                        }
                     }
-                case .booking:
-                    calendarBookingEditor
+                    .safeAreaInset(edge: .top) {
+                        Picker(selection: $createEventType) {
+                            ForEach(PlannerCalendarCreateEventType.allCases) { type in
+                                Text(type.title).tag(type)
+                            }
+                        } label: {
+                            Text(createEventType.title)
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("calendar.createEventType")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(PlannerPalette.surface(for: colorScheme))
+                    }
                 case .filters:
                     PlannerCalendarFiltersSheet(
                         filters: calendarFilters,
@@ -642,9 +673,52 @@ struct PlannerCalendarView: View {
         }
     }
 
-    private var calendarBookingEditor: some View {
+    private var calendarAgendaEditor: some View {
+        PlannerAgendaEditorView(
+            resources: resources,
+            event: agendaEventToEdit,
+            selectedDate: visibleTimelineDate ?? selectedDate,
+            defaultStartMinutes: defaultStartMinutes,
+            workdayStartMinutes: calendarWorkdayStartMinutes,
+            workdayEndMinutes: calendarWorkdayEndMinutes
+        ) { title, description, start, end, resourceIDs in
+            try await saveAgendaEvent(
+                event: agendaEventToEdit,
+                title: title,
+                description: description,
+                start: start,
+                end: end,
+                resourceIDs: resourceIDs
+            )
+        } onConflict: { message in
+            pendingAgendaConflict = message
+        }
+    }
+
+    private var calendarEmployeeEditor: some View {
+        PlannerCalendarEmployeeEditorView(
+            event: employeeEventToEdit,
+            resources: resources,
+            selectedDate: visibleTimelineDate ?? selectedDate,
+            defaultStartMinutes: defaultStartMinutes,
+            workdayStartMinutes: calendarWorkdayStartMinutes,
+            workdayEndMinutes: calendarWorkdayEndMinutes
+        ) { event, start, end, resourceID, worktype in
+            try await saveEmployeeEvent(
+                event: event,
+                start: start,
+                end: end,
+                resourceID: resourceID,
+                worktype: worktype
+            )
+        } onConflict: { message in
+            pendingEmployeeConflict = message
+        }
+    }
+
+    private func calendarBookingEditor(eventType: Int) -> some View {
         PlannerCalendarBookingEditorView(
-            eventType: bookingEventType,
+            eventType: eventType,
             resources: resources,
             selectedDate: visibleTimelineDate ?? selectedDate,
             defaultStartMinutes: defaultStartMinutes,
@@ -862,9 +936,15 @@ struct PlannerCalendarView: View {
                     }
                     .disabled(zoomScale <= plannerCalendarMinimumZoomScale + 0.1)
 
-                    calendarControlButton("Reset zoom", icon: "arrow.counterclockwise", id: "calendar.zoomReset") {
+                    Button {
                         changeZoom(.reset)
+                    } label: {
+                        PlannerCalendarZoomResetIcon()
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Reset zoom")
+                    .accessibilityIdentifier("calendar.zoomReset")
                     .disabled(zoomScale == plannerCalendarDefaultZoomScale)
 
                     calendarControlButton("Zoom in", icon: "plus.magnifyingglass", id: "calendar.zoomIn") {
@@ -888,45 +968,10 @@ struct PlannerCalendarView: View {
                         }
                     }
 
-                    Menu {
-                        Button {
-                            agendaEventToEdit = nil
-                            activeCalendarEditor = .agenda
-                        } label: {
-                            Label("Agenda event", systemImage: "text.alignleft")
-                        }
-                        .accessibilityIdentifier("calendar.createAgenda")
-
-                        Button {
-                            employeeEventToEdit = nil
-                            activeCalendarEditor = .employee
-                        } label: {
-                            Label("Employee event", systemImage: "person")
-                        }
-                        .accessibilityIdentifier("calendar.createEmployee")
-
-                        Button {
-                            bookingEventType = 1
-                            activeCalendarEditor = .booking
-                        } label: {
-                            Label("Room booking", systemImage: "door.left.hand.open")
-                        }
-                        .accessibilityIdentifier("calendar.createRoomBooking")
-
-                        Button {
-                            bookingEventType = 5
-                            activeCalendarEditor = .booking
-                        } label: {
-                            Label("Equipment event", systemImage: "camera")
-                        }
-                        .accessibilityIdentifier("calendar.createEquipment")
-                    } label: {
-                        Image(systemName: "plus")
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                    calendarControlButton("Create event", icon: "plus", id: "calendar.createEvent") {
+                        createEventType = .roomBooking
+                        activeCalendarEditor = .createEvent
                     }
-                    .accessibilityLabel("Create event")
-                    .accessibilityIdentifier("calendar.createEvent")
                     .disabled(selectedCompanyID == nil || resources.isEmpty || isLoading)
 
                     Button(role: .destructive) {
