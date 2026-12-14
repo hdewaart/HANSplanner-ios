@@ -122,6 +122,8 @@ private struct PlannerCalendarZoomResetIcon: View {
 }
 
 private struct PlannerCalendarAddIcon: View {
+    let color: Color
+
     var body: some View {
         Path { path in
             path.move(to: CGPoint(x: 12, y: 5))
@@ -129,7 +131,7 @@ private struct PlannerCalendarAddIcon: View {
             path.move(to: CGPoint(x: 5, y: 12))
             path.addLine(to: CGPoint(x: 19, y: 12))
         }
-        .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
         .frame(width: 24, height: 24)
     }
 }
@@ -289,6 +291,7 @@ struct PlannerCalendarView: View {
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @FocusState private var isCalendarSearchFocused: Bool
     @State private var selectedCompanyID: Int?
     @State private var selectedDate = Date()
@@ -445,9 +448,11 @@ struct PlannerCalendarView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
-                createCalendarItemButton
-                    .padding(.trailing, 20)
-                    .padding(.bottom, 16)
+                if verticalSizeClass != .compact {
+                    createCalendarItemButton
+                        .padding(.trailing, 20)
+                        .padding(.bottom, 16)
+                }
             }
             .navigationTitle("Calendar")
             .navigationBarTitleDisplayMode(.inline)
@@ -986,6 +991,17 @@ struct PlannerCalendarView: View {
                         }
                     }
 
+                    if verticalSizeClass == .compact {
+                        Button(action: presentCreateEventEditor) {
+                            PlannerCalendarAddIcon(color: .primary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Create calendar item")
+                        .accessibilityIdentifier("calendar.createEvent")
+                        .disabled(selectedCompanyID == nil || resources.isEmpty || isLoading)
+                    }
+
                     Button(role: .destructive) {
                         if let selectedEvent {
                             eventToDelete = selectedEvent
@@ -1043,12 +1059,9 @@ struct PlannerCalendarView: View {
     }
 
     private var createCalendarItemButton: some View {
-        Button {
-            createEventType = .roomBooking
-            activeCalendarEditor = .createEvent
-        } label: {
+        Button(action: presentCreateEventEditor) {
             HStack(spacing: 10) {
-                PlannerCalendarAddIcon()
+                PlannerCalendarAddIcon(color: .white)
                 Text("Create calendar item")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
@@ -1062,6 +1075,11 @@ struct PlannerCalendarView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("calendar.createEvent")
         .disabled(selectedCompanyID == nil || resources.isEmpty || isLoading)
+    }
+
+    private func presentCreateEventEditor() {
+        createEventType = .roomBooking
+        activeCalendarEditor = .createEvent
     }
 
     private func calendarControlButton(
