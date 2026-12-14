@@ -1591,8 +1591,12 @@ private struct PlannerCalendarEventDetailsView: View {
     }
 
     private var eventDescription: String? {
-        event.descriptionText?.trimmingCharacters(in: .whitespacesAndNewlines)
-            .flatMap { $0.isEmpty ? nil : $0 }
+        guard let description = event.descriptionText?.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        ), !description.isEmpty else {
+            return nil
+        }
+        return description
     }
 
     private var eventDetailsTitle: LocalizedStringKey {
