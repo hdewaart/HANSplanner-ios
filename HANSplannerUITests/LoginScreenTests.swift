@@ -142,12 +142,19 @@ final class LoginScreenTests: XCTestCase {
             XCTFail("Calendar controls should exist before scrolling.")
             return
         }
+        let todayButton = app.buttons["calendar.today"]
+        guard todayButton.waitForExistence(timeout: 5) else {
+            XCTFail("The Today button should be visible before scrolling calendar controls.")
+            return
+        }
+        let appFrame = app.frame
+        let normalizedRowY = (todayButton.frame.midY - appFrame.minY) / appFrame.height
         for _ in 0..<3 {
-            let start = calendarControls.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)
+            let start = app.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.9, dy: normalizedRowY)
             )
-            let end = calendarControls.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)
+            let end = app.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.1, dy: normalizedRowY)
             )
             start.press(forDuration: 0.1, thenDragTo: end)
         }

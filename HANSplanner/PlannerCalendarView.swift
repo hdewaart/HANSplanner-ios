@@ -389,6 +389,7 @@ struct PlannerCalendarView: View {
 
                 eventContent
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
             .navigationTitle("Calendar")
             .navigationBarTitleDisplayMode(.inline)
@@ -981,6 +982,7 @@ struct PlannerCalendarView: View {
                 .minimumScaleFactor(0.75)
                 .padding(.horizontal, 16)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func calendarControlButton(
