@@ -370,6 +370,10 @@ struct PlannerCalendarView: View {
         session.companies.first { $0.id == selectedCompanyID }
     }
 
+    private var currentUserName: String {
+        session.user?.name ?? "HANSplanner"
+    }
+
     private var projectDeadlineIndicatorColor: Color {
         if projectDeadlinesPage.data.contains(where: { $0.deadlineStatus == "overdue" }) {
             return .red
@@ -464,31 +468,7 @@ struct PlannerCalendarView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     HStack(spacing: 12) {
-                        Menu {
-                            Section {
-                                Button {
-                                    onSelectTab("settings")
-                                } label: {
-                                    Label("Settings", systemImage: "gearshape")
-                                }
-                                Button {
-                                    onSelectTab("account")
-                                } label: {
-                                    Label("Account", systemImage: "person.crop.circle")
-                                }
-                            } header: {
-                                Text(session.user.name)
-                            }
-                        } label: {
-                            Image(systemName: "line.3.horizontal")
-                                .font(.system(size: 18))
-                                .frame(width: 32, height: 44)
-                                .contentShape(Rectangle())
-                                .foregroundStyle(.primary)
-                        }
-                        .accessibilityLabel("Open navigation menu")
-                        .accessibilityIdentifier("calendar.navigationMenu")
-
+                        calendarNavigationMenu
                         Text("Calendar")
                             .font(.system(size: 20, weight: .semibold))
                             .lineLimit(1)
@@ -1256,13 +1236,40 @@ struct PlannerCalendarView: View {
     private var companyHeader: some View {
         HStack(spacing: 6) {
             PlannerCompanyLogo(company: selectedCompany)
-            Text(selectedCompany?.name ?? session.user.name)
+            Text(selectedCompany?.name ?? currentUserName)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var calendarNavigationMenu: some View {
+        Menu {
+            Section {
+                Button {
+                    onSelectTab("settings")
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                Button {
+                    onSelectTab("account")
+                } label: {
+                    Label("Account", systemImage: "person.crop.circle")
+                }
+            } header: {
+                Text(currentUserName)
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 18))
+                .frame(width: 32, height: 44)
+                .contentShape(Rectangle())
+                .foregroundStyle(.primary)
+        }
+        .accessibilityLabel("Open navigation menu")
+        .accessibilityIdentifier("calendar.navigationMenu")
     }
 
     private var eventContent: some View {
