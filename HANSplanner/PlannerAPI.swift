@@ -310,6 +310,8 @@ struct PlannerMediaLibraryPage: Decodable {
     let folderBreadcrumbs: [PlannerMediaLibraryFolder]
     let currentPage: Int
     let lastPage: Int
+    let filesTotal: Int
+    let filesTotalBytes: Int
     let ordering: PlannerMediaLibraryOrdering
 
     private enum CodingKeys: String, CodingKey {
@@ -318,7 +320,24 @@ struct PlannerMediaLibraryPage: Decodable {
         case currentFolder = "current_folder"
         case folderBreadcrumbs = "folder_breadcrumbs"
         case pagination
+        case totals
         case ordering
+    }
+
+    private struct Totals: Decodable {
+        let files: Int
+        let fileBytes: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case files
+            case fileBytes = "file_bytes"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            files = max(0, try container.decodeFlexibleIntIfPresent(forKey: .files) ?? 0)
+            fileBytes = max(0, try container.decodeFlexibleIntIfPresent(forKey: .fileBytes) ?? 0)
+        }
     }
 
     private struct Pagination: Decodable {
@@ -358,6 +377,9 @@ struct PlannerMediaLibraryPage: Decodable {
         let pagination = try container.decode(Pagination.self, forKey: .pagination)
         currentPage = pagination.currentPage
         lastPage = pagination.lastPage
+        let totals = try container.decodeIfPresent(Totals.self, forKey: .totals)
+        filesTotal = totals?.files ?? 0
+        filesTotalBytes = totals?.fileBytes ?? 0
         ordering = try container.decodeIfPresent(
             PlannerMediaLibraryOrdering.self,
             forKey: .ordering

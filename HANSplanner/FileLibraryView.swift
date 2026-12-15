@@ -147,6 +147,10 @@ private func fileLibrarySortedEntries(
     return sorted.filter { $0.folder != nil } + sorted.filter { $0.file != nil }
 }
 
+private func fileLibrarySizeText(_ bytes: Int) -> String {
+    ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+}
+
 private func fileLibraryIconName(for file: PlannerMediaLibraryItem) -> String {
     let mediaType = file.mediaType?.lowercased()
     let mimeType = file.mimeType?.lowercased() ?? ""
@@ -197,6 +201,10 @@ struct FileLibraryView: View {
     @State private var ordering = PlannerMediaLibraryOrdering.default
     @State private var page = 1
     @State private var lastPage = 1
+    @State private var filesTotal = 0
+    @State private var filesTotalBytes = 0
+    @State private var foldersExpanded = true
+    @State private var filesExpanded = true
     @State private var refreshID = 0
     @State private var loadRequestID = UUID()
     @State private var isLoading = false
@@ -260,47 +268,40 @@ struct FileLibraryView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            newFolderName = ""
-                            folderCreateError = nil
-                            isCreateFolderPresented = true
-                        } label: {
-                            Image(systemName: "folder.badge.plus")
-                        }
-                        .accessibilityLabel("Create folder")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button("Upload files", systemImage: "doc") {
                                 uploadPickerFoldersOnly = false
                                 isUploadPickerPresented = true
                             }
+                            .disabled(isUploading)
                             Button("Upload folder", systemImage: "folder") {
                                 uploadPickerFoldersOnly = true
                                 isUploadPickerPresented = true
                             }
+                            .disabled(isUploading)
+                            Button("Create folder", systemImage: "folder.badge.plus") {
+                                newFolderName = ""
+                                folderCreateError = nil
+                                isCreateFolderPresented = true
+                            }
                         } label: {
-                            Image(systemName: "square.and.arrow.up")
+                            Image(systemName: "plus")
                         }
-                        .disabled(isUploading)
-                        .accessibilityLabel("Upload files")
+                        .accessibilityLabel("Add")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            page = 1
-                            refreshID += 1
+                        Menu {
+                            Button("Refresh", systemImage: "arrow.clockwise") {
+                                page = 1
+                                refreshID += 1
+                            }
+                            Button("Recently Deleted", systemImage: "trash") {
+                                isRecentlyDeletedPresented = true
+                            }
                         } label: {
-                            Image(systemName: "arrow.clockwise")
+                            Image(systemName: "ellipsis")
                         }
-                        .accessibilityLabel("Refresh files")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            isRecentlyDeletedPresented = true
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .accessibilityLabel("Recently Deleted")
+                        .accessibilityLabel("More actions")
                     }
                 }
                 .sheet(isPresented: $isCreateFolderPresented) {
@@ -640,11 +641,33 @@ struct FileLibraryView: View {
                             .padding(.vertical, 4)
                     }
 
-                    ForEach(fileLibrarySortedEntries(files: files, folders: folders, ordering: ordering)) { entry in
-                        if let folder = entry.folder {
-                            folderRow(folder)
-                        } else if let file = entry.file {
-                            fileRow(file)
+                    let sortedEntries = fileLibrarySortedEntries(files: files, folders: folders, ordering: ordering)
+                    if sortedEntries.contains(where: { $0.folder != nil }) {
+                        fileLibrarySectionHeader(
+                            title: "Folders",
+                            summary: folderSectionSummary,
+                            expanded: $foldersExpanded
+                        )
+                        if foldersExpanded {
+                            ForEach(sortedEntries.filter { $0.folder != nil }) { entry in
+                                if let folder = entry.folder {
+                                    folderRow(folder)
+                                }
+                            }
+                        }
+                    }
+                    if sortedEntries.contains(where: { $0.file != nil }) {
+                        fileLibrarySectionHeader(
+                            title: "Files",
+                            summary: fileSectionSummary,
+                            expanded: $filesExpanded
+                        )
+                        if filesExpanded {
+                            ForEach(sortedEntries.filter { $0.file != nil }) { entry in
+                                if let file = entry.file {
+                                    fileRow(file)
+                                }
+                            }
                         }
                     }
 
@@ -665,7 +688,7 @@ struct FileLibraryView: View {
                         }
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
-                    } else if page < lastPage {
+                    } else if filesExpanded && page < lastPage {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
@@ -681,6 +704,48 @@ struct FileLibraryView: View {
                 await loadPage(requestedPage: 1)
             }
         }
+    }
+
+    private var folderSectionSummary: String {
+        let bytes = folders.reduce(0) { $0 + ($1.sizeBytes ?? 0) }
+        return "\(folders.count) Folders • \(fileLibrarySizeText(bytes))"
+    }
+
+    private var fileSectionSummary: String {
+        let count = filesTotal > 0 ? filesTotal : files.count
+        let bytes = filesTotalBytes > 0 ? filesTotalBytes : files.reduce(0) { $0 + ($1.sizeBytes ?? 0) }
+        return "\(count) Files • \(fileLibrarySizeText(bytes))"
+    }
+
+    private func fileLibrarySectionHeader(
+        title: LocalizedStringKey,
+        summary: String,
+        expanded: Binding<Bool>
+    ) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                expanded.wrappedValue.toggle()
+            }
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PlannerPalette.primary)
+                    Text(verbatim: summary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(expanded.wrappedValue ? 0 : -90))
+            }
+            .contentShape(Rectangle())
+            .padding(.top, 8)
+        }
+        .buttonStyle(.plain)
     }
 
     private func folderRow(_ folder: PlannerMediaLibraryFolder) -> some View {
@@ -1265,6 +1330,8 @@ struct FileLibraryView: View {
             folderBreadcrumbs = response.folderBreadcrumbs
             page = response.currentPage
             lastPage = response.lastPage
+            filesTotal = response.filesTotal
+            filesTotalBytes = response.filesTotalBytes
             errorMessage = nil
         } catch is CancellationError {
             return
