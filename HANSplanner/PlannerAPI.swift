@@ -1624,6 +1624,7 @@ func plannerCalendarDatesShareMonthAndDay(_ lhs: Date, _ rhs: Date) -> Bool {
 enum PlannerAPIError: LocalizedError {
     case invalidResponse(String)
     case requestFailed(String)
+    case retryableRequestFailed(String)
     case twoFactorRequired(String)
     case conflict(String)
 
@@ -1631,7 +1632,10 @@ enum PlannerAPIError: LocalizedError {
         switch self {
         case let .invalidResponse(details):
             return "Could not read the server response: \(details)"
-        case let .requestFailed(message), let .twoFactorRequired(message), let .conflict(message):
+        case let .requestFailed(message),
+             let .retryableRequestFailed(message),
+             let .twoFactorRequired(message),
+             let .conflict(message):
             return message
         }
     }
@@ -1651,6 +1655,27 @@ private struct ContactDetailsEnvelope: Decodable {
 
 private struct MediaLibraryItemEnvelope: Decodable {
     let mediaLibraryItem: PlannerMediaLibraryItem
+}
+
+private struct MediaLibraryItemUpdateEnvelope: Decodable {
+    let success: Bool
+    let mediaLibraryItem: PlannerMediaLibraryItem
+}
+
+private struct MediaLibraryFolderEnvelope: Decodable {
+    let folder: PlannerMediaLibraryFolder
+}
+
+private struct MediaLibraryUploadReply: Decodable {
+    let success: Bool
+    let fileUUID: String?
+    let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case success
+        case fileUUID = "file_uuid"
+        case message
+    }
 }
 
 private struct BroadcastChannelAuthorizationEnvelope: Decodable {
@@ -2516,6 +2541,216 @@ struct PlannerAPI {
         return try await perform(request)
     }
 
+    func createMediaLibraryFolder(
+        session: PlannerSession,
+        companyID: Int,
+        name: String,
+        parentFolderID: Int?
+    ) async throws -> PlannerMediaLibraryFolder {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/folders",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body: [String: Any] = ["name": name.trimmingCharacters(in: .whitespacesAndNewlines)]
+        if let parentFolderID {
+            body["parent_id"] = parentFolderID
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let envelope: MediaLibraryFolderEnvelope = try await perform(request)
+        return envelope.folder
+    }
+
+    func startMediaLibraryUpload(
+        session: PlannerSession,
+        companyID: Int,
+        fileUUID: String,
+        fileName: String,
+        fileSize: Int64,
+        folderID: Int?
+    ) async throws {
+        var body: [String: Any] = [
+            "fileUuid": fileUUID,
+            "fileName": fileName,
+            "fileSize": fileSize
+        ]
+        if let folderID {
+            body["folderId"] = folderID
+        }
+        let request = try authenticatedMediaLibraryUploadRequest(
+            path: "api/v1/media-library/upload-start",
+            session: session,
+            companyID: companyID,
+            body: body
+        )
+        let reply: MediaLibraryUploadReply = try await withMediaLibraryUploadRetry {
+            try await perform(request)
+        }
+        guard reply.success else {
+            throw PlannerAPIError.invalidResponse(
+                reply.message ?? String(
+                    localized: "The server could not start this file upload.",
+                    locale: PlannerApplicationLanguage.currentLocale
+                )
+            )
+        }
+    }
+
+    func uploadMediaLibraryChunk(
+        session: PlannerSession,
+        companyID: Int,
+        fileUUID: String,
+        fileName: String,
+        fileSize: Int64,
+        chunkIndex: Int,
+        totalChunks: Int,
+        mimeType: String,
+        chunk: Data
+    ) async throws {
+        let boundary = "HANSplanner-\(UUID().uuidString)"
+        var body = Data()
+        for (name, value) in [
+            ("chunkIndex", String(chunkIndex)),
+            ("totalChunks", String(totalChunks)),
+            ("fileUuid", fileUUID),
+            ("fileName", fileName),
+            ("fileSize", String(fileSize)),
+            ("mimeType", mimeType)
+        ] {
+            body.append(Data(
+                "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8
+            ))
+        }
+        body.append(Data(
+            "--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk\"\r\nContent-Type: \(safeMediaLibraryMimeType(mimeType))\r\n\r\n".utf8
+        ))
+        body.append(chunk)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/upload-chunk",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        request.setValue(
+            "multipart/form-data; boundary=\(boundary)",
+            forHTTPHeaderField: "Content-Type"
+        )
+        request.httpBody = body
+        let reply: MediaLibraryUploadReply = try await withMediaLibraryUploadRetry {
+            try await perform(request)
+        }
+        guard reply.success else {
+            throw PlannerAPIError.invalidResponse(
+                reply.message ?? String(
+                    localized: "The server could not receive a file-upload chunk.",
+                    locale: PlannerApplicationLanguage.currentLocale
+                )
+            )
+        }
+    }
+
+    func completeMediaLibraryUpload(
+        session: PlannerSession,
+        companyID: Int,
+        fileUUID: String,
+        fileName: String,
+        fileSize: Int64,
+        totalChunks: Int,
+        mimeType: String
+    ) async throws {
+        let request = try authenticatedMediaLibraryUploadRequest(
+            path: "api/v1/media-library/complete-chunked-upload",
+            session: session,
+            companyID: companyID,
+            body: [
+                "fileUuid": fileUUID,
+                "fileName": fileName,
+                "fileSize": fileSize,
+                "totalChunks": totalChunks,
+                "mimeType": mimeType
+            ]
+        )
+        let reply: MediaLibraryUploadReply = try await withMediaLibraryUploadRetry {
+            try await perform(request)
+        }
+        guard reply.success, reply.fileUUID == fileUUID else {
+            throw PlannerAPIError.invalidResponse(
+                reply.message ?? String(
+                    localized: "The server could not finish this file upload.",
+                    locale: PlannerApplicationLanguage.currentLocale
+                )
+            )
+        }
+    }
+
+    func saveMediaLibraryUploads(
+        session: PlannerSession,
+        companyID: Int,
+        fileUUIDs: [String],
+        folderID: Int?,
+        folderPaths: [String] = []
+    ) async throws -> String {
+        var body: [String: Any] = [
+            "staged_files": fileUUIDs,
+            "tags": ""
+        ]
+        if let folderID {
+            body["folder_id"] = folderID
+        }
+        if folderPaths.contains(where: { !$0.isEmpty }) {
+            body["folder_paths"] = folderPaths
+        }
+        let request = try authenticatedMediaLibraryUploadRequest(
+            path: "api/v1/media-library",
+            session: session,
+            companyID: companyID,
+            body: body
+        )
+        let reply: MediaLibraryUploadReply = try await withMediaLibraryUploadRetry {
+            try await perform(request)
+        }
+        guard reply.success else {
+            throw PlannerAPIError.invalidResponse(
+                reply.message ?? String(
+                    localized: "The server could not save the uploaded files.",
+                    locale: PlannerApplicationLanguage.currentLocale
+                )
+            )
+        }
+        return reply.message ?? String(
+            localized: "Files uploaded successfully.",
+            locale: PlannerApplicationLanguage.currentLocale
+        )
+    }
+
+    func cancelMediaLibraryUpload(
+        session: PlannerSession,
+        companyID: Int,
+        fileUUID: String
+    ) async throws {
+        let request = try authenticatedMediaLibraryUploadRequest(
+            path: "api/v1/media-library/cancel-upload",
+            session: session,
+            companyID: companyID,
+            body: ["fileUuid": fileUUID]
+        )
+        let reply: MediaLibraryUploadReply = try await withMediaLibraryUploadRetry {
+            try await perform(request)
+        }
+        guard reply.success else {
+            throw PlannerAPIError.invalidResponse(
+                reply.message ?? String(
+                    localized: "The server could not cancel this file upload.",
+                    locale: PlannerApplicationLanguage.currentLocale
+                )
+            )
+        }
+    }
+
     func getMediaLibraryDetails(
         session: PlannerSession,
         companyID: Int,
@@ -2527,6 +2762,35 @@ struct PlannerAPI {
             companyID: companyID
         )
         let envelope: MediaLibraryItemEnvelope = try await perform(request)
+        return envelope.mediaLibraryItem
+    }
+
+    func updateMediaLibraryDetails(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int,
+        filename: String,
+        description: String
+    ) async throws -> PlannerMediaLibraryItem {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/details",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "filename": filename,
+            "description": description
+        ])
+
+        let envelope: MediaLibraryItemUpdateEnvelope = try await perform(request)
+        guard envelope.success else {
+            throw PlannerAPIError.invalidResponse(String(
+                localized: "The file details could not be saved.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+        }
         return envelope.mediaLibraryItem
     }
 
@@ -2632,6 +2896,62 @@ struct PlannerAPI {
         )
         request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
         return request
+    }
+
+    private func authenticatedMediaLibraryUploadRequest(
+        path: String,
+        session: PlannerSession,
+        companyID: Int,
+        body: [String: Any]
+    ) throws -> URLRequest {
+        var request = try authenticatedMediaLibraryRequest(
+            path: path,
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return request
+    }
+
+    private func withMediaLibraryUploadRetry<Response>(
+        _ operation: () async throws -> Response
+    ) async throws -> Response {
+        var retries = 0
+        while true {
+            do {
+                return try await operation()
+            } catch {
+                if error is CancellationError {
+                    throw error
+                }
+                let retryable: Bool
+                if let apiError = error as? PlannerAPIError,
+                   case .retryableRequestFailed = apiError {
+                    retryable = true
+                } else if let urlError = error as? URLError {
+                    retryable = urlError.code != .cancelled
+                } else {
+                    retryable = false
+                }
+                guard retryable, retries < 4 else {
+                    throw error
+                }
+                try await Task.sleep(
+                    nanoseconds: UInt64(1_000_000_000 * (1 << retries))
+                )
+                retries += 1
+            }
+        }
+    }
+
+    private func safeMediaLibraryMimeType(_ mimeType: String) -> String {
+        let validMimeType = mimeType.range(
+            of: #"^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+$"#,
+            options: .regularExpression
+        ) != nil
+        return validMimeType ? mimeType : "application/octet-stream"
     }
 
     private func mediaLibraryRequestFailure(statusCode: Int, data: Data) -> PlannerAPIError {
@@ -2954,6 +3274,11 @@ struct PlannerAPI {
                 || messageLowercased.contains("two factor")
             if needsTwoFactor {
                 throw PlannerAPIError.twoFactorRequired(message)
+            }
+            if response.statusCode == 408
+                || response.statusCode == 429
+                || response.statusCode >= 500 {
+                throw PlannerAPIError.retryableRequestFailed(message)
             }
             throw PlannerAPIError.requestFailed(message)
         }

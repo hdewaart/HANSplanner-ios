@@ -1,5 +1,18 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
+
+private let mediaLibraryUploadChunkSize = 1024 * 1024
+
+private enum FileLibraryUploadError: Error {
+    case cancelled
+}
+
+private struct FileLibraryUploadEntry: Sendable {
+    let url: URL
+    let relativePath: String
+    let size: Int64
+}
 
 struct FileLibraryView: View {
     let session: PlannerSession
@@ -16,8 +29,24 @@ struct FileLibraryView: View {
     @State private var page = 1
     @State private var lastPage = 1
     @State private var refreshID = 0
+    @State private var loadRequestID = UUID()
     @State private var isLoading = false
+    @State private var failedPage: Int?
     @State private var errorMessage: String?
+    @State private var isCreateFolderPresented = false
+    @State private var newFolderName = ""
+    @State private var isCreatingFolder = false
+    @State private var folderCreateError: String?
+    @State private var isUploadPickerPresented = false
+    @State private var uploadPickerFoldersOnly = false
+    @State private var isUploadProgressPresented = false
+    @State private var isUploading = false
+    @State private var isSavingUpload = false
+    @State private var isCancelingUpload = false
+    @State private var uploadCancellationRequested = false
+    @State private var uploadProgress = 0.0
+    @State private var uploadFileName = ""
+    @State private var uploadError: String?
 
     private let api = PlannerAPI()
 
@@ -26,7 +55,7 @@ struct FileLibraryView: View {
     }
 
     private var pageTaskID: String {
-        "\(companyID ?? 0):\(submittedSearch):\(folderID ?? 0):\(page):\(refreshID):\(isVisible):\(scenePhase == .active)"
+        "\(companyID ?? 0):\(submittedSearch):\(folderID ?? 0):\(refreshID):\(isVisible):\(scenePhase == .active)"
     }
 
     private var realtimeTaskID: String {
@@ -50,6 +79,32 @@ struct FileLibraryView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
+                            newFolderName = ""
+                            folderCreateError = nil
+                            isCreateFolderPresented = true
+                        } label: {
+                            Image(systemName: "folder.badge.plus")
+                        }
+                        .accessibilityLabel("Create folder")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Upload files", systemImage: "doc") {
+                                uploadPickerFoldersOnly = false
+                                isUploadPickerPresented = true
+                            }
+                            Button("Upload folder", systemImage: "folder") {
+                                uploadPickerFoldersOnly = true
+                                isUploadPickerPresented = true
+                            }
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .disabled(isUploading)
+                        .accessibilityLabel("Upload files")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
                             page = 1
                             refreshID += 1
                         } label: {
@@ -58,13 +113,125 @@ struct FileLibraryView: View {
                         .accessibilityLabel("Refresh files")
                     }
                 }
+                .sheet(isPresented: $isCreateFolderPresented) {
+                    NavigationStack {
+                        Form {
+                            Section {
+                                TextField("Folder name", text: $newFolderName)
+                                    .textInputAutocapitalization(.words)
+                                    .disabled(isCreatingFolder)
+                                    .onChange(of: newFolderName) { _, value in
+                                        if value.count > 120 {
+                                            newFolderName = String(value.prefix(120))
+                                        }
+                                        folderCreateError = nil
+                                    }
+                            }
+                            if let folderCreateError {
+                                Section {
+                                    Text(verbatim: folderCreateError)
+                                        .foregroundStyle(.red)
+                                }
+                            }
+                        }
+                        .navigationTitle("Create folder")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") {
+                                    isCreateFolderPresented = false
+                                    folderCreateError = nil
+                                }
+                                .disabled(isCreatingFolder)
+                            }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button(isCreatingFolder ? "Creating folder…" : "Create") {
+                                    Task { await createFolder() }
+                                }
+                                .disabled(isCreatingFolder || newFolderName.trimmingCharacters(
+                                    in: .whitespacesAndNewlines
+                                ).isEmpty)
+                            }
+                        }
+                    }
+                    .interactiveDismissDisabled(isCreatingFolder)
+                }
+                .sheet(isPresented: $isUploadProgressPresented) {
+                    NavigationStack {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text(verbatim: uploadFileName)
+                                .font(.headline)
+                                .lineLimit(2)
+                            ProgressView(value: uploadProgress)
+                            Text("\(Int(uploadProgress * 100))%")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if let uploadError {
+                                Text(verbatim: uploadError)
+                                    .font(.footnote)
+                                    .foregroundStyle(.red)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(20)
+                        .navigationTitle("Uploading files")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button {
+                                    if isUploading {
+                                        isCancelingUpload = true
+                                        uploadCancellationRequested = true
+                                    } else {
+                                        isUploadProgressPresented = false
+                                        uploadError = nil
+                                    }
+                                } label: {
+                                    if isSavingUpload {
+                                        Text("Saving files…")
+                                    } else if isUploading {
+                                        Text("Cancel upload")
+                                    } else {
+                                        Text("Done")
+                                    }
+                                }
+                                .disabled(isCancelingUpload || isSavingUpload)
+                            }
+                        }
+                    }
+                    .interactiveDismissDisabled(isUploading)
+                }
+                .fileImporter(
+                    isPresented: $isUploadPickerPresented,
+                    allowedContentTypes: uploadPickerFoldersOnly ? [.folder] : [.item],
+                    allowsMultipleSelection: true
+                ) { result in
+                    switch result {
+                    case let .success(urls):
+                        guard !urls.isEmpty else { return }
+                        uploadFileName = String(
+                            localized: "Preparing upload…",
+                            locale: PlannerApplicationLanguage.currentLocale
+                        )
+                        uploadProgress = 0
+                        uploadError = nil
+                        isUploadProgressPresented = true
+                        Task { await uploadFiles(urls) }
+                    case let .failure(error):
+                        uploadFileName = ""
+                        uploadProgress = 0
+                        uploadError = error.localizedDescription
+                        isUploadProgressPresented = true
+                    }
+                }
                 .navigationDestination(for: Int.self) { itemID in
                     FileLibraryDetailsView(
                         api: api,
                         session: session,
                         companyID: companyID,
                         itemID: itemID,
-                        realtimeRefreshID: refreshID
+                        realtimeRefreshID: refreshID,
+                        onUpdated: { refreshID += 1 }
                     )
                 }
         }
@@ -167,9 +334,15 @@ struct FileLibraryView: View {
                         ProgressView()
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
+                    } else if let failedPage {
+                        Button("Retry loading files") {
+                            Task { await loadPage(requestedPage: failedPage) }
+                        }
+                        .buttonStyle(.bordered)
+                        .frame(maxWidth: .infinity)
                     } else if page < lastPage {
                         Button("Load more files") {
-                            page += 1
+                            Task { await loadPage(requestedPage: page + 1) }
                         }
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
@@ -222,7 +395,12 @@ struct FileLibraryView: View {
     }
 
     private func fileRow(_ file: PlannerMediaLibraryItem) -> some View {
-        NavigationLink(value: file.id) {
+        let metadata = [file.sizeHuman, file.folderPath]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+
+        return NavigationLink(value: file.id) {
             HStack(spacing: 12) {
                 Image(systemName: file.mimeType?.lowercased().hasPrefix("image/") == true
                     ? "photo"
@@ -238,10 +416,8 @@ struct FileLibraryView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    if let detail = [file.sizeHuman, file.folderPath]
-                        .compactMap({ $0?.trimmingCharacters(in: .whitespacesAndNewlines) })
-                        .first(where: { !$0.isEmpty }) {
-                        Text(verbatim: detail)
+                    if !metadata.isEmpty {
+                        Text(verbatim: metadata)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -260,12 +436,372 @@ struct FileLibraryView: View {
     }
 
     @MainActor
+    private func createFolder() async {
+        guard let companyID else {
+            folderCreateError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        let name = newFolderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        isCreatingFolder = true
+        folderCreateError = nil
+        defer { isCreatingFolder = false }
+
+        do {
+            try await api.createMediaLibraryFolder(
+                session: session,
+                companyID: companyID,
+                name: name,
+                parentFolderID: folderID
+            )
+            guard !Task.isCancelled else { return }
+            isCreateFolderPresented = false
+            newFolderName = ""
+            page = 1
+            refreshID += 1
+        } catch is CancellationError {
+            return
+        } catch {
+            folderCreateError = error.localizedDescription
+        }
+    }
+
+    private nonisolated static func mediaLibraryUploadEntries(
+        for urls: [URL]
+    ) throws -> [FileLibraryUploadEntry] {
+        var entries: [FileLibraryUploadEntry] = []
+        let fileManager = FileManager.default
+
+        for selectedURL in urls {
+            let selectedValues = try selectedURL.resourceValues(forKeys: [.isDirectoryKey])
+            guard selectedValues.isDirectory == true else {
+                entries.append(FileLibraryUploadEntry(
+                    url: selectedURL,
+                    relativePath: "",
+                    size: try mediaLibraryUploadFileSize(for: selectedURL)
+                ))
+                continue
+            }
+
+            let rootName = selectedURL.lastPathComponent
+            var enumerationError: Error?
+            guard let enumerator = fileManager.enumerator(
+                at: selectedURL,
+                includingPropertiesForKeys: [
+                    .isDirectoryKey,
+                    .isRegularFileKey,
+                    .isSymbolicLinkKey
+                ],
+                options: [],
+                errorHandler: { _, error in
+                    enumerationError = error
+                    return false
+                }
+            ) else {
+                throw PlannerAPIError.invalidResponse(String(
+                    localized: "Could not read the selected folder.",
+                    locale: PlannerApplicationLanguage.currentLocale
+                ))
+            }
+
+            let rootComponents = selectedURL.standardizedFileURL.pathComponents
+            while let childURL = enumerator.nextObject() as? URL {
+                let values = try childURL.resourceValues(forKeys: [
+                    .isDirectoryKey,
+                    .isRegularFileKey,
+                    .isSymbolicLinkKey
+                ])
+                if values.isSymbolicLink == true {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                guard values.isDirectory != true, values.isRegularFile == true else { continue }
+
+                let childComponents = childURL.standardizedFileURL.pathComponents
+                guard childComponents.starts(with: rootComponents),
+                      childComponents.count > rootComponents.count else {
+                    throw PlannerAPIError.invalidResponse(String(
+                        localized: "The folder structure contains a name or path the file library cannot store.",
+                        locale: PlannerApplicationLanguage.currentLocale
+                    ))
+                }
+                var relativeComponents = [rootName]
+                relativeComponents.append(contentsOf: childComponents.dropFirst(rootComponents.count))
+                let relativePath = relativeComponents.joined(separator: "/")
+                try validateMediaLibraryUploadPath(relativePath)
+                entries.append(FileLibraryUploadEntry(
+                    url: childURL,
+                    relativePath: relativePath,
+                    size: try mediaLibraryUploadFileSize(for: childURL)
+                ))
+            }
+            if let enumerationError {
+                throw enumerationError
+            }
+        }
+
+        guard !entries.isEmpty else {
+            throw PlannerAPIError.invalidResponse(String(
+                localized: "The selected folder contains no files.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+        }
+        return entries
+    }
+
+    private nonisolated static func validateMediaLibraryUploadPath(_ path: String) throws {
+        let segments = path.split(separator: "/", omittingEmptySubsequences: false)
+        let isValid = path.utf8.count <= 512 &&
+            segments.count <= 21 &&
+            segments.allSatisfy { segment in
+                !segment.isEmpty &&
+                    segment != "." &&
+                    segment != ".." &&
+                    segment.count <= 120 &&
+                    !segment.contains("\\") &&
+                    segment.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value != 127 }
+            }
+        guard isValid else {
+            throw PlannerAPIError.invalidResponse(String(
+                localized: "The folder structure contains a name or path the file library cannot store.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+        }
+    }
+
+    private nonisolated static func mediaLibraryUploadFileSize(for url: URL) throws -> Int64 {
+        let hasSecurityScope = url.startAccessingSecurityScopedResource()
+        defer {
+            if hasSecurityScope {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        let values = try url.resourceValues(forKeys: [.fileSizeKey])
+        guard let size = values.fileSize, size > 0 else {
+            let message: String
+            if values.fileSize == 0 {
+                message = String(
+                    format: String(
+                        localized: "Cannot upload an empty file: %@.",
+                        locale: PlannerApplicationLanguage.currentLocale
+                    ),
+                    url.lastPathComponent
+                )
+            } else {
+                message = String(
+                    format: String(
+                        localized: "Could not determine the size of %@.",
+                        locale: PlannerApplicationLanguage.currentLocale
+                    ),
+                    url.lastPathComponent
+                )
+            }
+            throw PlannerAPIError.invalidResponse(message)
+        }
+        return Int64(size)
+    }
+
+    @MainActor
+    private func uploadFiles(_ urls: [URL]) async {
+        guard let companyID else {
+            uploadError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        isUploading = true
+        isSavingUpload = false
+        isCancelingUpload = false
+        uploadCancellationRequested = false
+        uploadError = nil
+        let destinationFolderID = folderID
+        var uploadIDs: [String] = []
+        defer {
+            isUploading = false
+            isSavingUpload = false
+            isCancelingUpload = false
+            uploadCancellationRequested = false
+        }
+
+        do {
+            var scopedURLs: [URL] = []
+            for url in urls where url.startAccessingSecurityScopedResource() {
+                scopedURLs.append(url)
+            }
+            defer {
+                scopedURLs.forEach { $0.stopAccessingSecurityScopedResource() }
+            }
+            let files = try await Task.detached(priority: .userInitiated) {
+                try Self.mediaLibraryUploadEntries(for: urls)
+            }.value
+            let totalBytes = files.reduce(Int64(0)) { $0 + $1.size }
+            var uploadedBytes: Int64 = 0
+
+            for file in files {
+                if uploadCancellationRequested {
+                    throw FileLibraryUploadError.cancelled
+                }
+                let url = file.url
+                uploadFileName = file.relativePath.isEmpty
+                    ? url.lastPathComponent
+                    : file.relativePath
+                let fileSize = file.size
+                let mimeType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                    ?? "application/octet-stream"
+                let fileUUID = UUID().uuidString
+                let hasSecurityScope = url.startAccessingSecurityScopedResource()
+
+                do {
+                    try await api.startMediaLibraryUpload(
+                        session: session,
+                        companyID: companyID,
+                        fileUUID: fileUUID,
+                        fileName: url.lastPathComponent,
+                        fileSize: fileSize,
+                        folderID: destinationFolderID
+                    )
+                    uploadIDs.append(fileUUID)
+                    let fileHandle = try FileHandle(forReadingFrom: url)
+                    defer { try? fileHandle.close() }
+                    let totalChunks = Int(
+                        (fileSize + Int64(mediaLibraryUploadChunkSize) - 1)
+                            / Int64(mediaLibraryUploadChunkSize)
+                    )
+                    var fileBytesRead: Int64 = 0
+
+                    for chunkIndex in 0..<totalChunks {
+                        if uploadCancellationRequested {
+                            throw FileLibraryUploadError.cancelled
+                        }
+                        let chunkLength = Int(
+                            min(
+                                Int64(mediaLibraryUploadChunkSize),
+                                fileSize - fileBytesRead
+                            )
+                        )
+                        guard let chunk = try fileHandle.read(upToCount: chunkLength),
+                              chunk.count == chunkLength else {
+                            throw PlannerAPIError.invalidResponse(
+                                String(
+                                    format: String(
+                                        localized: "The file changed while uploading: %@.",
+                                        locale: PlannerApplicationLanguage.currentLocale
+                                    ),
+                                    url.lastPathComponent
+                                )
+                            )
+                        }
+                        try await api.uploadMediaLibraryChunk(
+                            session: session,
+                            companyID: companyID,
+                            fileUUID: fileUUID,
+                            fileName: url.lastPathComponent,
+                            fileSize: fileSize,
+                            chunkIndex: chunkIndex,
+                            totalChunks: totalChunks,
+                            mimeType: mimeType,
+                            chunk: chunk
+                        )
+                        fileBytesRead += Int64(chunk.count)
+                        uploadProgress = Double(uploadedBytes + fileBytesRead) / Double(totalBytes)
+                    }
+                    let trailingData = try fileHandle.read(upToCount: 1) ?? Data()
+                    guard trailingData.isEmpty else {
+                        throw PlannerAPIError.invalidResponse(
+                            String(
+                                format: String(
+                                    localized: "The file changed while uploading: %@.",
+                                    locale: PlannerApplicationLanguage.currentLocale
+                                ),
+                                url.lastPathComponent
+                            )
+                        )
+                    }
+                    try await api.completeMediaLibraryUpload(
+                        session: session,
+                        companyID: companyID,
+                        fileUUID: fileUUID,
+                        fileName: url.lastPathComponent,
+                        fileSize: fileSize,
+                        totalChunks: totalChunks,
+                        mimeType: mimeType
+                    )
+                    uploadedBytes += fileSize
+                    if hasSecurityScope {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                } catch {
+                    if hasSecurityScope {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                    throw error
+                }
+            }
+
+            if uploadCancellationRequested {
+                throw FileLibraryUploadError.cancelled
+            }
+            isSavingUpload = true
+            uploadFileName = String(
+                localized: "Saving files…",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            try await api.saveMediaLibraryUploads(
+                session: session,
+                companyID: companyID,
+                fileUUIDs: uploadIDs,
+                folderID: destinationFolderID,
+                folderPaths: files.map(\.relativePath)
+            )
+            isSavingUpload = false
+            uploadProgress = 1
+            page = 1
+            refreshID += 1
+            isUploadProgressPresented = false
+        } catch {
+            var cleanupFailed = false
+            for fileUUID in uploadIDs.reversed() {
+                do {
+                    try await api.cancelMediaLibraryUpload(
+                        session: session,
+                        companyID: companyID,
+                        fileUUID: fileUUID
+                    )
+                } catch {
+                    cleanupFailed = true
+                }
+            }
+            if error is FileLibraryUploadError {
+                uploadError = String(
+                    localized: "Upload canceled.",
+                    locale: PlannerApplicationLanguage.currentLocale
+                )
+            } else {
+                uploadError = error.localizedDescription
+            }
+            if cleanupFailed {
+                uploadError?.append(
+                    "\n" + String(
+                        localized: "Temporary upload data could not be removed from the server.",
+                        locale: PlannerApplicationLanguage.currentLocale
+                    )
+                )
+            }
+        }
+    }
+
+    @MainActor
     private func loadPage(requestedPage: Int? = nil) async {
         guard isVisible, scenePhase == .active else { return }
         guard let companyID else {
             files = []
             folders = []
             currentFolder = nil
+            failedPage = nil
             errorMessage = String(
                 localized: "Your account has no available company.",
                 locale: PlannerApplicationLanguage.currentLocale
@@ -274,11 +810,16 @@ struct FileLibraryView: View {
         }
 
         let requestedPage = requestedPage ?? page
+        let requestID = UUID()
+        loadRequestID = requestID
         isLoading = true
-        if requestedPage == 1 {
-            errorMessage = nil
+        failedPage = nil
+        errorMessage = nil
+        defer {
+            if loadRequestID == requestID {
+                isLoading = false
+            }
         }
-        defer { isLoading = false }
 
         do {
             let response = try await api.getMediaLibraryPage(
@@ -288,7 +829,7 @@ struct FileLibraryView: View {
                 folderID: folderID,
                 page: requestedPage
             )
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, loadRequestID == requestID else { return }
             if requestedPage == 1 {
                 files = response.items
             } else {
@@ -303,6 +844,8 @@ struct FileLibraryView: View {
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, loadRequestID == requestID else { return }
+            failedPage = requestedPage
             errorMessage = error.localizedDescription
         }
     }
@@ -314,6 +857,7 @@ private struct FileLibraryDetailsView: View {
     let companyID: Int?
     let itemID: Int
     let realtimeRefreshID: Int
+    let onUpdated: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
@@ -326,6 +870,11 @@ private struct FileLibraryDetailsView: View {
     @State private var previewError: String?
     @State private var downloadError: String?
     @State private var sharedFile: SharedFile?
+    @State private var isEditPresented = false
+    @State private var editFilename = ""
+    @State private var editDescription = ""
+    @State private var editError: String?
+    @State private var isSavingDetails = false
 
     var body: some View {
         Group {
@@ -358,6 +907,18 @@ private struct FileLibraryDetailsView: View {
             if let file {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        editFilename = file.filename ?? file.downloadFilename
+                        editDescription = file.fileDescription ?? ""
+                        editError = nil
+                        isEditPresented = true
+                    } label: {
+                        Image(systemName: "pencil")
+                    }
+                    .accessibilityLabel("Edit file details")
+                    .disabled(isSavingDetails)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         Task { await download(file) }
                     } label: {
                         if isDownloading {
@@ -374,6 +935,45 @@ private struct FileLibraryDetailsView: View {
         .sheet(item: $sharedFile) { sharedFile in
             FileLibraryShareSheet(url: sharedFile.url)
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $isEditPresented) {
+            NavigationStack {
+                Form {
+                    TextField("File title", text: $editFilename)
+                        .textInputAutocapitalization(.sentences)
+                        .disabled(isSavingDetails)
+                    TextField("Description", text: $editDescription, axis: .vertical)
+                        .lineLimit(3...6)
+                        .disabled(isSavingDetails)
+                    if let editError {
+                        Text(verbatim: editError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+                .navigationTitle("Edit file details")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            isEditPresented = false
+                        }
+                        .disabled(isSavingDetails)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button {
+                            Task { await saveDetails() }
+                        } label: {
+                            if isSavingDetails {
+                                ProgressView()
+                            } else {
+                                Text("Save")
+                            }
+                        }
+                        .disabled(isSavingDetails)
+                    }
+                }
+            }
         }
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
         .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
@@ -478,6 +1078,37 @@ private struct FileLibraryDetailsView: View {
                 .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @MainActor
+    private func saveDetails() async {
+        guard let companyID, let file else {
+            editError = String(
+                localized: "The file details could not be saved.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        isSavingDetails = true
+        editError = nil
+        defer { isSavingDetails = false }
+        do {
+            let updatedFile = try await api.updateMediaLibraryDetails(
+                session: session,
+                companyID: companyID,
+                itemID: itemID,
+                filename: editFilename,
+                description: editDescription
+            )
+            guard !Task.isCancelled else { return }
+            self.file = updatedFile
+            isEditPresented = false
+            onUpdated()
+        } catch is CancellationError {
+            return
+        } catch {
+            editError = error.localizedDescription
+        }
     }
 
     @MainActor
