@@ -471,6 +471,7 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Contacts"].waitForExistence(timeout: 10))
         attachScreenshot(named: "HANSplanner Contacts screen")
 
+        calendarTab.tap()
         let navigationMenuButton = app.buttons["calendar.navigationMenu"]
         XCTAssertTrue(navigationMenuButton.waitForExistence(timeout: 5))
         navigationMenuButton.tap()
