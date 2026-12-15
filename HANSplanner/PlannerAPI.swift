@@ -251,6 +251,54 @@ struct PlannerMediaLibraryVersion: Decodable, Identifiable {
     }
 }
 
+struct PlannerMediaLibraryComment: Decodable, Identifiable {
+    struct Author: Decodable {
+        let name: String?
+    }
+
+    let id: Int
+    let parentID: Int?
+    let body: String
+    let visibility: String
+    let timeSeconds: Double?
+    let pageNumber: Int?
+    let isCompleted: Bool
+    let user: Author?
+    let authorName: String?
+    let createdAt: String?
+    let isEdited: Bool
+    let canEdit: Bool
+    let canDelete: Bool
+
+    var displayName: String? {
+        user?.name ?? authorName
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case parentID = "parent_id"
+        case body
+        case visibility
+        case timeSeconds = "time_seconds"
+        case pageNumber = "page_number"
+        case isCompleted = "is_completed"
+        case user
+        case authorName = "author_name"
+        case createdAt = "created_at"
+        case isEdited = "is_edited"
+        case canEdit = "can_edit"
+        case canDelete = "can_delete"
+    }
+}
+
+private struct PlannerMediaLibraryCommentsEnvelope: Decodable {
+    let comments: [PlannerMediaLibraryComment]
+}
+
+private struct PlannerMediaLibraryCommentEnvelope: Decodable {
+    let comment: PlannerMediaLibraryComment
+}
+
 private struct PlannerMediaLibraryVersionsEnvelope: Decodable {
     let versions: [PlannerMediaLibraryVersion]
 }
@@ -3106,6 +3154,93 @@ struct PlannerAPI {
         )
         let envelope: PlannerMediaLibraryVersionsEnvelope = try await perform(request)
         return envelope.versions
+    }
+
+    func getMediaLibraryComments(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int
+    ) async throws -> [PlannerMediaLibraryComment] {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/comments",
+            session: session,
+            companyID: companyID
+        )
+        let envelope: PlannerMediaLibraryCommentsEnvelope = try await perform(request)
+        return envelope.comments
+    }
+
+    func createMediaLibraryComment(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int,
+        body: String,
+        visibility: String,
+        parentID: Int?
+    ) async throws -> PlannerMediaLibraryComment {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/comments",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var payload: [String: Any] = [
+            "body": body,
+            "visibility": visibility
+        ]
+        if let parentID {
+            payload["parent_id"] = parentID
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let envelope: PlannerMediaLibraryCommentEnvelope = try await perform(request)
+        return envelope.comment
+    }
+
+    func updateMediaLibraryComment(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int,
+        commentID: Int,
+        body: String? = nil,
+        visibility: String? = nil,
+        isCompleted: Bool? = nil
+    ) async throws -> PlannerMediaLibraryComment {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/comments/\(commentID)",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var payload: [String: Any] = [:]
+        if let body {
+            payload["body"] = body
+        }
+        if let visibility {
+            payload["visibility"] = visibility
+        }
+        if let isCompleted {
+            payload["is_completed"] = isCompleted
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let envelope: PlannerMediaLibraryCommentEnvelope = try await perform(request)
+        return envelope.comment
+    }
+
+    func deleteMediaLibraryComment(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int,
+        commentID: Int
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/comments/\(commentID)",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "DELETE"
+        let _: [String: Int] = try await perform(request)
     }
 
     func updateMediaLibraryDetails(

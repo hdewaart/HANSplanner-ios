@@ -1558,6 +1558,18 @@ private struct FileLibraryDetailsView: View {
     @State private var editDescription = ""
     @State private var editError: String?
     @State private var isSavingDetails = false
+    @State private var comments: [PlannerMediaLibraryComment] = []
+    @State private var isLoadingComments = true
+    @State private var commentsError: String?
+    @State private var commentDraft = ""
+    @State private var commentVisibility = "public"
+    @State private var replyToComment: PlannerMediaLibraryComment?
+    @State private var editingComment: PlannerMediaLibraryComment?
+    @State private var editCommentDraft = ""
+    @State private var editCommentVisibility = "public"
+    @State private var commentPendingDeletion: PlannerMediaLibraryComment?
+    @State private var commentActionError: String?
+    @State private var isSavingComment = false
 
     var body: some View {
         Group {
@@ -1658,12 +1670,32 @@ private struct FileLibraryDetailsView: View {
                 }
             }
         }
+        .confirmationDialog(
+            "Delete this comment?",
+            isPresented: Binding(
+                get: { commentPendingDeletion != nil },
+                set: { if !$0 { commentPendingDeletion = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                guard let comment = commentPendingDeletion else { return }
+                commentPendingDeletion = nil
+                Task { await deleteComment(comment) }
+            }
+            Button("Cancel", role: .cancel) {
+                commentPendingDeletion = nil
+            }
+        }
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
         .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
             await loadFile()
         }
         .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
             await loadVersions()
+        }
+        .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
+            await loadComments()
         }
     }
 
@@ -1749,6 +1781,8 @@ private struct FileLibraryDetailsView: View {
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
 
+                commentsSection
+
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Version history")
                         .font(.headline)
@@ -1822,6 +1856,409 @@ private struct FileLibraryDetailsView: View {
                 )
             }
             .padding(16)
+        }
+    }
+
+    private var commentsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Comments")
+                    .font(.headline)
+                    .foregroundStyle(PlannerPalette.primary)
+                Spacer()
+                Text(verbatim: String(comments.count))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        PlannerPalette.surface(for: colorScheme),
+                        in: Capsule()
+                    )
+            }
+            if isLoadingComments {
+                ProgressView()
+            } else if let commentsError {
+                Text(verbatim: commentsError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                Button("Try again") {
+                    Task { await loadComments() }
+                }
+                .buttonStyle(.bordered)
+            } else if comments.isEmpty {
+                Text("No comments yet.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(comments) { comment in
+                    commentRow(comment)
+                }
+            }
+
+            TextField("Write a comment…", text: $commentDraft, axis: .vertical)
+                .lineLimit(2...5)
+                .disabled(isSavingComment)
+                .onChange(of: commentDraft) { _, value in
+                    if value.unicodeScalars.count > 2000 {
+                        commentDraft = String(value.unicodeScalars.prefix(2000))
+                    }
+                }
+            if let commentActionError {
+                Text(verbatim: commentActionError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            HStack(spacing: 10) {
+                if replyToComment != nil {
+                    HStack(spacing: 6) {
+                        Text("Replying")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Button("Cancel") {
+                            replyToComment = nil
+                        }
+                        .disabled(isSavingComment)
+                    }
+                } else {
+                    Picker("Visibility", selection: $commentVisibility) {
+                        Text("Public").tag("public")
+                        Text("Internal").tag("internal")
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(isSavingComment)
+                }
+                Spacer(minLength: 4)
+                Button {
+                    Task { await submitComment() }
+                } label: {
+                    if isSavingComment {
+                        ProgressView()
+                    } else {
+                        Label("Add comment", systemImage: "paperplane.fill")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(
+                    isSavingComment
+                        || commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            PlannerPalette.cardFill(for: colorScheme),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+    }
+
+    private func commentRow(_ comment: PlannerMediaLibraryComment) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let displayName = comment.displayName, !displayName.isEmpty {
+                    Text(verbatim: displayName)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+                if let createdAt = commentCreatedAtLabel(comment.createdAt) {
+                    Text(verbatim: "· \(createdAt)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if comment.isEdited {
+                    Text("·")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("Edited")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Label(
+                    LocalizedStringKey(
+                        comment.visibility == "internal" ? "Internal" : "Public"
+                    ),
+                    systemImage: comment.visibility == "internal" ? "lock.fill" : "globe"
+                )
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    PlannerPalette.surface(for: colorScheme),
+                    in: Capsule()
+                )
+            }
+
+            if editingComment?.id == comment.id {
+                TextField("Write a comment…", text: $editCommentDraft, axis: .vertical)
+                    .lineLimit(2...5)
+                    .disabled(isSavingComment)
+                    .onChange(of: editCommentDraft) { _, value in
+                        if value.unicodeScalars.count > 2000 {
+                            editCommentDraft = String(value.unicodeScalars.prefix(2000))
+                        }
+                    }
+                if comment.parentID == nil {
+                    Picker("Visibility", selection: $editCommentVisibility) {
+                        Text("Public").tag("public")
+                        Text("Internal").tag("internal")
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(isSavingComment)
+                }
+                HStack {
+                    Button("Save") {
+                        Task { await saveCommentEdit(comment) }
+                    }
+                    .disabled(
+                        isSavingComment
+                            || editCommentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+                    Button("Cancel") {
+                        editingComment = nil
+                    }
+                    .disabled(isSavingComment)
+                }
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    if let marker = commentMarker(comment) {
+                        Text(verbatim: marker)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PlannerPalette.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                PlannerPalette.primary.opacity(0.12),
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            )
+                    }
+                    Text(verbatim: comment.body)
+                        .font(.body)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack(spacing: 14) {
+                    Button {
+                        replyToComment = comment
+                        commentActionError = nil
+                    } label: {
+                        Label("Reply", systemImage: "arrowshape.turn.up.left")
+                    }
+                    .disabled(isSavingComment)
+                    if comment.canEdit {
+                        Button {
+                            editingComment = comment
+                            editCommentDraft = comment.body
+                            editCommentVisibility = comment.visibility
+                            commentActionError = nil
+                        } label: {
+                            Label("Edit", systemImage: "pencil")
+                        }
+                        .disabled(isSavingComment)
+                        Button {
+                            Task { await toggleCommentCompletion(comment) }
+                        } label: {
+                            Label(
+                                comment.isCompleted ? "Reopen" : "Complete",
+                                systemImage: comment.isCompleted
+                                    ? "arrow.uturn.backward"
+                                    : "checkmark.circle"
+                            )
+                        }
+                        .disabled(isSavingComment)
+                    }
+                    if comment.canDelete {
+                        Button(role: .destructive) {
+                            commentPendingDeletion = comment
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                        .disabled(isSavingComment)
+                    }
+                }
+                .font(.caption2)
+                .buttonStyle(.borderless)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            PlannerPalette.cardFill(for: colorScheme),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(
+                    comment.parentID == nil
+                        ? PlannerPalette.outline(for: colorScheme)
+                        : PlannerPalette.primary.opacity(0.6),
+                    lineWidth: 1
+                )
+        }
+        .padding(.leading, comment.parentID == nil ? 0 : 14)
+    }
+
+    private func commentCreatedAtLabel(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let isoFormatter = ISO8601DateFormatter()
+        isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = isoFormatter.date(from: value)
+                ?? ISO8601DateFormatter().date(from: value) else {
+            return nil
+        }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    private func commentMarker(_ comment: PlannerMediaLibraryComment) -> String? {
+        if let timeSeconds = comment.timeSeconds,
+           timeSeconds.isFinite,
+           timeSeconds >= 0,
+           timeSeconds < Double(Int.max) {
+            let seconds = Int(timeSeconds)
+            return "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+        }
+        return comment.pageNumber.map { "#\($0)" }
+    }
+
+    @MainActor
+    private func loadComments() async {
+        guard let companyID else {
+            commentsError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            isLoadingComments = false
+            return
+        }
+        isLoadingComments = true
+        commentsError = nil
+        defer { isLoadingComments = false }
+        do {
+            let loadedComments = try await api.getMediaLibraryComments(
+                session: session,
+                companyID: companyID,
+                itemID: itemID
+            )
+            guard !Task.isCancelled else { return }
+            comments = loadedComments
+        } catch is CancellationError {
+            return
+        } catch {
+            commentsError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func submitComment() async {
+        guard let companyID else {
+            commentActionError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        let body = commentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, !isSavingComment else { return }
+        isSavingComment = true
+        commentActionError = nil
+        defer { isSavingComment = false }
+        do {
+            _ = try await api.createMediaLibraryComment(
+                session: session,
+                companyID: companyID,
+                itemID: itemID,
+                body: body,
+                visibility: replyToComment?.visibility ?? commentVisibility,
+                parentID: replyToComment?.id
+            )
+            commentDraft = ""
+            replyToComment = nil
+            onUpdated()
+            await loadComments()
+        } catch is CancellationError {
+            return
+        } catch {
+            commentActionError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func saveCommentEdit(_ comment: PlannerMediaLibraryComment) async {
+        guard let companyID else { return }
+        let body = editCommentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, !isSavingComment else { return }
+        isSavingComment = true
+        commentActionError = nil
+        defer { isSavingComment = false }
+        do {
+            _ = try await api.updateMediaLibraryComment(
+                session: session,
+                companyID: companyID,
+                itemID: itemID,
+                commentID: comment.id,
+                body: body,
+                visibility: comment.parentID == nil ? editCommentVisibility : nil
+            )
+            editingComment = nil
+            onUpdated()
+            await loadComments()
+        } catch is CancellationError {
+            return
+        } catch {
+            commentActionError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func toggleCommentCompletion(_ comment: PlannerMediaLibraryComment) async {
+        guard let companyID, !isSavingComment else { return }
+        isSavingComment = true
+        commentActionError = nil
+        defer { isSavingComment = false }
+        do {
+            _ = try await api.updateMediaLibraryComment(
+                session: session,
+                companyID: companyID,
+                itemID: itemID,
+                commentID: comment.id,
+                isCompleted: !comment.isCompleted
+            )
+            onUpdated()
+            await loadComments()
+        } catch is CancellationError {
+            return
+        } catch {
+            commentActionError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func deleteComment(_ comment: PlannerMediaLibraryComment) async {
+        guard let companyID else { return }
+        isSavingComment = true
+        commentActionError = nil
+        defer { isSavingComment = false }
+        do {
+            try await api.deleteMediaLibraryComment(
+                session: session,
+                companyID: companyID,
+                itemID: itemID,
+                commentID: comment.id
+            )
+            onUpdated()
+            await loadComments()
+        } catch is CancellationError {
+            return
+        } catch {
+            commentActionError = error.localizedDescription
         }
     }
 
