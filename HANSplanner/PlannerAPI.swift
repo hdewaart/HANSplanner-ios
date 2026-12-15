@@ -63,6 +63,144 @@ struct PlannerProjectPage: Decodable {
     }
 }
 
+struct PlannerMediaLibraryFolder: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let parentID: Int?
+    let path: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case parentID = "parent_id"
+        case path
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        parentID = try container.decodeFlexibleIntIfPresent(forKey: .parentID)
+        path = try container.decodeIfPresent(String.self, forKey: .path)
+    }
+}
+
+struct PlannerMediaLibraryItem: Decodable, Identifiable {
+    let id: Int
+    let displayTitle: String?
+    let filename: String?
+    let originalFilename: String?
+    let fileExtension: String?
+    let mimeType: String?
+    let mediaType: String?
+    let sizeBytes: Int?
+    let sizeHuman: String?
+    let folderPath: String?
+    let fileDescription: String?
+    let projectNumber: String?
+    let uploadedBy: String?
+    let uploadedAt: String?
+
+    var title: String {
+        [displayTitle, filename, originalFilename]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+            ?? "\(String(localized: "File", locale: PlannerApplicationLanguage.currentLocale)) \(id)"
+    }
+
+    var downloadFilename: String {
+        [originalFilename, filename]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+            ?? "file-\(id)"
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case displayTitle = "display_title"
+        case filename
+        case originalFilename = "original_filename"
+        case fileExtension = "extension"
+        case mimeType = "mime_type"
+        case mediaType = "media_type"
+        case sizeBytes = "size"
+        case sizeHuman = "size_human"
+        case folderPath = "folder_path"
+        case fileDescription = "description"
+        case projectNumber = "project_nr"
+        case uploadedBy = "uploaded_by"
+        case uploadedAt = "uploaded_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        displayTitle = try container.decodeIfPresent(String.self, forKey: .displayTitle)
+        filename = try container.decodeIfPresent(String.self, forKey: .filename)
+        originalFilename = try container.decodeIfPresent(String.self, forKey: .originalFilename)
+        fileExtension = try container.decodeIfPresent(String.self, forKey: .fileExtension)
+        mimeType = try container.decodeIfPresent(String.self, forKey: .mimeType)
+        mediaType = try container.decodeIfPresent(String.self, forKey: .mediaType)
+        sizeBytes = try container.decodeFlexibleIntIfPresent(forKey: .sizeBytes)
+        sizeHuman = try container.decodeIfPresent(String.self, forKey: .sizeHuman)
+        folderPath = try container.decodeIfPresent(String.self, forKey: .folderPath)
+        fileDescription = try container.decodeIfPresent(String.self, forKey: .fileDescription)
+        projectNumber = try container.decodeFlexibleStringIfPresent(forKey: .projectNumber)
+        uploadedBy = try container.decodeIfPresent(String.self, forKey: .uploadedBy)
+        uploadedAt = try container.decodeIfPresent(String.self, forKey: .uploadedAt)
+    }
+}
+
+struct PlannerMediaLibraryPage: Decodable {
+    let items: [PlannerMediaLibraryItem]
+    let folders: [PlannerMediaLibraryFolder]
+    let currentFolder: PlannerMediaLibraryFolder?
+    let currentPage: Int
+    let lastPage: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case items
+        case folders
+        case currentFolder = "current_folder"
+        case pagination
+    }
+
+    private struct Pagination: Decodable {
+        let currentPage: Int
+        let lastPage: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case currentPage = "current_page"
+            case lastPage = "last_page"
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            currentPage = max(
+                1,
+                try container.decodeFlexibleIntIfPresent(forKey: .currentPage) ?? 1
+            )
+            lastPage = max(
+                1,
+                try container.decodeFlexibleIntIfPresent(forKey: .lastPage) ?? 1
+            )
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        items = try container.decode([PlannerMediaLibraryItem].self, forKey: .items)
+        folders = try container.decode([PlannerMediaLibraryFolder].self, forKey: .folders)
+        currentFolder = try container.decodeIfPresent(
+            PlannerMediaLibraryFolder.self,
+            forKey: .currentFolder
+        )
+        let pagination = try container.decode(Pagination.self, forKey: .pagination)
+        currentPage = pagination.currentPage
+        lastPage = pagination.lastPage
+    }
+}
+
 struct PlannerProjectDeadline: Decodable, Identifiable {
     let id: Int
     let projectNumber: Int
@@ -1511,6 +1649,14 @@ private struct ContactDetailsEnvelope: Decodable {
     let data: PlannerContactSummary
 }
 
+private struct MediaLibraryItemEnvelope: Decodable {
+    let mediaLibraryItem: PlannerMediaLibraryItem
+}
+
+private struct BroadcastChannelAuthorizationEnvelope: Decodable {
+    let auth: String
+}
+
 private struct CountriesEnvelope: Decodable {
     let data: [PlannerCountry]
 }
@@ -2341,6 +2487,161 @@ struct PlannerAPI {
         request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let _: MessageEnvelope = try await perform(request)
+    }
+
+    func getMediaLibraryPage(
+        session: PlannerSession,
+        companyID: Int,
+        search: String,
+        folderID: Int?,
+        page: Int = 1,
+        perPage: Int = 30
+    ) async throws -> PlannerMediaLibraryPage {
+        var queryItems = [
+            URLQueryItem(name: "page", value: String(max(1, page))),
+            URLQueryItem(name: "per_page", value: String(max(1, perPage)))
+        ]
+        if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            queryItems.append(URLQueryItem(name: "q", value: search))
+        }
+        if let folderID {
+            queryItems.append(URLQueryItem(name: "folder_id", value: String(folderID)))
+        }
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library",
+            queryItems: queryItems,
+            session: session,
+            companyID: companyID
+        )
+        return try await perform(request)
+    }
+
+    func getMediaLibraryDetails(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int
+    ) async throws -> PlannerMediaLibraryItem {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)",
+            session: session,
+            companyID: companyID
+        )
+        let envelope: MediaLibraryItemEnvelope = try await perform(request)
+        return envelope.mediaLibraryItem
+    }
+
+    func getMediaLibraryPreview(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int
+    ) async throws -> Data {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/preview",
+            accept: "image/*",
+            session: session,
+            companyID: companyID
+        )
+        let (data, response) = try await self.session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw PlannerAPIError.invalidResponse("The file preview response was not HTTP.")
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw mediaLibraryRequestFailure(statusCode: httpResponse.statusCode, data: data)
+        }
+        guard httpResponse.mimeType?.lowercased().hasPrefix("image/") == true else {
+            throw PlannerAPIError.invalidResponse("This file does not have an image preview.")
+        }
+        return data
+    }
+
+    func downloadMediaLibraryFile(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int,
+        filename: String
+    ) async throws -> URL {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/download",
+            queryItems: [URLQueryItem(name: "download", value: "1")],
+            session: session,
+            companyID: companyID
+        )
+        let (temporaryURL, response) = try await self.session.download(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw PlannerAPIError.invalidResponse("The file download response was not HTTP.")
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            let data = (try? Data(contentsOf: temporaryURL)) ?? Data()
+            throw mediaLibraryRequestFailure(statusCode: httpResponse.statusCode, data: data)
+        }
+
+        let suggestedFilename = httpResponse.suggestedFilename ?? filename
+        let safeFilename = URL(fileURLWithPath: suggestedFilename).lastPathComponent
+        let downloadDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HANSplannerDownloads", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: downloadDirectory,
+            withIntermediateDirectories: true
+        )
+        let destination = downloadDirectory.appendingPathComponent(
+            safeFilename.isEmpty ? "file-\(itemID)" : safeFilename
+        )
+        try FileManager.default.moveItem(at: temporaryURL, to: destination)
+        return destination
+    }
+
+    func authorizeBroadcastChannel(
+        session: PlannerSession,
+        companyID: Int,
+        channelName: String,
+        socketID: String
+    ) async throws -> String {
+        var request = URLRequest(url: try makeURL(path: "api/v1/broadcasting/auth"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "channel_name": channelName,
+            "socket_id": socketID
+        ])
+        let envelope: BroadcastChannelAuthorizationEnvelope = try await perform(request)
+        return envelope.auth
+    }
+
+    private func authenticatedMediaLibraryRequest(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        accept: String = "application/json",
+        session: PlannerSession,
+        companyID: Int
+    ) throws -> URLRequest {
+        var request = URLRequest(
+            url: try makeURL(path: path, queryItems: queryItems)
+        )
+        request.httpMethod = "GET"
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        return request
+    }
+
+    private func mediaLibraryRequestFailure(statusCode: Int, data: Data) -> PlannerAPIError {
+        let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let message = payload?["message"] as? String
+            ?? String(
+                localized: "Request failed (HTTP \(statusCode)).",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+        return .requestFailed(message)
     }
 
     func getClients(

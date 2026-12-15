@@ -67,6 +67,15 @@ struct ContentView: View {
                         }
                         .tag("calendar")
 
+                        FileLibraryView(
+                            session: session,
+                            isVisible: selectedTab == "files"
+                        )
+                        .tabItem {
+                            Label("File Library", systemImage: "doc.text")
+                        }
+                        .tag("files")
+
                         ProjectsView(session: session, isVisible: selectedTab == "projects") {
                             try signOutFromAccount()
                         }
