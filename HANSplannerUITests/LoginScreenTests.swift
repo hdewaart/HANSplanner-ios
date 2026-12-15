@@ -524,9 +524,7 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(moreButton.waitForExistence(timeout: 5))
         moreButton.tap()
 
-        let overflowItem = app.cells.matching(
-            NSPredicate(format: "label == %@", name)
-        ).firstMatch
+        let overflowItem = app.staticTexts[name]
         XCTAssertTrue(overflowItem.waitForExistence(timeout: 5))
         overflowItem.tap()
     }
