@@ -777,6 +777,7 @@ private struct ProjectCard: View {
     }
 
     var body: some View {
+        HStack(alignment: .center, spacing: 12) {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .top, spacing: 8) {
                 if let title = project.title ?? project.product {
@@ -822,6 +823,10 @@ private struct ProjectCard: View {
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
+        }
+        Image(systemName: "chevron.right")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.tertiary)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -4,6 +4,17 @@ import UniformTypeIdentifiers
 
 private let mediaLibraryUploadChunkSize = 1024 * 1024
 
+private extension View {
+    @ViewBuilder
+    func conditionalSearchable(_ isEnabled: Bool, text: Binding<String>, prompt: String) -> some View {
+        if isEnabled {
+            searchable(text: text, prompt: prompt)
+        } else {
+            self
+        }
+    }
+}
+
 private enum FileLibraryUploadError: Error {
     case cancelled
 }
@@ -180,6 +191,7 @@ struct FileLibraryView: View {
     @State private var submittedSearch = ""
     @State private var folderID: Int?
     @State private var currentFolder: PlannerMediaLibraryFolder?
+    @State private var folderBreadcrumbs: [PlannerMediaLibraryFolder] = []
     @State private var folders: [PlannerMediaLibraryFolder] = []
     @State private var files: [PlannerMediaLibraryItem] = []
     @State private var ordering = PlannerMediaLibraryOrdering.default
@@ -237,7 +249,7 @@ struct FileLibraryView: View {
             libraryContent
                 .navigationTitle("File Library")
                 .navigationBarTitleDisplayMode(.inline)
-                .searchable(text: $search, prompt: "Search files and folders")
+                .conditionalSearchable(folderID == nil, text: $search, prompt: "Search files and folders")
                 .toolbar {
                     if let company = session.activeCompany {
                         ToolbarItem(placement: .topBarLeading) {
@@ -506,6 +518,10 @@ struct FileLibraryView: View {
                 page = 1
             }
         }
+        .onChange(of: folderID) { _, newFolderID in
+            guard newFolderID != nil, !search.isEmpty else { return }
+            search = ""
+        }
         .onChange(of: sortingPreferencesID) { _, _ in
             page = 1
             refreshID += 1
@@ -555,17 +571,64 @@ struct FileLibraryView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if let currentFolder {
-                        HStack(spacing: 12) {
+                        let ancestors: [(id: Int?, name: String)] = folderBreadcrumbs.isEmpty
+                            ? (currentFolder.path ?? "")
+                                .split(separator: "/")
+                                .map(String.init)
+                                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                                .dropLast()
+                                .map { (id: nil, name: $0) }
+                            : folderBreadcrumbs.dropLast().map { (id: $0.id, name: $0.name) }
+                        HStack(spacing: 8) {
                             Button {
                                 folderID = currentFolder.parentID
                                 page = 1
                             } label: {
-                                Label("Back", systemImage: "chevron.left")
+                                Image(systemName: "chevron.left")
+                                    .font(.headline)
+                                    .frame(width: 36, height: 36)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.bordered)
-                            Text(verbatim: currentFolder.name)
-                                .font(.headline)
-                                .lineLimit(1)
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Back")
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 4) {
+                                    Button("All files") {
+                                        folderID = nil
+                                        page = 1
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(PlannerPalette.primary)
+                                    ForEach(Array(ancestors.enumerated()), id: \.offset) { _, ancestor in
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        if let ancestorID = ancestor.id {
+                                            Button(ancestor.name) {
+                                                folderID = ancestorID
+                                                page = 1
+                                            }
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(PlannerPalette.primary)
+                                            .lineLimit(1)
+                                        } else {
+                                            Text(verbatim: ancestor.name)
+                                                .font(.subheadline)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Image(systemName: "folder.fill")
+                                        .font(.subheadline)
+                                        .foregroundStyle(PlannerPalette.primary)
+                                    Text(verbatim: currentFolder.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .lineLimit(1)
+                                }
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.bottom, 4)
@@ -645,32 +708,42 @@ struct FileLibraryView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
-            Menu {
-                Button("Rename folder", systemImage: "pencil") {
-                    folderRenameName = folder.name
-                    folderRenameError = nil
-                    renamingFolder = folder
-                }
-                Button("Delete folder", systemImage: "trash", role: .destructive) {
-                    folderPendingDeletion = folder
-                    folderDeleteError = nil
-                    isDeleteFolderConfirmationPresented = true
-                }
+            Button {
+                folderRenameName = folder.name
+                folderRenameError = nil
+                renamingFolder = folder
             } label: {
-                Image(systemName: "ellipsis")
+                Image(systemName: "pencil")
                     .font(.headline)
-                    .frame(width: 40, height: 40)
+                    .foregroundStyle(PlannerPalette.primary)
+                    .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("Folder actions")
+            .buttonStyle(.plain)
+            .accessibilityLabel("Rename folder")
             .disabled(isRenamingFolder || isDeletingFolder)
+            Button(role: .destructive) {
+                folderPendingDeletion = folder
+                folderDeleteError = nil
+                isDeleteFolderConfirmationPresented = true
+            } label: {
+                Image(systemName: "trash")
+                    .font(.headline)
+                    .foregroundStyle(.red)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Delete folder")
+            .disabled(isRenamingFolder || isDeletingFolder)
+            Image(systemName: "chevron.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .frame(width: 32, height: 32)
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -708,6 +781,9 @@ struct FileLibraryView: View {
                     }
                 }
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1186,6 +1262,7 @@ struct FileLibraryView: View {
             folders = response.folders
             ordering = response.ordering
             currentFolder = response.currentFolder
+            folderBreadcrumbs = response.folderBreadcrumbs
             page = response.currentPage
             lastPage = response.lastPage
             errorMessage = nil

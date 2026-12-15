@@ -307,6 +307,7 @@ struct PlannerMediaLibraryPage: Decodable {
     let items: [PlannerMediaLibraryItem]
     let folders: [PlannerMediaLibraryFolder]
     let currentFolder: PlannerMediaLibraryFolder?
+    let folderBreadcrumbs: [PlannerMediaLibraryFolder]
     let currentPage: Int
     let lastPage: Int
     let ordering: PlannerMediaLibraryOrdering
@@ -315,6 +316,7 @@ struct PlannerMediaLibraryPage: Decodable {
         case items
         case folders
         case currentFolder = "current_folder"
+        case folderBreadcrumbs = "folder_breadcrumbs"
         case pagination
         case ordering
     }
@@ -349,6 +351,10 @@ struct PlannerMediaLibraryPage: Decodable {
             PlannerMediaLibraryFolder.self,
             forKey: .currentFolder
         )
+        folderBreadcrumbs = try container.decodeIfPresent(
+            [PlannerMediaLibraryFolder].self,
+            forKey: .folderBreadcrumbs
+        ) ?? []
         let pagination = try container.decode(Pagination.self, forKey: .pagination)
         currentPage = pagination.currentPage
         lastPage = pagination.lastPage
