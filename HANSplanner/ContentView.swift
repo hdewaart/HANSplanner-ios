@@ -17,6 +17,10 @@ struct ContentView: View {
     @AppStorage("calendarWorkdayEndMinutes") private var calendarWorkdayEndMinutes = -1
     @AppStorage("hiddenCalendarResourceIDs") private var hiddenCalendarResourceIDsRaw = ""
     @AppStorage("showDeletedCalendarEvents") private var showDeletedCalendarEvents = false
+    @AppStorage("fileLibrarySort") private var fileLibrarySort = "newest"
+    @AppStorage("fileLibraryTableSortBy") private var fileLibraryTableSortBy = "none"
+    @AppStorage("fileLibrarySortDirection") private var fileLibrarySortDirection = "asc"
+    @AppStorage("fileLibraryFoldersOrder") private var fileLibraryFoldersOrder = "separate"
     @State private var biometricUnlocked = false
     @State private var hasRequestedBiometricThisForeground = false
     @State private var isAuthenticatingBiometric = false
@@ -69,7 +73,11 @@ struct ContentView: View {
 
                         FileLibraryView(
                             session: session,
-                            isVisible: selectedTab == "files"
+                            isVisible: selectedTab == "files",
+                            sortOverride: fileLibrarySort,
+                            sortByOverride: fileLibraryTableSortBy,
+                            sortDirectionOverride: fileLibrarySortDirection,
+                            foldersOrderOverride: fileLibraryFoldersOrder
                         )
                         .tabItem {
                             Label("File Library", systemImage: "doc.text")
@@ -99,7 +107,11 @@ struct ContentView: View {
                             calendarWorkdayStartMinutes: workdayStartMinutesSetting,
                             calendarWorkdayEndMinutes: workdayEndMinutesSetting,
                             hiddenResourceIDsRaw: $hiddenCalendarResourceIDsRaw,
-                            showDeletedEvents: $showDeletedCalendarEvents
+                            showDeletedEvents: $showDeletedCalendarEvents,
+                            fileLibrarySort: $fileLibrarySort,
+                            fileLibraryTableSortBy: $fileLibraryTableSortBy,
+                            fileLibrarySortDirection: $fileLibrarySortDirection,
+                            fileLibraryFoldersOrder: $fileLibraryFoldersOrder
                         )
                         .tabItem {
                             Label("Settings", systemImage: "gearshape")
@@ -129,6 +141,7 @@ struct ContentView: View {
         .environment(\.locale, PlannerApplicationLanguage.locale(forPreference: applicationLanguage))
         .tint(PlannerPalette.primary)
         .preferredColorScheme(preferredColorScheme)
+        .onAppear(perform: normalizeFileLibrarySettings)
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .background && biometricUnlockEnabled {
                 biometricUnlocked = false
@@ -153,6 +166,25 @@ struct ContentView: View {
             return .dark
         default:
             return nil
+        }
+
+        private func normalizeFileLibrarySettings() {
+            if !["newest", "oldest", "recently_updated", "id", "id_descending"]
+                .contains(fileLibrarySort) {
+                fileLibrarySort = "newest"
+            }
+            if ![
+                "none", "file", "category", "resolution", "status", "publication_status",
+                "versions", "comments", "uploaded_by", "uploaded_at", "size"
+            ].contains(fileLibraryTableSortBy) {
+                fileLibraryTableSortBy = "none"
+            }
+            if !["asc", "desc"].contains(fileLibrarySortDirection) {
+                fileLibrarySortDirection = "asc"
+            }
+            if !["separate", "together"].contains(fileLibraryFoldersOrder) {
+                fileLibraryFoldersOrder = "separate"
+            }
         }
     }
 

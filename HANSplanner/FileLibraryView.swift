@@ -169,6 +169,10 @@ private func fileLibraryIconName(for file: PlannerMediaLibraryItem) -> String {
 struct FileLibraryView: View {
     let session: PlannerSession
     let isVisible: Bool
+    let sortOverride: String
+    let sortByOverride: String
+    let sortDirectionOverride: String
+    let foldersOrderOverride: String
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -218,6 +222,10 @@ struct FileLibraryView: View {
 
     private var pageTaskID: String {
         "\(companyID ?? 0):\(submittedSearch):\(folderID ?? 0):\(refreshID):\(isVisible):\(scenePhase == .active)"
+    }
+
+    private var sortingPreferencesID: String {
+        "\(sortOverride):\(sortByOverride):\(sortDirectionOverride):\(foldersOrderOverride)"
     }
 
     private var realtimeTaskID: String {
@@ -497,6 +505,10 @@ struct FileLibraryView: View {
                 submittedSearch = query
                 page = 1
             }
+        }
+        .onChange(of: sortingPreferencesID) { _, _ in
+            page = 1
+            refreshID += 1
         }
         .task(id: pageTaskID) {
             guard isVisible, scenePhase == .active else { return }
@@ -1158,7 +1170,11 @@ struct FileLibraryView: View {
                 companyID: companyID,
                 search: submittedSearch,
                 folderID: folderID,
-                page: requestedPage
+                page: requestedPage,
+                sortOverride: sortOverride,
+                sortByOverride: sortByOverride == "none" ? "" : sortByOverride,
+                sortDirectionOverride: sortDirectionOverride,
+                foldersInItemOrderOverride: foldersOrderOverride == "together"
             )
             guard !Task.isCancelled, loadRequestID == requestID else { return }
             if requestedPage == 1 {

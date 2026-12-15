@@ -2721,7 +2721,11 @@ struct PlannerAPI {
         search: String,
         folderID: Int?,
         page: Int = 1,
-        perPage: Int = 30
+        perPage: Int = 30,
+        sortOverride: String? = nil,
+        sortByOverride: String? = nil,
+        sortDirectionOverride: String? = nil,
+        foldersInItemOrderOverride: Bool? = nil
     ) async throws -> PlannerMediaLibraryPage {
         var queryItems = [
             URLQueryItem(name: "page", value: String(max(1, page))),
@@ -2732,6 +2736,20 @@ struct PlannerAPI {
         }
         if let folderID {
             queryItems.append(URLQueryItem(name: "folder_id", value: String(folderID)))
+        }
+        if let sortOverride {
+            queryItems.append(URLQueryItem(name: "sort", value: sortOverride))
+        }
+        if let sortByOverride {
+            queryItems.append(URLQueryItem(name: "sort_by", value: sortByOverride))
+        }
+        if let sortDirectionOverride {
+            queryItems.append(URLQueryItem(name: "sort_dir", value: sortDirectionOverride))
+        }
+        if let foldersInItemOrderOverride {
+            queryItems.append(
+                URLQueryItem(name: "folders_in_item_order", value: foldersInItemOrderOverride ? "1" : "0")
+            )
         }
         let request = try authenticatedMediaLibraryRequest(
             path: "api/v1/media-library",

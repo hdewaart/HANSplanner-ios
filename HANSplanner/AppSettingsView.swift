@@ -10,6 +10,10 @@ struct AppSettingsView: View {
     @Binding var calendarWorkdayEndMinutes: Int?
     @Binding var hiddenResourceIDsRaw: String
     @Binding var showDeletedEvents: Bool
+    @Binding var fileLibrarySort: String
+    @Binding var fileLibraryTableSortBy: String
+    @Binding var fileLibrarySortDirection: String
+    @Binding var fileLibraryFoldersOrder: String
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var resources: [PlannerCalendarResource] = []
@@ -19,6 +23,11 @@ struct AppSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink("Calendar", destination: calendarSettings)
+                    NavigationLink("File Library", destination: fileLibrarySettings)
+                }
+
                 Section("Language") {
                     Picker("Application language", selection: $applicationLanguage) {
                         ForEach(PlannerApplicationLanguage.allCases) { language in
@@ -49,7 +58,19 @@ struct AppSettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
-                Section("Calendar") {
+            }
+            .scrollContentBackground(.hidden)
+            .background(PlannerPalette.background(for: colorScheme))
+            .navigationTitle("Settings")
+            .task(id: session.activeCompany?.id ?? session.companies.first?.id) {
+                await loadResources()
+            }
+        }
+    }
+
+    private var calendarSettings: some View {
+        Form {
+            Section("Calendar") {
                     Picker("Default view", selection: $defaultCalendarPeriod) {
                         Text("Day").tag(PlannerCalendarPeriod.day.rawValue)
                         Text("Week").tag(PlannerCalendarPeriod.week.rawValue)
@@ -100,9 +121,9 @@ struct AppSettingsView: View {
                     .disabled(calendarWorkdayEndMinutes == nil)
 
                     Toggle("Show deleted events", isOn: $showDeletedEvents)
-                }
+            }
 
-                Section("Hidden resources") {
+            Section("Hidden resources") {
                     if isLoadingResources {
                         ProgressView("Loading resources…")
                     } else if let resourcesError {
@@ -126,15 +147,54 @@ struct AppSettingsView: View {
                             )
                         }
                     }
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(PlannerPalette.background(for: colorScheme))
-            .navigationTitle("Settings")
-            .task(id: session.activeCompany?.id ?? session.companies.first?.id) {
-                await loadResources()
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(PlannerPalette.background(for: colorScheme))
+        .navigationTitle("Calendar")
+    }
+
+    private var fileLibrarySettings: some View {
+        Form {
+            Section {
+                Text("These sorting preferences are saved only on this device.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Picker("Order", selection: $fileLibrarySort) {
+                    Text("Newest first").tag("newest")
+                    Text("Oldest first").tag("oldest")
+                    Text("Recently updated").tag("recently_updated")
+                    Text("ID: ascending").tag("id")
+                    Text("ID: descending").tag("id_descending")
+                }
+                Picker("Sort by", selection: $fileLibraryTableSortBy) {
+                    Text("Default").tag("none")
+                    Text("File name").tag("file")
+                    Text("Category").tag("category")
+                    Text("Resolution").tag("resolution")
+                    Text("Status").tag("status")
+                    Text("Publication status").tag("publication_status")
+                    Text("Versions").tag("versions")
+                    Text("Comments").tag("comments")
+                    Text("Uploaded by").tag("uploaded_by")
+                    Text("Uploaded at").tag("uploaded_at")
+                    Text("Size").tag("size")
+                }
+                Picker("Sort direction", selection: $fileLibrarySortDirection) {
+                    Text("Ascending").tag("asc")
+                    Text("Descending").tag("desc")
+                }
+                Picker("Folder placement", selection: $fileLibraryFoldersOrder) {
+                    Text("Folders separate").tag("separate")
+                    Text("Mix folders with files").tag("together")
+                }
+            } header: {
+                Text("File Library")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(PlannerPalette.background(for: colorScheme))
+        .navigationTitle("File Library")
     }
 
     private var hiddenResourceIDs: Set<Int> {
