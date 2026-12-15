@@ -167,8 +167,9 @@ struct ContentView: View {
         default:
             return nil
         }
+    }
 
-        private func normalizeFileLibrarySettings() {
+    private func normalizeFileLibrarySettings() {
             if !["newest", "oldest", "recently_updated", "id", "id_descending"]
                 .contains(fileLibrarySort) {
                 fileLibrarySort = "newest"
@@ -186,7 +187,6 @@ struct ContentView: View {
                 fileLibraryFoldersOrder = "separate"
             }
         }
-    }
 
     private var workdayStartMinutesSetting: Binding<Int?> {
         Binding(
