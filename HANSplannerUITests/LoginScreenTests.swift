@@ -436,6 +436,16 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertFalse(searchField.waitForExistence(timeout: 1))
 
         let tabBar = app.tabBars
+        let fileLibraryTab = tabBar.buttons["File Library"]
+        XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
+        fileLibraryTab.tap()
+        XCTAssertTrue(app.navigationBars["File Library"].waitForExistence(timeout: 10))
+        attachScreenshot(named: "HANSplanner File Library screen")
+
+        let calendarTab = tabBar.buttons["Calendar"]
+        XCTAssertTrue(calendarTab.waitForExistence(timeout: 5))
+        calendarTab.tap()
+
         let projectsTab = tabBar.buttons["Projects"]
         XCTAssertTrue(projectsTab.waitForExistence(timeout: 5))
         projectsTab.tap()
@@ -461,9 +471,6 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Contacts"].waitForExistence(timeout: 10))
         attachScreenshot(named: "HANSplanner Contacts screen")
 
-        let calendarTab = tabBar.buttons["Calendar"]
-        XCTAssertTrue(calendarTab.waitForExistence(timeout: 5))
-        calendarTab.tap()
         let navigationMenuButton = app.buttons["calendar.navigationMenu"]
         XCTAssertTrue(navigationMenuButton.waitForExistence(timeout: 5))
         navigationMenuButton.tap()
@@ -487,13 +494,9 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(tabBar.buttons["Kalender"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Taal"].waitForExistence(timeout: 5))
 
-        let accountTabInDutch = tabBar.buttons["Account"]
-        XCTAssertTrue(accountTabInDutch.waitForExistence(timeout: 5))
-        accountTabInDutch.tap()
+        tapTab(named: "Account", in: app)
         XCTAssertTrue(app.staticTexts["Sessie"].waitForExistence(timeout: 5))
-        let settingsTabInDutch = tabBar.buttons["Instellingen"]
-        XCTAssertTrue(settingsTabInDutch.waitForExistence(timeout: 5))
-        settingsTabInDutch.tap()
+        tapTab(named: "Instellingen", in: app)
 
         applicationLanguagePicker.tap()
         let systemLanguage = app.descendants(matching: .any)
@@ -504,11 +507,25 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(tabBar.buttons["Calendar"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
 
-        let accountTab = tabBar.buttons["Account"]
-        XCTAssertTrue(accountTab.waitForExistence(timeout: 5))
-        accountTab.tap()
+        tapTab(named: "Account", in: app)
         XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 10))
         attachScreenshot(named: "HANSplanner Account screen")
+    }
+
+    private func tapTab(named name: String, in app: XCUIApplication) {
+        let tabBarButton = app.tabBars.buttons[name]
+        if tabBarButton.waitForExistence(timeout: 1) {
+            tabBarButton.tap()
+            return
+        }
+
+        let moreButton = app.tabBars.buttons["More"]
+        XCTAssertTrue(moreButton.waitForExistence(timeout: 5))
+        moreButton.tap()
+
+        let overflowButton = app.buttons[name]
+        XCTAssertTrue(overflowButton.waitForExistence(timeout: 5))
+        overflowButton.tap()
     }
 
     private func attachScreenshot(named name: String) {

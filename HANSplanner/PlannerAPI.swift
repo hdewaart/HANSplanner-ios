@@ -201,6 +201,92 @@ struct PlannerMediaLibraryPage: Decodable {
     }
 }
 
+struct PlannerMediaLibraryDeletedFolder: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let path: String?
+    let deletedAt: String?
+    let folderCount: Int
+    let itemCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case path
+        case deletedAt = "deleted_at"
+        case folderCount = "folder_count"
+        case itemCount = "item_count"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        path = try container.decodeIfPresent(String.self, forKey: .path)
+        deletedAt = try container.decodeIfPresent(String.self, forKey: .deletedAt)
+        folderCount = max(0, try container.decodeFlexibleIntIfPresent(forKey: .folderCount) ?? 0)
+        itemCount = max(0, try container.decodeFlexibleIntIfPresent(forKey: .itemCount) ?? 0)
+    }
+}
+
+struct PlannerMediaLibraryDeletedItem: Decodable, Identifiable {
+    let id: Int
+    let filename: String
+    let mediaType: String?
+    let sizeBytes: Int
+    let version: Int
+    let deletedAt: String?
+    let isProtected: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case filename
+        case mediaType = "media_type"
+        case sizeBytes = "size"
+        case version
+        case deletedAt = "deleted_at"
+        case isProtected = "is_protected"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        filename = try container.decode(String.self, forKey: .filename)
+        mediaType = try container.decodeIfPresent(String.self, forKey: .mediaType)
+        sizeBytes = max(0, try container.decodeFlexibleIntIfPresent(forKey: .sizeBytes) ?? 0)
+        version = max(1, try container.decodeFlexibleIntIfPresent(forKey: .version) ?? 1)
+        deletedAt = try container.decodeIfPresent(String.self, forKey: .deletedAt)
+        isProtected = try container.decodeFlexibleBoolIfPresent(forKey: .isProtected) ?? false
+    }
+}
+
+private struct PlannerMediaLibraryDeletedItemGroup: Decodable {
+    let versions: [PlannerMediaLibraryDeletedItem]
+}
+
+struct PlannerMediaLibraryRecentlyDeletedPage: Decodable {
+    let folders: [PlannerMediaLibraryDeletedFolder]
+    private let groups: [PlannerMediaLibraryDeletedItemGroup]
+    let nextPageURL: String?
+
+    var items: [PlannerMediaLibraryDeletedItem] {
+        groups.flatMap(\.versions)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case folders
+        case groups = "items"
+        case nextPageURL = "next_page_url"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        folders = try container.decode([PlannerMediaLibraryDeletedFolder].self, forKey: .folders)
+        groups = try container.decode([PlannerMediaLibraryDeletedItemGroup].self, forKey: .groups)
+        nextPageURL = try container.decodeIfPresent(String.self, forKey: .nextPageURL)
+    }
+}
+
 struct PlannerProjectDeadline: Decodable, Identifiable {
     let id: Int
     let projectNumber: Int
@@ -2544,6 +2630,48 @@ struct PlannerAPI {
             companyID: companyID
         )
         return try await perform(request)
+    }
+
+    func getRecentlyDeletedMediaLibraryPage(
+        session: PlannerSession,
+        companyID: Int,
+        page: Int = 1
+    ) async throws -> PlannerMediaLibraryRecentlyDeletedPage {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/recently-deleted",
+            queryItems: [URLQueryItem(name: "page", value: String(max(1, page)))],
+            session: session,
+            companyID: companyID
+        )
+        return try await perform(request)
+    }
+
+    func restoreMediaLibraryFolder(
+        session: PlannerSession,
+        companyID: Int,
+        folderID: Int
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/folders/\(folderID)/restore",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        let _: MessageEnvelope = try await perform(request)
+    }
+
+    func restoreMediaLibraryItem(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/restore",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        let _: MessageEnvelope = try await perform(request)
     }
 
     func createMediaLibraryFolder(

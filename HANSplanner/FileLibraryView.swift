@@ -45,6 +45,7 @@ struct FileLibraryView: View {
     @State private var isDeleteFolderConfirmationPresented = false
     @State private var isDeletingFolder = false
     @State private var folderDeleteError: String?
+    @State private var isRecentlyDeletedPresented = false
     @State private var isUploadPickerPresented = false
     @State private var uploadPickerFoldersOnly = false
     @State private var isUploadProgressPresented = false
@@ -119,6 +120,14 @@ struct FileLibraryView: View {
                             Image(systemName: "arrow.clockwise")
                         }
                         .accessibilityLabel("Refresh files")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            isRecentlyDeletedPresented = true
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .accessibilityLabel("Recently Deleted")
                     }
                 }
                 .sheet(isPresented: $isCreateFolderPresented) {
@@ -202,6 +211,18 @@ struct FileLibraryView: View {
                         }
                     }
                     .interactiveDismissDisabled(isRenamingFolder)
+                }
+                .sheet(isPresented: $isRecentlyDeletedPresented) {
+                    NavigationStack {
+                        FileLibraryRecentlyDeletedView(
+                            session: session,
+                            companyID: companyID,
+                            onRestored: {
+                                page = 1
+                                refreshID += 1
+                            }
+                        )
+                    }
                 }
                 .sheet(isPresented: $isUploadProgressPresented) {
                     NavigationStack {
@@ -1003,6 +1024,238 @@ struct FileLibraryView: View {
             failedPage = requestedPage
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+@MainActor
+private struct FileLibraryRecentlyDeletedView: View {
+    let session: PlannerSession
+    let companyID: Int?
+    let onRestored: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var folders: [PlannerMediaLibraryDeletedFolder] = []
+    @State private var files: [PlannerMediaLibraryDeletedItem] = []
+    @State private var nextPageURL: String?
+    @State private var currentPage = 1
+    @State private var isLoading = false
+    @State private var loadError: String?
+    @State private var actionError: String?
+    @State private var restoringFolderID: Int?
+    @State private var restoringFileID: Int?
+
+    private let api = PlannerAPI()
+
+    var body: some View {
+        List {
+            Section {
+                Text("Deleted files are kept for 30 days, then permanently deleted.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Folders") {
+                if folders.isEmpty && !isLoading && loadError == nil {
+                    ContentUnavailableView("No deleted folders", systemImage: "folder")
+                }
+                ForEach(folders) { folder in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: folder.name)
+                                .font(.headline)
+                            if let path = folder.path, !path.isEmpty {
+                                Text(verbatim: path)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text("Nested folders: \(folder.folderCount) · files: \(folder.itemCount)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if let deletedAt = folder.deletedAt, let date = formattedDeletedDate(deletedAt) {
+                                Text("Deleted: \(date)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        Button(restoringFolderID == folder.id ? "Restoring…" : "Restore") {
+                            Task { await restore(folder) }
+                        }
+                        .disabled(isRestoring)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
+            Section("Files") {
+                if files.isEmpty && !isLoading && loadError == nil {
+                    ContentUnavailableView("No deleted files", systemImage: "doc")
+                }
+                ForEach(files) { file in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: file.filename)
+                                .font(.headline)
+                                .lineLimit(2)
+                            Text("Version \(file.version)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if let deletedAt = file.deletedAt, let date = formattedDeletedDate(deletedAt) {
+                                Text("Deleted: \(date)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        Button(restoringFileID == file.id ? "Restoring…" : "Restore") {
+                            Task { await restore(file) }
+                        }
+                        .disabled(isRestoring || file.isProtected)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
+            if let actionError {
+                Section {
+                    Text(verbatim: actionError)
+                        .foregroundStyle(.red)
+                }
+            }
+            if let loadError {
+                Section {
+                    Text(verbatim: loadError)
+                        .foregroundStyle(.red)
+                    Button("Try again") {
+                        Task { await loadPage(1) }
+                    }
+                    .disabled(isLoading)
+                }
+            }
+            if isLoading {
+                HStack {
+                    Spacer()
+                    ProgressView()
+                    Spacer()
+                }
+            } else if nextPageURL != nil {
+                Button("Load more") {
+                    Task { await loadPage(currentPage + 1) }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .navigationTitle("Recently Deleted")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
+        .task {
+            await loadPage(1)
+        }
+        .refreshable {
+            await loadPage(1)
+        }
+    }
+
+    private var isRestoring: Bool {
+        restoringFolderID != nil || restoringFileID != nil
+    }
+
+    private func loadPage(_ requestedPage: Int) async {
+        guard !isLoading else { return }
+        guard let companyID else {
+            loadError = String(
+                localized: "The recently deleted items could not be loaded.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+
+        if requestedPage == 1 {
+            folders = []
+            files = []
+            nextPageURL = nil
+            loadError = nil
+        }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let response = try await api.getRecentlyDeletedMediaLibraryPage(
+                session: session,
+                companyID: companyID,
+                page: requestedPage
+            )
+            folders = response.folders
+            if requestedPage == 1 {
+                files = response.items
+            } else {
+                files = response.items.reduce(into: files) { accumulated, item in
+                    if !accumulated.contains(where: { $0.id == item.id }) {
+                        accumulated.append(item)
+                    }
+                }
+            }
+            nextPageURL = response.nextPageURL
+            currentPage = requestedPage
+            loadError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func restore(_ folder: PlannerMediaLibraryDeletedFolder) async {
+        guard let companyID else { return }
+        restoringFolderID = folder.id
+        actionError = nil
+        defer { restoringFolderID = nil }
+        do {
+            try await api.restoreMediaLibraryFolder(
+                session: session,
+                companyID: companyID,
+                folderID: folder.id
+            )
+            folders.removeAll { $0.id == folder.id }
+            onRestored()
+        } catch is CancellationError {
+            return
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func restore(_ file: PlannerMediaLibraryDeletedItem) async {
+        guard let companyID else { return }
+        restoringFileID = file.id
+        actionError = nil
+        defer { restoringFileID = nil }
+        do {
+            try await api.restoreMediaLibraryItem(
+                session: session,
+                companyID: companyID,
+                itemID: file.id
+            )
+            files.removeAll { $0.id == file.id }
+            onRestored()
+        } catch is CancellationError {
+            return
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func formattedDeletedDate(_ value: String) -> String? {
+        let formatter = ISO8601DateFormatter()
+        if let date = formatter.date(from: value) {
+            return date.formatted(date: .abbreviated, time: .omitted)
+        }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = formatter.date(from: value) else { return nil }
+        return date.formatted(date: .abbreviated, time: .omitted)
     }
 }
 
