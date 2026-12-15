@@ -524,9 +524,9 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(moreButton.waitForExistence(timeout: 5))
         moreButton.tap()
 
-        let overflowButton = app.buttons[name]
-        XCTAssertTrue(overflowButton.waitForExistence(timeout: 5))
-        overflowButton.tap()
+        let overflowItem = app.cells[name]
+        XCTAssertTrue(overflowItem.waitForExistence(timeout: 5))
+        overflowItem.tap()
     }
 
     private func attachScreenshot(named name: String) {
