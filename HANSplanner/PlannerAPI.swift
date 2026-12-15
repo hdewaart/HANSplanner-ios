@@ -2674,6 +2674,34 @@ struct PlannerAPI {
         let _: MessageEnvelope = try await perform(request)
     }
 
+    func permanentlyDeleteMediaLibraryFolder(
+        session: PlannerSession,
+        companyID: Int,
+        folderID: Int
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/folders/\(folderID)/permanently",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "DELETE"
+        let _: MessageEnvelope = try await perform(request)
+    }
+
+    func permanentlyDeleteMediaLibraryItem(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/permanently",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "DELETE"
+        let _: MessageEnvelope = try await perform(request)
+    }
+
     func createMediaLibraryFolder(
         session: PlannerSession,
         companyID: Int,

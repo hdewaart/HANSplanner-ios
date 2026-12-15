@@ -223,6 +223,7 @@ struct FileLibraryView: View {
                             }
                         )
                     }
+                    .presentationDetents([.large])
                 }
                 .sheet(isPresented: $isUploadProgressPresented) {
                     NavigationStack {
@@ -1043,6 +1044,8 @@ private struct FileLibraryRecentlyDeletedView: View {
     @State private var actionError: String?
     @State private var restoringFolderID: Int?
     @State private var restoringFileID: Int?
+    @State private var pendingPermanentDelete: FileLibraryPermanentDeleteTarget?
+    @State private var permanentDeleteInProgress: FileLibraryPermanentDeleteTarget?
 
     private let api = PlannerAPI()
 
@@ -1078,10 +1081,21 @@ private struct FileLibraryRecentlyDeletedView: View {
                             }
                         }
                         Spacer(minLength: 4)
-                        Button(restoringFolderID == folder.id ? "Restoring…" : "Restore") {
-                            Task { await restore(folder) }
+                        VStack(alignment: .trailing, spacing: 8) {
+                            Button(restoringFolderID == folder.id ? "Restoring…" : "Restore") {
+                                Task { await restore(folder) }
+                            }
+                            .disabled(isActionInProgress)
+                            Button("Delete permanently", role: .destructive) {
+                                pendingPermanentDelete = FileLibraryPermanentDeleteTarget(
+                                    id: folder.id,
+                                    name: folder.name,
+                                    isFolder: true
+                                )
+                                actionError = nil
+                            }
+                            .disabled(isActionInProgress)
                         }
-                        .disabled(isRestoring)
                     }
                     .padding(.vertical, 4)
                 }
@@ -1107,10 +1121,23 @@ private struct FileLibraryRecentlyDeletedView: View {
                             }
                         }
                         Spacer(minLength: 4)
-                        Button(restoringFileID == file.id ? "Restoring…" : "Restore") {
-                            Task { await restore(file) }
+                        VStack(alignment: .trailing, spacing: 8) {
+                            Button(restoringFileID == file.id ? "Restoring…" : "Restore") {
+                                Task { await restore(file) }
+                            }
+                            .disabled(isActionInProgress || file.isProtected)
+                            if !file.isProtected {
+                                Button("Delete permanently", role: .destructive) {
+                                    pendingPermanentDelete = FileLibraryPermanentDeleteTarget(
+                                        id: file.id,
+                                        name: file.filename,
+                                        isFolder: false
+                                    )
+                                    actionError = nil
+                                }
+                                .disabled(isActionInProgress)
+                            }
                         }
-                        .disabled(isRestoring || file.isProtected)
                     }
                     .padding(.vertical, 4)
                 }
@@ -1158,10 +1185,40 @@ private struct FileLibraryRecentlyDeletedView: View {
         .refreshable {
             await loadPage(1)
         }
+        .confirmationDialog(
+            "Delete permanently?",
+            isPresented: Binding(
+                get: { pendingPermanentDelete != nil },
+                set: { isPresented in
+                    if !isPresented && !isActionInProgress {
+                        pendingPermanentDelete = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(
+                permanentDeleteInProgress == nil ? "Delete permanently" : "Deleting…",
+                role: .destructive
+            ) {
+                guard let target = pendingPermanentDelete else { return }
+                Task { await permanentlyDelete(target) }
+            }
+            .disabled(isActionInProgress)
+            Button("Cancel", role: .cancel) {
+                pendingPermanentDelete = nil
+            }
+            .disabled(isActionInProgress)
+        } message: {
+            if let target = pendingPermanentDelete {
+                Text(verbatim: target.name)
+            }
+            Text("This action cannot be undone.")
+        }
     }
 
-    private var isRestoring: Bool {
-        restoringFolderID != nil || restoringFileID != nil
+    private var isActionInProgress: Bool {
+        restoringFolderID != nil || restoringFileID != nil || permanentDeleteInProgress != nil
     }
 
     private func loadPage(_ requestedPage: Int) async {
@@ -1248,6 +1305,44 @@ private struct FileLibraryRecentlyDeletedView: View {
         }
     }
 
+    private func permanentlyDelete(_ target: FileLibraryPermanentDeleteTarget) async {
+        guard let companyID else {
+            actionError = String(
+                localized: "The item could not be permanently deleted.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            pendingPermanentDelete = nil
+            return
+        }
+        permanentDeleteInProgress = target
+        actionError = nil
+        defer { permanentDeleteInProgress = nil }
+        do {
+            if target.isFolder {
+                try await api.permanentlyDeleteMediaLibraryFolder(
+                    session: session,
+                    companyID: companyID,
+                    folderID: target.id
+                )
+                folders.removeAll { $0.id == target.id }
+            } else {
+                try await api.permanentlyDeleteMediaLibraryItem(
+                    session: session,
+                    companyID: companyID,
+                    itemID: target.id
+                )
+                files.removeAll { $0.id == target.id }
+            }
+            pendingPermanentDelete = nil
+            onRestored()
+        } catch is CancellationError {
+            return
+        } catch {
+            actionError = error.localizedDescription
+            pendingPermanentDelete = nil
+        }
+    }
+
     private func formattedDeletedDate(_ value: String) -> String? {
         let formatter = ISO8601DateFormatter()
         if let date = formatter.date(from: value) {
@@ -1257,6 +1352,12 @@ private struct FileLibraryRecentlyDeletedView: View {
         guard let date = formatter.date(from: value) else { return nil }
         return date.formatted(date: .abbreviated, time: .omitted)
     }
+}
+
+private struct FileLibraryPermanentDeleteTarget {
+    let id: Int
+    let name: String
+    let isFolder: Bool
 }
 
 private struct FileLibraryDetailsView: View {

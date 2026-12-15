@@ -428,6 +428,11 @@
 "Version %lld" = "Version %lld";
 "Restore" = "Restaurer";
 "Restoring…" = "Restauration…";
+"Delete permanently" = "Supprimer définitivement";
+"Delete permanently?" = "Supprimer définitivement ?";
+"Deleting…" = "Suppression…";
+"This action cannot be undone." = "Cette action est irréversible.";
+"The item could not be permanently deleted." = "Impossible de supprimer définitivement cet élément.";
 "Load more" = "Charger plus";
 "The recently deleted items could not be loaded." = "Impossible de charger les éléments récemment supprimés.";
 "New folder" = "Nouveau dossier";

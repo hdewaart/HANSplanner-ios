@@ -428,6 +428,11 @@
 "Version %lld" = "Versie %lld";
 "Restore" = "Herstellen";
 "Restoring…" = "Herstellen…";
+"Delete permanently" = "Definitief verwijderen";
+"Delete permanently?" = "Definitief verwijderen?";
+"Deleting…" = "Verwijderen…";
+"This action cannot be undone." = "Deze actie kan niet ongedaan worden gemaakt.";
+"The item could not be permanently deleted." = "Het item kon niet definitief worden verwijderd.";
 "Load more" = "Meer laden";
 "The recently deleted items could not be loaded." = "Onlangs verwijderde items konden niet worden geladen.";
 "New folder" = "Nieuwe map";
