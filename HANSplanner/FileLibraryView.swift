@@ -14,6 +14,158 @@ private struct FileLibraryUploadEntry: Sendable {
     let size: Int64
 }
 
+private struct FileLibraryListEntry: Identifiable {
+    let folder: PlannerMediaLibraryFolder?
+    let file: PlannerMediaLibraryItem?
+
+    var id: String {
+        if let folder { return "folder-\(folder.id)" }
+        return "file-\(file!.id)"
+    }
+
+    func sortValue(using ordering: PlannerMediaLibraryOrdering) -> FileLibrarySortValue? {
+        let sortBy = ordering.sortBy
+        let sort = ordering.sort
+
+        switch sortBy {
+        case "file":
+            return .text(folder?.name ?? file?.displayTitle ?? file?.originalFilename ?? "")
+        case "category":
+            return .text(folder == nil ? (file?.displayCategory ?? file?.mediaType ?? "") : "folder")
+        case "uploaded_by":
+            return (folder?.uploadedBy ?? file?.uploadedBy).map(FileLibrarySortValue.text)
+        case "uploaded_at":
+            return fileLibraryTimestamp(folder?.uploadedAt ?? file?.uploadedAt).map(FileLibrarySortValue.number)
+        case "size":
+            return (folder?.sizeBytes ?? file?.sizeBytes).map { .number(Double($0)) }
+        case "resolution":
+            guard let width = file?.width, let height = file?.height else { return nil }
+            return .number(Double(width) * Double(height))
+        case "status":
+            guard folder == nil else { return nil }
+            return (file?.processingLabel ?? file?.processingStatus).map(FileLibrarySortValue.text)
+        case "publication_status":
+            guard folder == nil else { return nil }
+            return file?.publicationStatus.map(FileLibrarySortValue.text)
+        case "versions":
+            guard folder == nil else { return nil }
+            return .number(Double(file?.versionsCount ?? 0))
+        case "comments":
+            guard folder == nil else { return nil }
+            return .number(Double(file?.commentsCount ?? 0))
+        case "id", "id_descending", nil:
+            if sort == "recently_updated" {
+                return fileLibraryTimestamp(
+                    file?.updatedAt ?? folder?.uploadedAt ?? file?.uploadedAt
+                ).map(FileLibrarySortValue.number)
+            }
+            if ["newest", "oldest", "id", "id_descending"].contains(sort) {
+                if let timestamp = fileLibraryTimestamp(folder?.uploadedAt ?? file?.uploadedAt) {
+                    return .number(timestamp)
+                }
+                return .number(Double(folder?.latestItemID ?? folder?.id ?? file?.id ?? 0))
+            }
+            return .number(Double(folder?.latestItemID ?? folder?.id ?? file?.id ?? 0))
+        default:
+            return nil
+        }
+    }
+}
+
+private enum FileLibrarySortValue {
+    case number(Double)
+    case text(String)
+}
+
+private func fileLibraryTimestamp(_ value: String?) -> Double? {
+    guard let value, !value.isEmpty else { return nil }
+    let fractionalFormatter = ISO8601DateFormatter()
+    fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let date = fractionalFormatter.date(from: value) {
+        return date.timeIntervalSince1970
+    }
+    return ISO8601DateFormatter().date(from: value)?.timeIntervalSince1970
+}
+
+private func compareFileLibraryValues(
+    _ first: FileLibrarySortValue?,
+    _ second: FileLibrarySortValue?
+) -> Int {
+    switch (first, second) {
+    case (nil, .some): return 1
+    case (.some, nil): return -1
+    case (nil, nil): return 0
+    case let (.number(first), .number(second)):
+        return first == second ? 0 : (first < second ? -1 : 1)
+    case let (.text(first), .text(second)):
+        switch first.compare(
+            second,
+            options: [.numeric, .caseInsensitive, .diacriticInsensitive],
+            locale: .current
+        ) {
+        case .orderedAscending: return -1
+        case .orderedDescending: return 1
+        case .orderedSame: return 0
+        }
+    case (.number, .text):
+        return 0
+    case (.text, .number):
+        return 0
+    }
+}
+
+private func fileLibrarySortedEntries(
+    files: [PlannerMediaLibraryItem],
+    folders: [PlannerMediaLibraryFolder],
+    ordering: PlannerMediaLibraryOrdering
+) -> [FileLibraryListEntry] {
+    let entries = folders.map { FileLibraryListEntry(folder: $0, file: nil) } +
+        files.map { FileLibraryListEntry(folder: nil, file: $0) }
+    let direction = ordering.sortBy != nil
+        ? (ordering.sortDir == "asc" ? 1 : -1)
+        : (ordering.sort == "oldest" || ordering.sort == "id" ? 1 : -1)
+    let sorted = entries.enumerated().sorted { first, second in
+        let comparison = compareFileLibraryValues(
+            first.element.sortValue(using: ordering),
+            second.element.sortValue(using: ordering)
+        ) * direction
+        return comparison == 0 ? first.offset < second.offset : comparison < 0
+    }.map { $0.element }
+
+    guard !ordering.foldersInItemOrder else { return sorted }
+    return sorted.filter { $0.folder != nil } + sorted.filter { $0.file != nil }
+}
+
+private func fileLibraryIconName(for file: PlannerMediaLibraryItem) -> String {
+    let mediaType = file.mediaType?.lowercased()
+    let mimeType = file.mimeType?.lowercased() ?? ""
+    let fileExtension = (
+        file.fileExtension ?? URL(fileURLWithPath: file.downloadFilename).pathExtension
+    ).lowercased()
+
+    if mediaType == "image" || mimeType.hasPrefix("image/") {
+        return "photo"
+    }
+    if mediaType == "video" ||
+        mimeType.hasPrefix("video/") ||
+        ["mov", "mp4", "m4v", "avi", "mkv", "webm"].contains(fileExtension) {
+        return "film"
+    }
+    if mediaType == "audio" ||
+        mimeType.hasPrefix("audio/") ||
+        ["mp3", "wav", "m4a", "aac", "flac", "ogg"].contains(fileExtension) {
+        return "waveform"
+    }
+    if mediaType == "archive" ||
+        ["zip", "rar", "7z", "tar", "gz"].contains(fileExtension) {
+        return "archivebox"
+    }
+    if mimeType == "application/pdf" || fileExtension == "pdf" {
+        return "doc.richtext"
+    }
+    return "doc"
+}
+
 struct FileLibraryView: View {
     let session: PlannerSession
     let isVisible: Bool
@@ -26,6 +178,7 @@ struct FileLibraryView: View {
     @State private var currentFolder: PlannerMediaLibraryFolder?
     @State private var folders: [PlannerMediaLibraryFolder] = []
     @State private var files: [PlannerMediaLibraryItem] = []
+    @State private var ordering = PlannerMediaLibraryOrdering.default
     @State private var page = 1
     @State private var lastPage = 1
     @State private var refreshID = 0
@@ -412,11 +565,12 @@ struct FileLibraryView: View {
                             .padding(.vertical, 4)
                     }
 
-                    ForEach(folders) { folder in
-                        folderRow(folder)
-                    }
-                    ForEach(files) { file in
-                        fileRow(file)
+                    ForEach(fileLibrarySortedEntries(files: files, folders: folders, ordering: ordering)) { entry in
+                        if let folder = entry.folder {
+                            folderRow(folder)
+                        } else if let file = entry.file {
+                            fileRow(file)
+                        }
                     }
 
                     if let errorMessage {
@@ -437,12 +591,14 @@ struct FileLibraryView: View {
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
                     } else if page < lastPage {
-                        Button("Load more files") {
-                            Task { await loadPage(requestedPage: page + 1) }
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .task(id: page) {
+                                guard !isLoading, failedPage == nil, page < lastPage else { return }
+                                await loadPage(requestedPage: page + 1)
+                            }
                         }
-                        .buttonStyle(.bordered)
-                        .frame(maxWidth: .infinity)
-                    }
                 }
                 .padding(16)
             }
@@ -520,9 +676,7 @@ struct FileLibraryView: View {
 
         return NavigationLink(value: file.id) {
             HStack(spacing: 12) {
-                Image(systemName: file.mimeType?.lowercased().hasPrefix("image/") == true
-                    ? "photo"
-                    : "doc")
+                Image(systemName: fileLibraryIconName(for: file))
                     .font(.title3)
                     .foregroundStyle(PlannerPalette.primary)
                 VStack(alignment: .leading, spacing: 4) {
@@ -1014,6 +1168,7 @@ struct FileLibraryView: View {
                 files.append(contentsOf: response.items.filter { existingIDs.insert($0.id).inserted })
             }
             folders = response.folders
+            ordering = response.ordering
             currentFolder = response.currentFolder
             page = response.currentPage
             lastPage = response.lastPage
@@ -1373,6 +1528,9 @@ private struct FileLibraryDetailsView: View {
     @State private var file: PlannerMediaLibraryItem?
     @State private var previewImage: UIImage?
     @State private var isLoading = true
+    @State private var versions: [PlannerMediaLibraryVersion] = []
+    @State private var isLoadingVersions = true
+    @State private var versionsError: String?
     @State private var isPreviewLoading = false
     @State private var isDownloading = false
     @State private var errorMessage: String?
@@ -1488,6 +1646,9 @@ private struct FileLibraryDetailsView: View {
         .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
             await loadFile()
         }
+        .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
+            await loadVersions()
+        }
     }
 
     private func fileDetails(_ file: PlannerMediaLibraryItem) -> some View {
@@ -1563,6 +1724,78 @@ private struct FileLibraryDetailsView: View {
                     }
                     if let uploadedAt = PlannerDateFormatting.displayDate(file.uploadedAt, locale: locale) {
                         metadataRow("Uploaded at", value: uploadedAt)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    PlannerPalette.cardFill(for: colorScheme),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Version history")
+                        .font(.headline)
+                        .foregroundStyle(PlannerPalette.primary)
+                    if isLoadingVersions {
+                        ProgressView()
+                    } else if let versionsError {
+                        Text(verbatim: versionsError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                        Button("Try again") {
+                            Task { await loadVersions() }
+                        }
+                        .buttonStyle(.bordered)
+                    } else if versions.isEmpty {
+                        Text("No versions are available.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(versions) { version in
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 8) {
+                                        Text("Version \(version.version)")
+                                            .font(.body.weight(.semibold))
+                                        if version.isLatest {
+                                            Text("Latest")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(PlannerPalette.primary)
+                                        }
+                                    }
+                                    Text(verbatim: version.item.downloadFilename)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                    if let uploadedBy = version.item.uploadedBy, !uploadedBy.isEmpty {
+                                        Text(verbatim: uploadedBy)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if let uploadedAt = PlannerDateFormatting.displayDate(
+                                        version.item.uploadedAt,
+                                        locale: locale
+                                    ) {
+                                        Text(verbatim: uploadedAt)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                Button {
+                                    Task { await download(version.item) }
+                                } label: {
+                                    if isDownloading {
+                                        ProgressView()
+                                    } else {
+                                        Label("Download version", systemImage: "arrow.down.to.line")
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(isDownloading)
+                            }
+                        }
                     }
                 }
                 .padding(16)
@@ -1673,6 +1906,35 @@ private struct FileLibraryDetailsView: View {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+    }
+
+    @MainActor
+    private func loadVersions() async {
+        guard let companyID else {
+            versionsError = String(
+                localized: "Version history could not be loaded.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            isLoadingVersions = false
+            return
+        }
+        isLoadingVersions = true
+        versionsError = nil
+        versions = []
+        defer { isLoadingVersions = false }
+        do {
+            let loadedVersions = try await api.getMediaLibraryVersions(
+                session: session,
+                companyID: companyID,
+                itemID: itemID
+            )
+            guard !Task.isCancelled else { return }
+            versions = loadedVersions
+        } catch is CancellationError {
+            return
+        } catch {
+            versionsError = error.localizedDescription
+        }
     }
 
     @MainActor

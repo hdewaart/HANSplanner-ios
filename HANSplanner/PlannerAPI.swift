@@ -68,12 +68,22 @@ struct PlannerMediaLibraryFolder: Decodable, Identifiable {
     let name: String
     let parentID: Int?
     let path: String?
+    let uploadedBy: String?
+    let uploadedAt: String?
+    let latestItemID: Int?
+    let sizeBytes: Int?
+    let sizeHuman: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
         case name
         case parentID = "parent_id"
         case path
+        case uploadedBy = "uploaded_by"
+        case uploadedAt = "uploaded_at"
+        case latestItemID = "latest_item_id"
+        case sizeBytes = "size"
+        case sizeHuman = "size_human"
     }
 
     init(from decoder: Decoder) throws {
@@ -82,6 +92,11 @@ struct PlannerMediaLibraryFolder: Decodable, Identifiable {
         name = try container.decode(String.self, forKey: .name)
         parentID = try container.decodeFlexibleIntIfPresent(forKey: .parentID)
         path = try container.decodeIfPresent(String.self, forKey: .path)
+        uploadedBy = try container.decodeIfPresent(String.self, forKey: .uploadedBy)
+        uploadedAt = try container.decodeIfPresent(String.self, forKey: .uploadedAt)
+        latestItemID = try container.decodeFlexibleIntIfPresent(forKey: .latestItemID)
+        sizeBytes = try container.decodeFlexibleIntIfPresent(forKey: .sizeBytes)
+        sizeHuman = try container.decodeIfPresent(String.self, forKey: .sizeHuman)
     }
 }
 
@@ -100,6 +115,15 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
     let projectNumber: String?
     let uploadedBy: String?
     let uploadedAt: String?
+    let updatedAt: String?
+    let displayCategory: String?
+    let width: Int?
+    let height: Int?
+    let processingStatus: String?
+    let processingLabel: String?
+    let publicationStatus: String?
+    let versionsCount: Int?
+    let commentsCount: Int?
 
     var title: String {
         [displayTitle, filename, originalFilename]
@@ -130,6 +154,15 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
         case projectNumber = "project_nr"
         case uploadedBy = "uploaded_by"
         case uploadedAt = "uploaded_at"
+        case updatedAt = "updated_at"
+        case displayCategory = "display_category"
+        case width
+        case height
+        case processingStatus = "processing_status"
+        case processingLabel = "processing_label"
+        case publicationStatus = "publication_status"
+        case versionsCount = "versions_count"
+        case commentsCount = "comments_count"
     }
 
     init(from decoder: Decoder) throws {
@@ -148,7 +181,78 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
         projectNumber = try container.decodeFlexibleStringIfPresent(forKey: .projectNumber)
         uploadedBy = try container.decodeIfPresent(String.self, forKey: .uploadedBy)
         uploadedAt = try container.decodeIfPresent(String.self, forKey: .uploadedAt)
+        updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
+        displayCategory = try container.decodeIfPresent(String.self, forKey: .displayCategory)
+        width = try container.decodeFlexibleIntIfPresent(forKey: .width)
+        height = try container.decodeFlexibleIntIfPresent(forKey: .height)
+        processingStatus = try container.decodeIfPresent(String.self, forKey: .processingStatus)
+        processingLabel = try container.decodeIfPresent(String.self, forKey: .processingLabel)
+        publicationStatus = try container.decodeIfPresent(String.self, forKey: .publicationStatus)
+        versionsCount = try container.decodeFlexibleIntIfPresent(forKey: .versionsCount)
+        commentsCount = try container.decodeFlexibleIntIfPresent(forKey: .commentsCount)
     }
+}
+
+struct PlannerMediaLibraryOrdering: Decodable, Equatable {
+    let sort: String
+    let sortBy: String?
+    let sortDir: String
+    let foldersInItemOrder: Bool
+
+    static let `default` = PlannerMediaLibraryOrdering(
+        sort: "newest",
+        sortBy: nil,
+        sortDir: "asc",
+        foldersInItemOrder: false
+    )
+
+    private enum CodingKeys: String, CodingKey {
+        case sort
+        case sortBy = "sort_by"
+        case sortDir = "sort_dir"
+        case foldersInItemOrder = "folders_in_item_order"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        sort = try container.decodeIfPresent(String.self, forKey: .sort) ?? "newest"
+        sortBy = try container.decodeIfPresent(String.self, forKey: .sortBy)
+        sortDir = try container.decodeIfPresent(String.self, forKey: .sortDir) ?? "asc"
+        foldersInItemOrder = try container.decodeFlexibleBoolIfPresent(
+            forKey: .foldersInItemOrder
+        ) ?? false
+    }
+
+    private init(sort: String, sortBy: String?, sortDir: String, foldersInItemOrder: Bool) {
+        self.sort = sort
+        self.sortBy = sortBy
+        self.sortDir = sortDir
+        self.foldersInItemOrder = foldersInItemOrder
+    }
+}
+
+struct PlannerMediaLibraryVersion: Decodable, Identifiable {
+    let item: PlannerMediaLibraryItem
+    let version: Int
+    let isLatest: Bool
+
+    var id: Int { item.id }
+
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case isLatest = "is_latest"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        item = try PlannerMediaLibraryItem(from: decoder)
+        version = max(1, try container.decodeFlexibleIntIfPresent(forKey: .version) ?? 1)
+        isLatest = try container.decodeFlexibleBoolIfPresent(forKey: .isLatest) ?? false
+    }
+}
+
+private struct PlannerMediaLibraryVersionsEnvelope: Decodable {
+    let versions: [PlannerMediaLibraryVersion]
 }
 
 struct PlannerMediaLibraryPage: Decodable {
@@ -157,12 +261,14 @@ struct PlannerMediaLibraryPage: Decodable {
     let currentFolder: PlannerMediaLibraryFolder?
     let currentPage: Int
     let lastPage: Int
+    let ordering: PlannerMediaLibraryOrdering
 
     private enum CodingKeys: String, CodingKey {
         case items
         case folders
         case currentFolder = "current_folder"
         case pagination
+        case ordering
     }
 
     private struct Pagination: Decodable {
@@ -198,6 +304,10 @@ struct PlannerMediaLibraryPage: Decodable {
         let pagination = try container.decode(Pagination.self, forKey: .pagination)
         currentPage = pagination.currentPage
         lastPage = pagination.lastPage
+        ordering = try container.decodeIfPresent(
+            PlannerMediaLibraryOrdering.self,
+            forKey: .ordering
+        ) ?? .default
     }
 }
 
@@ -2964,6 +3074,20 @@ struct PlannerAPI {
         )
         let envelope: MediaLibraryItemEnvelope = try await perform(request)
         return envelope.mediaLibraryItem
+    }
+
+    func getMediaLibraryVersions(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int
+    ) async throws -> [PlannerMediaLibraryVersion] {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/versions",
+            session: session,
+            companyID: companyID
+        )
+        let envelope: PlannerMediaLibraryVersionsEnvelope = try await perform(request)
+        return envelope.versions
     }
 
     func updateMediaLibraryDetails(

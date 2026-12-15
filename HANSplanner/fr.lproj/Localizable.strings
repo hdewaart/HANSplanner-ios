@@ -426,6 +426,11 @@
 "Nested folders: %lld · files: %lld" = "Sous-dossiers : %lld · fichiers : %lld";
 "Deleted: %@" = "Supprimé : %@";
 "Version %lld" = "Version %lld";
+"Version history" = "Historique des versions";
+"No versions are available." = "Aucune version n’est disponible.";
+"Version history could not be loaded." = "Impossible de charger l’historique des versions.";
+"Latest" = "Dernière";
+"Download version" = "Télécharger la version";
 "Restore" = "Restaurer";
 "Restoring…" = "Restauration…";
 "Delete permanently" = "Supprimer définitivement";

@@ -426,6 +426,11 @@
 "Nested folders: %lld · files: %lld" = "Subcarpetas: %lld · archivos: %lld";
 "Deleted: %@" = "Eliminado: %@";
 "Version %lld" = "Versión %lld";
+"Version history" = "Historial de versiones";
+"No versions are available." = "No hay versiones disponibles.";
+"Version history could not be loaded." = "No se pudo cargar el historial de versiones.";
+"Latest" = "Última";
+"Download version" = "Descargar versión";
 "Restore" = "Restaurar";
 "Restoring…" = "Restaurando…";
 "Delete permanently" = "Eliminar permanentemente";

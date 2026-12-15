@@ -426,6 +426,11 @@
 "Nested folders: %lld · files: %lld" = "Submappen: %lld · bestanden: %lld";
 "Deleted: %@" = "Verwijderd: %@";
 "Version %lld" = "Versie %lld";
+"Version history" = "Versiegeschiedenis";
+"No versions are available." = "Er zijn geen versies beschikbaar.";
+"Version history could not be loaded." = "De versiegeschiedenis kon niet worden geladen.";
+"Latest" = "Nieuwste";
+"Download version" = "Versie downloaden";
 "Restore" = "Herstellen";
 "Restoring…" = "Herstellen…";
 "Delete permanently" = "Definitief verwijderen";
