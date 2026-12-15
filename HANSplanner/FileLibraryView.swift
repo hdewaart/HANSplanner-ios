@@ -37,6 +37,14 @@ struct FileLibraryView: View {
     @State private var newFolderName = ""
     @State private var isCreatingFolder = false
     @State private var folderCreateError: String?
+    @State private var renamingFolder: PlannerMediaLibraryFolder?
+    @State private var folderRenameName = ""
+    @State private var isRenamingFolder = false
+    @State private var folderRenameError: String?
+    @State private var folderPendingDeletion: PlannerMediaLibraryFolder?
+    @State private var isDeleteFolderConfirmationPresented = false
+    @State private var isDeletingFolder = false
+    @State private var folderDeleteError: String?
     @State private var isUploadPickerPresented = false
     @State private var uploadPickerFoldersOnly = false
     @State private var isUploadProgressPresented = false
@@ -156,6 +164,45 @@ struct FileLibraryView: View {
                     }
                     .interactiveDismissDisabled(isCreatingFolder)
                 }
+                .sheet(item: $renamingFolder) { folder in
+                    NavigationStack {
+                        Form {
+                            TextField("Folder name", text: $folderRenameName)
+                                .textInputAutocapitalization(.words)
+                                .disabled(isRenamingFolder)
+                                .onChange(of: folderRenameName) { _, value in
+                                    if value.count > 120 {
+                                        folderRenameName = String(value.prefix(120))
+                                    }
+                                    folderRenameError = nil
+                                }
+                            if let folderRenameError {
+                                Text(verbatim: folderRenameError)
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                        .navigationTitle("Rename folder")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") {
+                                    renamingFolder = nil
+                                    folderRenameError = nil
+                                }
+                                .disabled(isRenamingFolder)
+                            }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button(isRenamingFolder ? "Renaming folder…" : "Save") {
+                                    Task { await renameFolder(folder) }
+                                }
+                                .disabled(isRenamingFolder || folderRenameName.trimmingCharacters(
+                                    in: .whitespacesAndNewlines
+                                ).isEmpty)
+                            }
+                        }
+                    }
+                    .interactiveDismissDisabled(isRenamingFolder)
+                }
                 .sheet(isPresented: $isUploadProgressPresented) {
                     NavigationStack {
                         VStack(alignment: .leading, spacing: 16) {
@@ -233,6 +280,33 @@ struct FileLibraryView: View {
                         realtimeRefreshID: refreshID,
                         onUpdated: { refreshID += 1 }
                     )
+                }
+                .confirmationDialog(
+                    "Delete folder",
+                    isPresented: $isDeleteFolderConfirmationPresented,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete", role: .destructive) {
+                        guard let folder = folderPendingDeletion else { return }
+                        Task { await deleteFolder(folder) }
+                    }
+                    .disabled(isDeletingFolder)
+                    Button("Cancel", role: .cancel) {
+                        folderPendingDeletion = nil
+                    }
+                } message: {
+                    Text("This also moves all nested folders and files to Recently Deleted. You can restore them later.")
+                }
+                .alert(
+                    "Could not delete folder",
+                    isPresented: Binding(
+                        get: { folderDeleteError != nil },
+                        set: { if !$0 { folderDeleteError = nil } }
+                    )
+                ) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(verbatim: folderDeleteError ?? "")
                 }
         }
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
@@ -357,41 +431,63 @@ struct FileLibraryView: View {
     }
 
     private func folderRow(_ folder: PlannerMediaLibraryFolder) -> some View {
-        Button {
-            folderID = folder.id
-            search = ""
-            submittedSearch = ""
-            page = 1
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "folder.fill")
-                    .font(.title3)
-                    .foregroundStyle(PlannerPalette.primary)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: folder.name)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if let path = folder.path, !path.isEmpty {
-                        Text(verbatim: path)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        HStack(spacing: 8) {
+            Button {
+                folderID = folder.id
+                search = ""
+                submittedSearch = ""
+                page = 1
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "folder.fill")
+                        .font(.title3)
+                        .foregroundStyle(PlannerPalette.primary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: folder.name)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
                             .lineLimit(1)
+                        if let path = folder.path, !path.isEmpty {
+                            Text(verbatim: path)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                PlannerPalette.cardFill(for: colorScheme),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
+            .buttonStyle(.plain)
+            Menu {
+                Button("Rename folder", systemImage: "pencil") {
+                    folderRenameName = folder.name
+                    folderRenameError = nil
+                    renamingFolder = folder
+                }
+                Button("Delete folder", systemImage: "trash", role: .destructive) {
+                    folderPendingDeletion = folder
+                    folderDeleteError = nil
+                    isDeleteFolderConfirmationPresented = true
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.headline)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Folder actions")
+            .disabled(isRenamingFolder || isDeletingFolder)
         }
-        .buttonStyle(.plain)
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            PlannerPalette.cardFill(for: colorScheme),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
     }
 
     private func fileRow(_ file: PlannerMediaLibraryItem) -> some View {
@@ -466,6 +562,65 @@ struct FileLibraryView: View {
             return
         } catch {
             folderCreateError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func renameFolder(_ folder: PlannerMediaLibraryFolder) async {
+        guard let companyID else {
+            folderRenameError = String(
+                localized: "The folder could not be renamed.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        isRenamingFolder = true
+        folderRenameError = nil
+        defer { isRenamingFolder = false }
+        do {
+            _ = try await api.renameMediaLibraryFolder(
+                session: session,
+                companyID: companyID,
+                folderID: folder.id,
+                name: folderRenameName
+            )
+            guard !Task.isCancelled else { return }
+            renamingFolder = nil
+            page = 1
+            refreshID += 1
+        } catch is CancellationError {
+            return
+        } catch {
+            folderRenameError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func deleteFolder(_ folder: PlannerMediaLibraryFolder) async {
+        guard let companyID else {
+            folderDeleteError = String(
+                localized: "The folder could not be deleted.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        isDeletingFolder = true
+        folderDeleteError = nil
+        defer { isDeletingFolder = false }
+        do {
+            try await api.deleteMediaLibraryFolder(
+                session: session,
+                companyID: companyID,
+                folderID: folder.id
+            )
+            guard !Task.isCancelled else { return }
+            folderPendingDeletion = nil
+            page = 1
+            refreshID += 1
+        } catch is CancellationError {
+            return
+        } catch {
+            folderDeleteError = error.localizedDescription
         }
     }
 

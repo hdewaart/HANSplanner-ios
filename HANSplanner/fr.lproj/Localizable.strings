@@ -420,6 +420,14 @@
 "New folder" = "Nouveau dossier";
 "Create folder" = "Créer un dossier";
 "Folder name" = "Nom du dossier";
+"Rename folder" = "Renommer le dossier";
+"Renaming folder…" = "Renommage du dossier…";
+"Folder actions" = "Actions du dossier";
+"The folder could not be renamed." = "Impossible de renommer le dossier.";
+"Delete folder" = "Supprimer le dossier";
+"This also moves all nested folders and files to Recently Deleted. You can restore them later." = "Les sous-dossiers et les fichiers seront également déplacés dans « Récemment supprimés ». Vous pourrez les restaurer plus tard.";
+"Could not delete folder" = "Impossible de supprimer le dossier";
+"The folder could not be deleted." = "Impossible de supprimer le dossier.";
 "Create" = "Créer";
 "Creating folder…" = "Création du dossier…";
 "Upload files" = "Téléverser des fichiers";

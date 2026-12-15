@@ -420,6 +420,14 @@
 "New folder" = "Nieuwe map";
 "Create folder" = "Map maken";
 "Folder name" = "Mapnaam";
+"Rename folder" = "Map hernoemen";
+"Renaming folder…" = "Map hernoemen…";
+"Folder actions" = "Mapacties";
+"The folder could not be renamed." = "De map kon niet worden hernoemd.";
+"Delete folder" = "Map verwijderen";
+"This also moves all nested folders and files to Recently Deleted. You can restore them later." = "Ook alle onderliggende mappen en bestanden worden verplaatst naar Onlangs verwijderd. Je kunt ze later herstellen.";
+"Could not delete folder" = "Map kon niet worden verwijderd";
+"The folder could not be deleted." = "De map kon niet worden verwijderd.";
 "Create" = "Maken";
 "Creating folder…" = "Map wordt gemaakt…";
 "Upload files" = "Bestanden uploaden";

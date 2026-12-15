@@ -420,6 +420,14 @@
 "New folder" = "Neuer Ordner";
 "Create folder" = "Ordner erstellen";
 "Folder name" = "Ordnername";
+"Rename folder" = "Ordner umbenennen";
+"Renaming folder…" = "Ordner wird umbenannt…";
+"Folder actions" = "Ordneraktionen";
+"The folder could not be renamed." = "Der Ordner konnte nicht umbenannt werden.";
+"Delete folder" = "Ordner löschen";
+"This also moves all nested folders and files to Recently Deleted. You can restore them later." = "Dabei werden auch alle Unterordner und Dateien in „Zuletzt gelöscht“ verschoben. Du kannst sie später wiederherstellen.";
+"Could not delete folder" = "Ordner konnte nicht gelöscht werden";
+"The folder could not be deleted." = "Der Ordner konnte nicht gelöscht werden.";
 "Create" = "Erstellen";
 "Creating folder…" = "Ordner wird erstellt…";
 "Upload files" = "Dateien hochladen";

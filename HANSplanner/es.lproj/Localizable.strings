@@ -420,6 +420,14 @@
 "New folder" = "Nueva carpeta";
 "Create folder" = "Crear carpeta";
 "Folder name" = "Nombre de la carpeta";
+"Rename folder" = "Renombrar carpeta";
+"Renaming folder…" = "Renombrando carpeta…";
+"Folder actions" = "Acciones de carpeta";
+"The folder could not be renamed." = "No se pudo renombrar la carpeta.";
+"Delete folder" = "Eliminar carpeta";
+"This also moves all nested folders and files to Recently Deleted. You can restore them later." = "También se moverán las subcarpetas y los archivos a Eliminados recientemente. Podrás restaurarlos más adelante.";
+"Could not delete folder" = "No se pudo eliminar la carpeta";
+"The folder could not be deleted." = "No se pudo eliminar la carpeta.";
 "Create" = "Crear";
 "Creating folder…" = "Creando carpeta…";
 "Upload files" = "Subir archivos";

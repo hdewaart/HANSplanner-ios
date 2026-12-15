@@ -1666,6 +1666,11 @@ private struct MediaLibraryFolderEnvelope: Decodable {
     let folder: PlannerMediaLibraryFolder
 }
 
+private struct MediaLibraryMutationReply: Decodable {
+    let success: Bool
+    let message: String?
+}
+
 private struct MediaLibraryUploadReply: Decodable {
     let success: Bool
     let fileUUID: String?
@@ -2561,6 +2566,46 @@ struct PlannerAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let envelope: MediaLibraryFolderEnvelope = try await perform(request)
         return envelope.folder
+    }
+
+    func renameMediaLibraryFolder(
+        session: PlannerSession,
+        companyID: Int,
+        folderID: Int,
+        name: String
+    ) async throws -> PlannerMediaLibraryFolder {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/folders/\(folderID)",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "name": name.trimmingCharacters(in: .whitespacesAndNewlines)
+        ])
+        let envelope: MediaLibraryFolderEnvelope = try await perform(request)
+        return envelope.folder
+    }
+
+    func deleteMediaLibraryFolder(
+        session: PlannerSession,
+        companyID: Int,
+        folderID: Int
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/folders/\(folderID)",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "DELETE"
+        let reply: MediaLibraryMutationReply = try await perform(request)
+        guard reply.success else {
+            throw PlannerAPIError.invalidResponse(reply.message ?? String(
+                localized: "The folder could not be deleted.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+        }
     }
 
     func startMediaLibraryUpload(
