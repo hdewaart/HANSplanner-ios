@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RelationsView: View {
     let session: PlannerSession
+    var onSelectTab: (String) -> Void = { _ in }
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -39,7 +40,17 @@ struct RelationsView: View {
                 }
                 .padding(16)
             }
-            .navigationTitle("Relations")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                PlannerAppHeader(
+                    title: Text("Relations"),
+                    company: session.activeCompany,
+                    userName: session.user?.name ?? "HANSplanner",
+                    onSelectTab: onSelectTab
+                ) {
+                    EmptyView()
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
             .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
         }
     }

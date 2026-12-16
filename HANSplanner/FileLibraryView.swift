@@ -4,17 +4,6 @@ import UniformTypeIdentifiers
 
 private let mediaLibraryUploadChunkSize = 1024 * 1024
 
-private extension View {
-    @ViewBuilder
-    func conditionalSearchable(_ isEnabled: Bool, text: Binding<String>, prompt: String) -> some View {
-        if isEnabled {
-            searchable(text: text, prompt: prompt)
-        } else {
-            self
-        }
-    }
-}
-
 private enum FileLibraryUploadError: Error {
     case cancelled
 }
@@ -181,17 +170,6 @@ private func fileLibraryIconName(for file: PlannerMediaLibraryItem) -> String {
     return "doc"
 }
 
-extension ToolbarContent {
-    @ToolbarContentBuilder
-    fileprivate func noSharedToolbarBackground() -> some ToolbarContent {
-        if #available(iOS 26.0, *) {
-            self.sharedBackgroundVisibility(.hidden)
-        } else {
-            self
-        }
-    }
-}
-
 struct FileLibraryView: View {
     let session: PlannerSession
     let isVisible: Bool
@@ -279,80 +257,60 @@ struct FileLibraryView: View {
                         fileSelectionBar
                     }
                 }
-                .navigationTitle("File Library")
-                .navigationBarTitleDisplayMode(.inline)
-                .conditionalSearchable(folderID == nil, text: $search, prompt: "Search files and folders")
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Menu {
-                            Button {
-                                onSelectTab("settings")
-                            } label: {
-                                Label("Settings", systemImage: "gearshape")
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        PlannerAppHeader(
+                            title: Text("File Library"),
+                            company: session.activeCompany,
+                            userName: session.user?.name ?? "HANSplanner",
+                            onSelectTab: onSelectTab
+                        ) {
+                            PlannerHeaderIconMenu(
+                                systemName: "plus",
+                                accessibilityLabel: "Add"
+                            ) {
+                                Button("Upload files", systemImage: "doc") {
+                                    uploadPickerFoldersOnly = false
+                                    isUploadPickerPresented = true
+                                }
+                                .disabled(isUploading)
+                                Button("Upload folder", systemImage: "folder") {
+                                    uploadPickerFoldersOnly = true
+                                    isUploadPickerPresented = true
+                                }
+                                .disabled(isUploading)
+                                Button("Create folder", systemImage: "folder.badge.plus") {
+                                    newFolderName = ""
+                                    folderCreateError = nil
+                                    isCreateFolderPresented = true
+                                }
                             }
-                            Button {
-                                onSelectTab("account")
-                            } label: {
-                                Label("Account", systemImage: "person.crop.circle")
+                            PlannerHeaderIconMenu(
+                                systemName: "ellipsis.vertical",
+                                accessibilityLabel: "More actions"
+                            ) {
+                                Button("Select files", systemImage: "checkmark.circle") {
+                                    isSelectingItems = true
+                                }
+                                .disabled(files.isEmpty)
+                                Button("Refresh", systemImage: "arrow.clockwise") {
+                                    page = 1
+                                    refreshID += 1
+                                }
+                                Button("Recently Deleted", systemImage: "trash") {
+                                    isRecentlyDeletedPresented = true
+                                }
                             }
-                        } label: {
-                            Image(systemName: "line.3.horizontal")
                         }
-                        .accessibilityLabel("Open navigation menu")
-                    }
-                    .noSharedToolbarBackground()
-                    if let company = session.activeCompany {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Text(verbatim: company.shortName.isEmpty ? company.name : company.shortName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                        if folderID == nil {
+                            PlannerInlineSearchField(prompt: "Search files and folders", text: $search)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
                         }
-                        .noSharedToolbarBackground()
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Button("Upload files", systemImage: "doc") {
-                                uploadPickerFoldersOnly = false
-                                isUploadPickerPresented = true
-                            }
-                            .disabled(isUploading)
-                            Button("Upload folder", systemImage: "folder") {
-                                uploadPickerFoldersOnly = true
-                                isUploadPickerPresented = true
-                            }
-                            .disabled(isUploading)
-                            Button("Create folder", systemImage: "folder.badge.plus") {
-                                newFolderName = ""
-                                folderCreateError = nil
-                                isCreateFolderPresented = true
-                            }
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel("Add")
-                    }
-                    .noSharedToolbarBackground()
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Button("Select files", systemImage: "checkmark.circle") {
-                                isSelectingItems = true
-                            }
-                            .disabled(files.isEmpty)
-                            Button("Refresh", systemImage: "arrow.clockwise") {
-                                page = 1
-                                refreshID += 1
-                            }
-                            Button("Recently Deleted", systemImage: "trash") {
-                                isRecentlyDeletedPresented = true
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.vertical")
-                        }
-                        .accessibilityLabel("More actions")
-                    }
-                    .noSharedToolbarBackground()
+                    .background(PlannerPalette.background(for: colorScheme))
                 }
+                .toolbar(.hidden, for: .navigationBar)
                 .sheet(isPresented: $isCreateFolderPresented) {
                     NavigationStack {
                         Form {
