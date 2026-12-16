@@ -29,12 +29,54 @@ struct PlannerAppHeader<Actions: View>: View {
     }
 }
 
+struct PlannerCompanyMenuContext {
+    var companies: [PlannerCompany] = []
+    var activeCompanyID: Int?
+    var onSelect: (PlannerCompany) -> Void = { _ in }
+}
+
+private struct PlannerCompanyMenuKey: EnvironmentKey {
+    static let defaultValue = PlannerCompanyMenuContext()
+}
+
+extension EnvironmentValues {
+    var plannerCompanyMenu: PlannerCompanyMenuContext {
+        get { self[PlannerCompanyMenuKey.self] }
+        set { self[PlannerCompanyMenuKey.self] = newValue }
+    }
+}
+
 struct PlannerAppNavigationMenu: View {
     let userName: String
     let onSelectTab: (String) -> Void
 
+    @Environment(\.plannerCompanyMenu) private var companyMenu
+
+    private var companySelection: Binding<Int> {
+        Binding(
+            get: { companyMenu.activeCompanyID ?? companyMenu.companies.first?.id ?? 0 },
+            set: { id in
+                if let company = companyMenu.companies.first(where: { $0.id == id }) {
+                    companyMenu.onSelect(company)
+                }
+            }
+        )
+    }
+
     var body: some View {
         Menu {
+            Section {
+                if companyMenu.companies.count > 1 {
+                    Picker("Company", selection: companySelection) {
+                        ForEach(companyMenu.companies) { company in
+                            Text(company.name).tag(company.id)
+                        }
+                    }
+                    .accessibilityIdentifier("calendar.navigationMenu.company")
+                }
+            } header: {
+                Text(userName)
+            }
             Section {
                 Button {
                     onSelectTab("settings")

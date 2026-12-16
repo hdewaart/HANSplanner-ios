@@ -106,7 +106,6 @@ struct ContentView: View {
                         AppSettingsView(
                             session: session,
                             onSelectTab: { selectedTab = $0 },
-                            onSelectCompany: { authStore.selectCompany($0) },
                             appearanceMode: $appearanceMode,
                             applicationLanguage: $applicationLanguage,
                             defaultCalendarPeriod: $defaultCalendarPeriod,
@@ -146,6 +145,14 @@ struct ContentView: View {
             }
         }
         .environment(\.locale, PlannerApplicationLanguage.locale(forPreference: applicationLanguage))
+        .environment(
+            \.plannerCompanyMenu,
+            PlannerCompanyMenuContext(
+                companies: authStore.session?.companies ?? [],
+                activeCompanyID: authStore.session?.activeCompany?.id,
+                onSelect: { authStore.selectCompany($0) }
+            )
+        )
         .tint(PlannerPalette.primary)
         .preferredColorScheme(preferredColorScheme)
         .onAppear(perform: normalizeFileLibrarySettings)

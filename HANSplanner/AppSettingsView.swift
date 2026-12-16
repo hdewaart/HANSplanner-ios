@@ -3,7 +3,6 @@ import SwiftUI
 struct AppSettingsView: View {
     let session: PlannerSession
     var onSelectTab: (String) -> Void = { _ in }
-    var onSelectCompany: (PlannerCompany) -> Void = { _ in }
     @Binding var appearanceMode: String
     @Binding var applicationLanguage: String
     @Binding var defaultCalendarPeriod: String
@@ -22,30 +21,9 @@ struct AppSettingsView: View {
     @State private var isLoadingResources = false
     @State private var resourcesError: String?
 
-    private var companySelection: Binding<Int> {
-        Binding(
-            get: { session.activeCompany?.id ?? session.companies.first?.id ?? 0 },
-            set: { id in
-                if let company = session.companies.first(where: { $0.id == id }) {
-                    onSelectCompany(company)
-                }
-            }
-        )
-    }
-
     var body: some View {
         NavigationStack {
             Form {
-                if session.companies.count > 1 {
-                    Section("Company") {
-                        Picker("Active company", selection: companySelection) {
-                            ForEach(session.companies) { company in
-                                Text(company.name).tag(company.id)
-                            }
-                        }
-                    }
-                }
-
                 Section {
                     NavigationLink("Calendar", destination: calendarSettings)
                     NavigationLink("File Library", destination: fileLibrarySettings)
