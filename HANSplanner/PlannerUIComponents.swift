@@ -66,6 +66,136 @@ enum PlannerPalette {
             : Color(red: 0.875, green: 0.898, blue: 0.929)
     }
 
+    static let mediaLibraryThumbnailFrameColors = [
+        color(hex: 0x0F172A),
+        color(hex: 0x1E293B),
+        color(hex: 0x334155),
+    ]
+    static let mediaLibraryThumbnailScrim = color(hex: 0x020617)
+
+    static let mediaLibraryCountPillFill = color(hex: 0xF59E0B).opacity(0.8)
+    static let mediaLibraryDurationPillFill = Color.black.opacity(0.55)
+
+    static func mediaLibraryPublicationBadgeColors(for status: String?) -> MediaLibraryCategoryBadgeColors? {
+        switch status {
+        case "published":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0x10B981).opacity(0.15),
+                content: color(hex: 0xD1FAE5),
+                border: color(hex: 0x6EE7B7).opacity(0.3)
+            )
+        case "failed":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0xEF4444).opacity(0.15),
+                content: color(hex: 0xFEE2E2),
+                border: color(hex: 0xFCA5A5).opacity(0.3)
+            )
+        default:
+            return nil
+        }
+    }
+
+    static func mediaLibraryProcessingBadgeColors(for status: String?) -> MediaLibraryCategoryBadgeColors {
+        switch status {
+        case "failed_ffmpeg", "preview_failed":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0xEF4444).opacity(0.15),
+                content: color(hex: 0xFEE2E2),
+                border: color(hex: 0xFCA5A5).opacity(0.3)
+            )
+        case "processing_ffmpeg", "preview_processing":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0x3B82F6).opacity(0.15),
+                content: color(hex: 0xDBEAFE),
+                border: color(hex: 0x93C5FD).opacity(0.3)
+            )
+        case "pending_ffmpeg", "preview_queued":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0xF59E0B).opacity(0.15),
+                content: color(hex: 0xFEF3C7),
+                border: color(hex: 0xFCD34D).opacity(0.3)
+            )
+        default:
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0x10B981).opacity(0.15),
+                content: color(hex: 0xD1FAE5),
+                border: color(hex: 0x6EE7B7).opacity(0.3)
+            )
+        }
+    }
+
+    static func mediaLibraryCategoryBadgeColors(for category: String?) -> MediaLibraryCategoryBadgeColors {
+        switch category?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .replacingOccurrences(of: "-", with: "_") {
+        case "video", "video_masters":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0xF43F5E).opacity(0.15),
+                content: color(hex: 0xFECDD3),
+                border: color(hex: 0xFB7185).opacity(0.3)
+            )
+        case "document":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0x0EA5E9).opacity(0.15),
+                content: color(hex: 0xE0F2FE),
+                border: color(hex: 0x7DD3FC).opacity(0.3)
+            )
+        case "image":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0x10B981).opacity(0.15),
+                content: color(hex: 0xA7F3D0),
+                border: color(hex: 0x34D399).opacity(0.3)
+            )
+        case "audio":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0x8B5CF6).opacity(0.15),
+                content: color(hex: 0xDDD6FE),
+                border: color(hex: 0xA78BFA).opacity(0.3)
+            )
+        case "archive":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0xF59E0B).opacity(0.15),
+                content: color(hex: 0xFEF3C7),
+                border: color(hex: 0xFCD34D).opacity(0.3)
+            )
+        case "wip":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0xF97316).opacity(0.15),
+                content: color(hex: 0xFFEDD5),
+                border: color(hex: 0xFDBA74).opacity(0.3)
+            )
+        case "offline_edit":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0x06B6D4).opacity(0.15),
+                content: color(hex: 0xCFFAFE),
+                border: color(hex: 0x67E8F9).opacity(0.3)
+            )
+        case "artwork":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0xD946EF).opacity(0.15),
+                content: color(hex: 0xFAE8FF),
+                border: color(hex: 0xF0ABFC).opacity(0.3)
+            )
+        case "print":
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0x6366F1).opacity(0.15),
+                content: color(hex: 0xE0E7FF),
+                border: color(hex: 0xA5B4FC).opacity(0.3)
+            )
+        case "folder":
+            return MediaLibraryCategoryBadgeColors(
+                fill: primary.opacity(0.2),
+                content: .white.opacity(0.8),
+                border: primary.opacity(0.4)
+            )
+        default:
+            return MediaLibraryCategoryBadgeColors(
+                fill: color(hex: 0x64748B).opacity(0.15),
+                content: color(hex: 0xF1F5F9),
+                border: color(hex: 0xCBD5E1).opacity(0.3)
+            )
+        }
+    }
+
     static func outline(for colorScheme: ColorScheme) -> Color {
         colorScheme == .dark
             ? Color(red: 0.294, green: 0.337, blue: 0.392)
@@ -110,6 +240,12 @@ enum PlannerPalette {
             blue: Double(hex & 0xFF) / 255
         )
     }
+}
+
+struct MediaLibraryCategoryBadgeColors {
+    let fill: Color
+    let content: Color
+    let border: Color
 }
 
 struct PlannerCalendarEventColors {

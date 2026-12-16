@@ -938,38 +938,88 @@ struct FileLibraryView: View {
     }
 
     private func fileRow(_ file: PlannerMediaLibraryItem) -> some View {
-        let metadata = [file.sizeHuman, file.folderPath]
+        let metadata = [
+            file.width.flatMap { width in file.height.map { "\(width)×\($0)" } },
+            file.sizeHuman
+        ]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
+        let uploadedAt = PlannerDateFormatting.displayDate(
+            file.uploadedAt,
+            locale: PlannerApplicationLanguage.currentLocale
+        )
 
         return fileRowContainer(file) {
-            HStack(spacing: 12) {
-                Image(systemName: fileLibraryIconName(for: file))
-                    .font(.title3)
-                    .foregroundStyle(PlannerPalette.primary)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: file.title)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Text(verbatim: file.downloadFilename)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            VStack(spacing: 0) {
+                FileLibraryThumbnail(
+                    file: file,
+                    api: api,
+                    session: session,
+                    companyID: companyID
+                )
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 12) {
+                        Text(verbatim: file.title)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        if let processingLabel = file.processingLabel?
+                            .trimmingCharacters(in: .whitespacesAndNewlines),
+                           !processingLabel.isEmpty {
+                            let colors = PlannerPalette.mediaLibraryProcessingBadgeColors(
+                                for: file.processingStatus
+                            )
+                            Text(verbatim: processingLabel)
+                                .textCase(.uppercase)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(colors.content)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(colors.fill, in: Capsule())
+                                .overlay {
+                                    Capsule().stroke(colors.border, lineWidth: 1)
+                                }
+                        }
+                    }
                     if !metadata.isEmpty {
                         Text(verbatim: metadata)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
+                    if let folderPath = file.folderPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !folderPath.isEmpty {
+                        Text(verbatim: folderPath)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let uploadedBy = file.uploadedBy?.trimmingCharacters(in: .whitespacesAndNewlines),
+                           !uploadedBy.isEmpty {
+                            Text(verbatim: uploadedBy)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        if let uploadedAt {
+                            Text("\(Text("Uploaded")): \(uploadedAt)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.top, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .top) {
+                        Divider()
+                    }
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 PlannerPalette.cardFill(for: colorScheme),
@@ -977,6 +1027,187 @@ struct FileLibraryView: View {
             )
         }
         .buttonStyle(.plain)
+    }
+
+    private struct FileLibraryThumbnail: View {
+        let file: PlannerMediaLibraryItem
+        let api: PlannerAPI
+        let session: PlannerSession
+        let companyID: Int?
+
+        @Environment(\.colorScheme) private var colorScheme
+        @State private var image: UIImage?
+
+        private var taskID: String {
+            "\(file.id):\(file.updatedAt ?? ""):\(companyID ?? 0)"
+        }
+
+        private func countPill(systemImage: String, count: Int) -> some View {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                Text(verbatim: count > 99 ? "99+" : "\(count)")
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(PlannerPalette.mediaLibraryCountPillFill, in: Capsule())
+        }
+
+        private var categoryLabel: String? {
+            let category = [file.displayCategory, file.mediaType]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            return category
+        }
+
+        private var localizedCategoryLabel: LocalizedStringKey? {
+            guard let categoryLabel else { return nil }
+            switch categoryLabel.lowercased() {
+            case "image": return "Images"
+            case "video": return "Videos"
+            case "video_masters": return "Video masters"
+            case "wip": return "WIP"
+            case "offline_edit": return "Offline edit"
+            case "artwork": return "Artwork"
+            case "print": return "Print"
+            case "purchase_order": return "Purchase order (PO)"
+            case "audio": return "Audio"
+            case "document": return "Documents"
+            case "archive": return "Archives"
+            case "folder", "folders": return "Folders"
+            case "other": return "Other"
+            default: return nil
+            }
+        }
+
+        var body: some View {
+            Group {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    Image(systemName: fileLibraryIconName(for: file))
+                        .font(.title3)
+                        .foregroundStyle(PlannerPalette.primary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .background(
+                LinearGradient(
+                    colors: PlannerPalette.mediaLibraryThumbnailFrameColors,
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .clipped()
+            .overlay(alignment: .topTrailing) {
+                let versionCount = file.versionsCount ?? 0
+                let commentCount = file.commentsCount ?? 0
+                if versionCount > 1 || commentCount > 0 {
+                    HStack(spacing: 6) {
+                        if versionCount > 1 {
+                            countPill(systemImage: "square.stack.3d.up", count: versionCount)
+                        }
+                        if commentCount > 0 {
+                            countPill(systemImage: "bubble.left", count: commentCount)
+                        }
+                    }
+                    .padding(12)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                HStack(alignment: .bottom, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let publicationColors = PlannerPalette.mediaLibraryPublicationBadgeColors(
+                            for: file.publicationStatus
+                        ) {
+                            Text(
+                                file.publicationStatus == "failed"
+                                    ? LocalizedStringKey("Publish failed")
+                                    : LocalizedStringKey("Published")
+                            )
+                            .textCase(.uppercase)
+                            .font(.caption2.weight(.semibold))
+                            .tracking(1)
+                            .foregroundStyle(publicationColors.content)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(publicationColors.fill, in: Capsule())
+                            .overlay {
+                                Capsule().stroke(publicationColors.border, lineWidth: 1)
+                            }
+                        }
+                        if let categoryLabel {
+                            let colors = PlannerPalette.mediaLibraryCategoryBadgeColors(
+                                for: file.displayCategory ?? file.mediaType
+                            )
+                            Group {
+                                if let localizedCategoryLabel {
+                                    Text(localizedCategoryLabel)
+                                } else {
+                                    Text(verbatim: categoryLabel)
+                                }
+                            }
+                            .textCase(.uppercase)
+                            .font(.caption2.weight(.semibold))
+                            .tracking(1)
+                            .foregroundStyle(colors.content)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(colors.fill, in: Capsule())
+                            .overlay {
+                                Capsule().stroke(colors.border, lineWidth: 1)
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if let duration = file.durationHuman?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !duration.isEmpty {
+                        Text(verbatim: duration)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(PlannerPalette.mediaLibraryDurationPillFill, in: Capsule())
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    LinearGradient(
+                        colors: [
+                            .clear,
+                            PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.55),
+                            PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.85)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            }
+            .task(id: taskID) {
+                image = nil
+                guard let companyID else { return }
+                do {
+                    let data = try await api.getMediaLibraryThumbnail(
+                        session: session,
+                        companyID: companyID,
+                        itemID: file.id
+                    )
+                    guard !Task.isCancelled else { return }
+                    image = UIImage(data: data)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    image = nil
+                }
+            }
+        }
     }
 
     @ViewBuilder

@@ -124,6 +124,7 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
     let publicationStatus: String?
     let versionsCount: Int?
     let commentsCount: Int?
+    let durationHuman: String?
 
     var title: String {
         [displayTitle, filename, originalFilename]
@@ -163,6 +164,7 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
         case publicationStatus = "publication_status"
         case versionsCount = "versions_count"
         case commentsCount = "comments_count"
+        case durationHuman = "duration_human"
     }
 
     init(from decoder: Decoder) throws {
@@ -190,6 +192,7 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
         publicationStatus = try container.decodeIfPresent(String.self, forKey: .publicationStatus)
         versionsCount = try container.decodeFlexibleIntIfPresent(forKey: .versionsCount)
         commentsCount = try container.decodeFlexibleIntIfPresent(forKey: .commentsCount)
+        durationHuman = try container.decodeIfPresent(String.self, forKey: .durationHuman)
     }
 }
 
@@ -3643,6 +3646,30 @@ struct PlannerAPI {
         }
         guard httpResponse.mimeType?.lowercased().hasPrefix("image/") == true else {
             throw PlannerAPIError.invalidResponse("This file does not have an image preview.")
+        }
+        return data
+    }
+
+    func getMediaLibraryThumbnail(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int
+    ) async throws -> Data {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/thumbnail",
+            accept: "image/*",
+            session: session,
+            companyID: companyID
+        )
+        let (data, response) = try await self.session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw PlannerAPIError.invalidResponse("The file thumbnail response was not HTTP.")
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw mediaLibraryRequestFailure(statusCode: httpResponse.statusCode, data: data)
+        }
+        guard httpResponse.mimeType?.lowercased().hasPrefix("image/") == true else {
+            throw PlannerAPIError.invalidResponse("This file does not have an image thumbnail.")
         }
         return data
     }
