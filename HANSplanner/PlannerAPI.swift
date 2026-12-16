@@ -1320,6 +1320,56 @@ private func plannerCalendarDurationMinutes(_ value: String?) -> Int {
     return Int(minutes)
 }
 
+struct PlannerCalendarOperatorChoice: Decodable, Identifiable, Hashable {
+    let value: String
+    let label: String
+
+    var id: String { value }
+}
+
+struct PlannerCalendarOperatorChoicesReply: Decodable {
+    let operators: [PlannerCalendarOperatorChoice]
+}
+
+struct PlannerCalendarProjectMediaItem: Decodable, Identifiable, Hashable {
+    let id: Int
+    let title: String
+    let extensionName: String?
+    let sizeBytes: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case displayTitle = "display_title"
+        case filename
+        case originalFilename = "original_filename"
+        case extensionName = "extension"
+        case size
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleIntIfPresent(forKey: .id) ?? 0
+        let names = [
+            try container.decodeFlexibleStringIfPresent(forKey: .displayTitle),
+            try container.decodeFlexibleStringIfPresent(forKey: .filename),
+            try container.decodeFlexibleStringIfPresent(forKey: .originalFilename)
+        ]
+        title = names.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? "File \(id)"
+        extensionName = try container.decodeFlexibleStringIfPresent(forKey: .extensionName)
+        sizeBytes = try container.decodeFlexibleIntIfPresent(forKey: .size).flatMap { $0 > 0 ? $0 : nil }
+    }
+}
+
+struct PlannerCalendarProjectMediaReply: Decodable {
+    let items: [PlannerCalendarProjectMediaItem]
+}
+
+struct PlannerCalendarEmailReply: Decodable {
+    let success: Bool?
+    let message: String?
+}
+
 struct PlannerCalendarEvent: Decodable, Identifiable {
     private struct ResourceSummary: Decodable {
         let id: Int?
@@ -1425,6 +1475,11 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
     let leadTimeMinutes: Int
     let bumperTimeMinutes: Int
     let cleanupTimeMinutes: Int
+    let projectID: Int?
+    let mailTo: String?
+    let mailCc: String?
+    let mailBcc: String?
+    let mailInfo: String?
 
     var displayTitle: String {
         [title, product, advertiser]
@@ -1471,6 +1526,11 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         case leadtime
         case bumpertime
         case cleanuptime
+        case projectID = "project_id"
+        case mailTo = "mail_to"
+        case mailCc = "mail_cc"
+        case mailBcc = "mail_bcc"
+        case mailInfo = "mail_info"
     }
 
     init(from decoder: Decoder) throws {
@@ -1529,6 +1589,31 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         cleanupTimeMinutes = plannerCalendarDurationMinutes(
             try container.decodeFlexibleStringIfPresent(forKey: .cleanuptime)
         )
+        projectID = try container.decodeFlexibleIntIfPresent(forKey: .projectID)
+        mailTo = Self.decodeMailText(container, forKey: .mailTo)
+        mailCc = Self.decodeMailText(container, forKey: .mailCc)
+        mailBcc = Self.decodeMailText(container, forKey: .mailBcc)
+        mailInfo = Self.decodeMailText(container, forKey: .mailInfo)
+    }
+
+    /// Mail fields may arrive as a plain string, a string array, or a JSON-array string.
+    private static func decodeMailText(
+        _ container: KeyedDecodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) -> String? {
+        if let text = try? container.decodeIfPresent(String.self, forKey: key) {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.hasPrefix("["),
+               let data = trimmed.data(using: .utf8),
+               let values = try? JSONSerialization.jsonObject(with: data) as? [String] {
+                return values.joined(separator: ", ")
+            }
+            return text
+        }
+        if let values = try? container.decodeIfPresent([String].self, forKey: key) {
+            return values.joined(separator: ", ")
+        }
+        return nil
     }
 
     var assignedResourceIDs: Set<Int> {
@@ -2648,6 +2733,75 @@ struct PlannerAPI {
         return try await perform(request)
     }
 
+    func getCalendarOperatorChoices(
+        session: PlannerSession,
+        companyID: Int,
+        eventID: Int,
+        startDate: String?,
+        endDate: String?
+    ) async throws -> [PlannerCalendarOperatorChoice] {
+        var queryItems: [URLQueryItem] = []
+        if let startDate { queryItems.append(URLQueryItem(name: "startDate", value: startDate)) }
+        if let endDate { queryItems.append(URLQueryItem(name: "endDate", value: endDate)) }
+        var request = URLRequest(
+            url: try makeURL(
+                path: "api/v1/planner/events/\(eventID)/jobs-for-operator/operators",
+                queryItems: queryItems
+            )
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        let reply: PlannerCalendarOperatorChoicesReply = try await perform(request)
+        return reply.operators
+    }
+
+    func getCalendarProjectMedia(
+        session: PlannerSession,
+        companyID: Int,
+        projectID: Int
+    ) async throws -> [PlannerCalendarProjectMediaItem] {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/projects/\(projectID)",
+            session: session,
+            companyID: companyID
+        )
+        let reply: PlannerCalendarProjectMediaReply = try await perform(request)
+        return reply.items
+    }
+
+    func sendCalendarEventEmail(
+        session: PlannerSession,
+        companyID: Int,
+        payload: [String: Any]
+    ) async throws -> String {
+        var request = URLRequest(url: try makeURL(path: "api/v1/planner/events/send-email"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let reply: PlannerCalendarEmailReply = try await perform(request)
+        guard reply.success == true else {
+            throw PlannerAPIError.invalidResponse(reply.message ?? String(
+                localized: "The calendar email could not be sent.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+        }
+        return reply.message ?? String(
+            localized: "The calendar email was sent.",
+            locale: PlannerApplicationLanguage.currentLocale
+        )
+    }
+
     func getCalendarNextBookingNumber(
         session: PlannerSession,
         companyID: Int
@@ -3261,7 +3415,8 @@ struct PlannerAPI {
         companyID: Int,
         fileUUIDs: [String],
         folderID: Int?,
-        folderPaths: [String] = []
+        folderPaths: [String] = [],
+        versionOf: Int? = nil
     ) async throws -> String {
         var body: [String: Any] = [
             "staged_files": fileUUIDs,
@@ -3269,6 +3424,10 @@ struct PlannerAPI {
         ]
         if let folderID {
             body["folder_id"] = folderID
+        }
+        if let versionOf {
+            body["version_of"] = versionOf
+            body["version_source"] = versionOf
         }
         if folderPaths.contains(where: { !$0.isEmpty }) {
             body["folder_paths"] = folderPaths

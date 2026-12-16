@@ -469,6 +469,8 @@ struct PlannerCalendarView: View {
                 if let event = events.first(where: { $0.id == eventID }) {
                     PlannerCalendarEventDetailsView(
                         event: event,
+                        session: session,
+                        companyID: selectedCompanyID,
                         workdayStartMinutes: calendarWorkdayStartMinutes,
                         workdayEndMinutes: calendarWorkdayEndMinutes,
                         resources: resources,
@@ -1681,6 +1683,8 @@ struct PlannerCalendarView: View {
 
 private struct PlannerCalendarEventDetailsView: View {
     let event: PlannerCalendarEvent
+    let session: PlannerSession
+    let companyID: Int?
     let workdayStartMinutes: Int?
     let workdayEndMinutes: Int?
     let resources: [PlannerCalendarResource]
@@ -1693,6 +1697,9 @@ private struct PlannerCalendarEventDetailsView: View {
 
     @Environment(\.locale) private var locale
     @Binding var isPresentingScheduleEditor: Bool
+    @State private var emailKind: PlannerCalendarEmailKind?
+    @State private var emailNotice: String?
+    private let api = PlannerAPI()
 
     var body: some View {
         ScrollView {
@@ -1761,6 +1768,31 @@ private struct PlannerCalendarEventDetailsView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .sheet(item: $emailKind) { kind in
+            if let companyID {
+                NavigationStack {
+                    PlannerCalendarEmailView(
+                        event: event,
+                        kind: kind,
+                        session: session,
+                        companyID: companyID,
+                        api: api,
+                        onSent: { message in emailNotice = message }
+                    )
+                }
+            }
+        }
+        .alert(
+            "Email",
+            isPresented: Binding(
+                get: { emailNotice != nil },
+                set: { if !$0 { emailNotice = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: emailNotice ?? "")
+        }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if event.eventType == 2 {
@@ -1769,6 +1801,17 @@ private struct PlannerCalendarEventDetailsView: View {
                 } else if [1, 3, 5].contains(event.eventType ?? -1) {
                     Button("Edit schedule", action: onEditSchedule)
                         .accessibilityIdentifier("calendar.event.editSchedule")
+                }
+                if [1, 5].contains(event.eventType ?? -1), companyID != nil {
+                    Menu {
+                        Menu("Email") {
+                            Button("Booking(s) in this Project") { emailKind = .projectBookings }
+                            Button("Job(s) for operator") { emailKind = .jobsForOperator }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.vertical")
+                    }
+                    .accessibilityLabel("Calendar actions")
                 }
                 Button("Delete", role: .destructive, action: onDelete)
                     .accessibilityIdentifier("calendar.event.delete")

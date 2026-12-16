@@ -215,6 +215,8 @@ struct FileLibraryView: View {
     @State private var isRecentlyDeletedPresented = false
     @State private var isUploadPickerPresented = false
     @State private var uploadPickerFoldersOnly = false
+    @State private var isVersionPickerPresented = false
+    @State private var versionUploadTargetID: Int?
     @State private var isUploadProgressPresented = false
     @State private var isUploading = false
     @State private var isSavingUpload = false
@@ -506,6 +508,31 @@ struct FileLibraryView: View {
                         isUploadProgressPresented = true
                     }
                 }
+                .fileImporter(
+                    isPresented: $isVersionPickerPresented,
+                    allowedContentTypes: [.item],
+                    allowsMultipleSelection: false
+                ) { result in
+                    guard let versionTarget = versionUploadTargetID else { return }
+                    versionUploadTargetID = nil
+                    switch result {
+                    case let .success(urls):
+                        guard let url = urls.first else { return }
+                        uploadFileName = String(
+                            localized: "Preparing upload…",
+                            locale: PlannerApplicationLanguage.currentLocale
+                        )
+                        uploadProgress = 0
+                        uploadError = nil
+                        isUploadProgressPresented = true
+                        Task { await uploadFiles([url], versionOf: versionTarget) }
+                    case let .failure(error):
+                        uploadFileName = ""
+                        uploadProgress = 0
+                        uploadError = error.localizedDescription
+                        isUploadProgressPresented = true
+                    }
+                }
                 .navigationDestination(for: Int.self) { itemID in
                     FileLibraryDetailsView(
                         api: api,
@@ -513,7 +540,11 @@ struct FileLibraryView: View {
                         companyID: companyID,
                         itemID: itemID,
                         realtimeRefreshID: refreshID,
-                        onUpdated: { refreshID += 1 }
+                        onUpdated: { refreshID += 1 },
+                        onUploadVersion: {
+                            versionUploadTargetID = itemID
+                            isVersionPickerPresented = true
+                        }
                     )
                 }
                 .confirmationDialog(
@@ -1308,7 +1339,7 @@ struct FileLibraryView: View {
     }
 
     @MainActor
-    private func uploadFiles(_ urls: [URL]) async {
+    private func uploadFiles(_ urls: [URL], versionOf: Int? = nil) async {
         guard let companyID else {
             uploadError = String(
                 localized: "Your account has no available company.",
@@ -1458,7 +1489,8 @@ struct FileLibraryView: View {
                 companyID: companyID,
                 fileUUIDs: uploadIDs,
                 folderID: destinationFolderID,
-                folderPaths: files.map(\.relativePath)
+                folderPaths: versionOf == nil ? files.map(\.relativePath) : [],
+                versionOf: versionOf
             )
             isSavingUpload = false
             uploadProgress = 1
@@ -2147,6 +2179,7 @@ private struct FileLibraryDetailsView: View {
     let itemID: Int
     let realtimeRefreshID: Int
     let onUpdated: () -> Void
+    let onUploadVersion: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
@@ -2238,6 +2271,9 @@ private struct FileLibraryDetailsView: View {
                                 subject: .item(file.id),
                                 isCopy: true
                             )
+                        }
+                        Button("Upload new version", systemImage: "arrow.up.doc") {
+                            onUploadVersion()
                         }
                     } label: {
                         Image(systemName: "ellipsis.vertical")
