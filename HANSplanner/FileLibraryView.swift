@@ -202,6 +202,7 @@ struct FileLibraryView: View {
     var onSelectTab: (String) -> Void = { _ in }
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @State private var search = ""
     @State private var submittedSearch = ""
     @State private var folderID: Int?
@@ -332,7 +333,7 @@ struct FileLibraryView: View {
                                 isRecentlyDeletedPresented = true
                             }
                         } label: {
-                            Image(systemName: "ellipsis")
+                            Image(systemName: "ellipsis.vertical")
                         }
                         .accessibilityLabel("More actions")
                     }
@@ -856,7 +857,7 @@ struct FileLibraryView: View {
                     )
                 }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis.vertical")
                     .font(.headline)
                     .foregroundStyle(PlannerPalette.primary)
                     .frame(width: 32, height: 32)
@@ -2086,7 +2087,7 @@ private struct FileLibraryDetailsView: View {
                             )
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis.vertical")
                     }
                     .accessibilityLabel("More actions")
                     .disabled(isSavingDetails)
