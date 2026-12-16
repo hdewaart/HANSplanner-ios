@@ -24,7 +24,7 @@ final class AuthStore: ObservableObject {
         }
         guard !ignoreStoredSession else { return }
         do {
-            session = try secureStore.load()
+            session = try secureStore.load().map(Self.applySelectedCompany)
         } catch {
             loadError = error.localizedDescription
         }
@@ -36,13 +36,49 @@ final class AuthStore: ObservableObject {
         } else {
             try secureStore.delete()
         }
-        self.session = session
+        self.session = Self.applySelectedCompany(to: session)
         loadError = nil
+    }
+
+    func selectCompany(_ company: PlannerCompany) {
+        guard let current = session, current.companies.contains(company) else { return }
+        if let user = current.user {
+            UserDefaults.standard.set(company.id, forKey: Self.activeCompanyKey(userID: user.id))
+        }
+        session = PlannerSession(
+            token: current.token,
+            tokenType: current.tokenType,
+            user: current.user,
+            companies: current.companies,
+            activeCompany: company
+        )
     }
 
     func signOut() throws {
         try secureStore.delete()
         session = nil
         loadError = nil
+    }
+
+    private static func activeCompanyKey(userID: Int) -> String {
+        "activeCompanyID.\(userID)"
+    }
+
+    private static func applySelectedCompany(to session: PlannerSession) -> PlannerSession {
+        guard let user = session.user,
+              let storedID = UserDefaults.standard.object(
+                forKey: Self.activeCompanyKey(userID: user.id)
+              ) as? Int,
+              let company = session.companies.first(where: { $0.id == storedID })
+        else {
+            return session
+        }
+        return PlannerSession(
+            token: session.token,
+            tokenType: session.tokenType,
+            user: session.user,
+            companies: session.companies,
+            activeCompany: company
+        )
     }
 }

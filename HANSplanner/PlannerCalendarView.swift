@@ -294,7 +294,6 @@ struct PlannerCalendarView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @FocusState private var isCalendarSearchFocused: Bool
-    @State private var selectedCompanyID: Int?
     @State private var selectedDate = Date()
     @State private var timelineWindowAnchor: Date?
     @State private var visibleTimelineDate: Date?
@@ -361,9 +360,10 @@ struct PlannerCalendarView: View {
         self.onSelectTab = onSelectTab
         self.isVisible = isVisible
         _period = State(initialValue: defaultPeriod)
-        _selectedCompanyID = State(
-            initialValue: session.activeCompany?.id ?? session.companies.first?.id
-        )
+    }
+
+    private var selectedCompanyID: Int? {
+        session.activeCompany?.id ?? session.companies.first?.id
     }
 
     private var selectedCompany: PlannerCompany? {
@@ -474,14 +474,8 @@ struct PlannerCalendarView: View {
                             .lineLimit(1)
                     }
                 }
-                if session.companies.count > 1 {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        companyPicker
-                    }
-                } else {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        companyHeader
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    companyHeader
                 }
             }
             .navigationDestination(for: Int.self) { eventID in
@@ -696,6 +690,10 @@ struct PlannerCalendarView: View {
             }
         }
         .onChange(of: selectedCompanyID) { _, _ in
+            events = []
+            resources = []
+            errorMessage = nil
+            resourceError = nil
             calendarSearchQuery = ""
             selectedEventID = nil
             calendarFilters = PlannerCalendarFilters()
@@ -1207,32 +1205,6 @@ struct PlannerCalendarView: View {
         guard period != newPeriod else { return }
         jumpToDate(visibleTimelineDate ?? selectedDate)
         period = newPeriod
-    }
-
-    private var companyPicker: some View {
-        Menu {
-            ForEach(session.companies) { company in
-                Button {
-                    if company.id != selectedCompanyID {
-                        events = []
-                        resources = []
-                        errorMessage = nil
-                        resourceError = nil
-                        selectedCompanyID = company.id
-                    }
-                } label: {
-                    if company.id == selectedCompanyID {
-                        Label(company.name, systemImage: "checkmark")
-                    } else {
-                        Text(company.name)
-                    }
-                }
-            }
-        } label: {
-            companyHeader
-        }
-        .accessibilityLabel("Select company")
-        .buttonStyle(.plain)
     }
 
     private var companyHeader: some View {

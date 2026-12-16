@@ -5,7 +5,6 @@ struct ClientsView: View {
     private let embeddedInNavigationStack: Bool
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var selectedCompanyID: Int?
     @State private var search = ""
     @State private var clients: [PlannerClient] = []
     @State private var isLoading = false
@@ -19,9 +18,10 @@ struct ClientsView: View {
     init(session: PlannerSession, embeddedInNavigationStack: Bool = false) {
         self.session = session
         self.embeddedInNavigationStack = embeddedInNavigationStack
-        _selectedCompanyID = State(
-            initialValue: session.activeCompany?.id ?? session.companies.first?.id
-        )
+    }
+
+    private var selectedCompanyID: Int? {
+        session.activeCompany?.id ?? session.companies.first?.id
     }
 
     private var selectedCompany: PlannerCompany? {
@@ -89,11 +89,17 @@ struct ClientsView: View {
                 .accessibilityLabel("Create client")
                 .disabled(selectedCompanyID == nil)
             }
-            if session.companies.count > 1 {
+            if let selectedCompany {
                 ToolbarItem(placement: .topBarTrailing) {
-                    companyPicker
+                    HStack(spacing: 6) {
+                        PlannerCompanyLogo(company: selectedCompany)
+                        Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
-            } else if let selectedCompany {
+            }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 6) {
                         PlannerCompanyLogo(company: selectedCompany)
@@ -146,30 +152,6 @@ struct ClientsView: View {
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
     }
 
-    private var companyPicker: some View {
-        Menu {
-            ForEach(session.companies) { company in
-                Button {
-                    selectedCompanyID = company.id
-                } label: {
-                    if selectedCompanyID == company.id {
-                        Label(company.name, systemImage: "checkmark")
-                    } else {
-                        Text(company.name)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                PlannerCompanyLogo(company: selectedCompany)
-                Image(systemName: "building.2")
-            }
-            .accessibilityLabel(
-                selectedCompany.map { Text(verbatim: $0.name) } ?? Text("Select company")
-            )
-        }
-    }
-
     @MainActor
     private func loadClients() async {
         guard let selectedCompanyID else {
@@ -201,6 +183,7 @@ private struct ClientRow: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        HStack(spacing: 12) {
         VStack(alignment: .leading, spacing: 5) {
             plannerClientNameText(client)
                 .font(.headline)
@@ -223,6 +206,11 @@ private struct ClientRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.tertiary)
         }
         .padding(.vertical, 4)
         .padding(12)

@@ -499,6 +499,13 @@
 "Delete folder" = "Eliminar carpeta";
 "This also moves all nested folders and files to Recently Deleted. You can restore them later." = "También se moverán las subcarpetas y los archivos a Eliminados recientemente. Podrás restaurarlos más adelante.";
 "Could not delete folder" = "No se pudo eliminar la carpeta";
+"Select files" = "Seleccionar archivos";
+"%lld selected" = "%lld seleccionados";
+"%lld selected files" = "%lld archivos seleccionados";
+"Delete selected files" = "Eliminar archivos seleccionados";
+"Selected files will be moved to Recently Deleted. You can restore them later." = "Los archivos seleccionados se moverán a Eliminados recientemente. Podrás restaurarlos más tarde.";
+"Could not delete files" = "No se pudieron eliminar los archivos";
+"The selected files could not be deleted." = "No se pudieron eliminar los archivos seleccionados.";
 "The folder could not be deleted." = "No se pudo eliminar la carpeta.";
 "Create" = "Crear";
 "Creating folder…" = "Creando carpeta…";

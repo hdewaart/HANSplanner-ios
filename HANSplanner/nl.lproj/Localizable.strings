@@ -499,6 +499,13 @@
 "Delete folder" = "Map verwijderen";
 "This also moves all nested folders and files to Recently Deleted. You can restore them later." = "Ook alle onderliggende mappen en bestanden worden verplaatst naar Onlangs verwijderd. Je kunt ze later herstellen.";
 "Could not delete folder" = "Map kon niet worden verwijderd";
+"Select files" = "Bestanden selecteren";
+"%lld selected" = "%lld geselecteerd";
+"%lld selected files" = "%lld geselecteerde bestanden";
+"Delete selected files" = "Geselecteerde bestanden verwijderen";
+"Selected files will be moved to Recently Deleted. You can restore them later." = "De geselecteerde bestanden worden naar Onlangs verwijderd verplaatst. Je kunt ze later herstellen.";
+"Could not delete files" = "Bestanden konden niet worden verwijderd";
+"The selected files could not be deleted." = "De geselecteerde bestanden konden niet worden verwijderd.";
 "The folder could not be deleted." = "De map kon niet worden verwijderd.";
 "Create" = "Maken";
 "Creating folder…" = "Map wordt gemaakt…";

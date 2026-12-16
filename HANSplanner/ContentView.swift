@@ -101,6 +101,7 @@ struct ContentView: View {
 
                         AppSettingsView(
                             session: session,
+                            onSelectCompany: { authStore.selectCompany($0) },
                             appearanceMode: $appearanceMode,
                             applicationLanguage: $applicationLanguage,
                             defaultCalendarPeriod: $defaultCalendarPeriod,
@@ -439,7 +440,6 @@ private struct ProjectsView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedCompanyID: Int?
     @State private var search = ""
     @State private var projects: [PlannerProject] = []
     @State private var projectPath: [Int] = []
@@ -461,9 +461,10 @@ private struct ProjectsView: View {
         self.session = session
         self.isVisible = isVisible
         self.onSignOut = onSignOut
-        _selectedCompanyID = State(
-            initialValue: session.activeCompany?.id ?? session.companies.first?.id
-        )
+    }
+
+    private var selectedCompanyID: Int? {
+        session.activeCompany?.id ?? session.companies.first?.id
     }
 
     private var selectedCompany: PlannerCompany? {
@@ -505,7 +506,7 @@ private struct ProjectsView: View {
                 }
 
                 if session.companies.count > 1 {
-                    companyPicker
+                    companyHeader
                 }
 
                 if isLoading && projects.isEmpty {
@@ -640,35 +641,19 @@ private struct ProjectsView: View {
         }
     }
 
-    private var companyPicker: some View {
-        Menu {
-            ForEach(session.companies) { company in
-                Button {
-                    selectedCompanyID = company.id
-                } label: {
-                    if selectedCompanyID == company.id {
-                        Label(company.name, systemImage: "checkmark")
-                    } else {
-                        Text(company.name)
-                    }
-                }
+    private var companyHeader: some View {
+        HStack(spacing: 6) {
+            PlannerCompanyLogo(company: selectedCompany)
+            if let selectedCompany {
+                Text(verbatim: selectedCompany.name)
+            } else {
+                Text("Select company")
             }
-        } label: {
-            HStack(spacing: 6) {
-                PlannerCompanyLogo(company: selectedCompany)
-                if let selectedCompany {
-                    Text(verbatim: selectedCompany.name)
-                } else {
-                    Text("Select company")
-                }
-            }
-            .accessibilityLabel(
-                selectedCompany.map { Text(verbatim: $0.name) } ?? Text("Select company")
-            )
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     @MainActor

@@ -247,6 +247,11 @@ struct FileLibraryView: View {
     @State private var uploadError: String?
     @State private var transferRequest: FileLibraryTransferRequest?
     @State private var transferMessage: String?
+    @State private var isSelectingItems = false
+    @State private var selectedItemIDs: Set<Int> = []
+    @State private var isBulkDeleteConfirmationPresented = false
+    @State private var isDeletingItems = false
+    @State private var bulkDeleteError: String?
 
     private let api = PlannerAPI()
 
@@ -269,6 +274,11 @@ struct FileLibraryView: View {
     var body: some View {
         NavigationStack {
             libraryContent
+                .safeAreaInset(edge: .bottom) {
+                    if isSelectingItems {
+                        fileSelectionBar
+                    }
+                }
                 .navigationTitle("File Library")
                 .navigationBarTitleDisplayMode(.inline)
                 .conditionalSearchable(folderID == nil, text: $search, prompt: "Search files and folders")
@@ -325,6 +335,10 @@ struct FileLibraryView: View {
                     .noSharedToolbarBackground()
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
+                            Button("Select files", systemImage: "checkmark.circle") {
+                                isSelectingItems = true
+                            }
+                            .disabled(files.isEmpty)
                             Button("Refresh", systemImage: "arrow.clockwise") {
                                 page = 1
                                 refreshID += 1
@@ -432,6 +446,7 @@ struct FileLibraryView: View {
                                 if let copyMessage {
                                     transferMessage = copyMessage
                                 }
+                                clearItemSelection()
                                 page = 1
                                 refreshID += 1
                             }
@@ -568,6 +583,30 @@ struct FileLibraryView: View {
                 } message: {
                     Text(verbatim: folderDeleteError ?? "")
                 }
+                .confirmationDialog(
+                    "Delete selected files",
+                    isPresented: $isBulkDeleteConfirmationPresented,
+                    titleVisibility: .visible
+                ) {
+                    Button("Delete", role: .destructive) {
+                        Task { await deleteSelectedItems() }
+                    }
+                    .disabled(isDeletingItems)
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Selected files will be moved to Recently Deleted. You can restore them later.")
+                }
+                .alert(
+                    "Could not delete files",
+                    isPresented: Binding(
+                        get: { bulkDeleteError != nil },
+                        set: { if !$0 { bulkDeleteError = nil } }
+                    )
+                ) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(verbatim: bulkDeleteError ?? "")
+                }
         }
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
         .task(id: search) {
@@ -584,6 +623,7 @@ struct FileLibraryView: View {
             }
         }
         .onChange(of: folderID) { _, newFolderID in
+            clearItemSelection()
             guard newFolderID != nil, !search.isEmpty else { return }
             search = ""
         }
@@ -912,7 +952,7 @@ struct FileLibraryView: View {
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
 
-        return NavigationLink(value: file.id) {
+        return fileRowContainer(file) {
             HStack(spacing: 12) {
                 Image(systemName: fileLibraryIconName(for: file))
                     .font(.title3)
@@ -946,6 +986,137 @@ struct FileLibraryView: View {
             )
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func fileRowContainer<Label: View>(
+        _ file: PlannerMediaLibraryItem,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        if isSelectingItems {
+            let isSelected = selectedItemIDs.contains(file.id)
+            Button {
+                toggleItemSelection(file.id)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(isSelected ? PlannerPalette.primary : .secondary)
+                    label()
+                }
+            }
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: file.id) {
+                label()
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button("Select", systemImage: "checkmark.circle") {
+                    startItemSelection(with: file.id)
+                }
+            }
+        }
+    }
+
+    private var fileSelectionBar: some View {
+        HStack(spacing: 4) {
+            Button {
+                clearItemSelection()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.headline)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Clear selection")
+            Text(verbatim: String(
+                localized: "\(selectedItemIDs.count) selected",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            Spacer(minLength: 4)
+            Button("Move") {
+                presentBulkTransfer(isCopy: false)
+            }
+            .disabled(selectedItemIDs.isEmpty || isDeletingItems)
+            Button("Copy") {
+                presentBulkTransfer(isCopy: true)
+            }
+            .disabled(selectedItemIDs.isEmpty || isDeletingItems)
+            Button("Delete", role: .destructive) {
+                isBulkDeleteConfirmationPresented = true
+            }
+            .disabled(selectedItemIDs.isEmpty || isDeletingItems)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(PlannerPalette.cardFill(for: colorScheme))
+    }
+
+    private func startItemSelection(with itemID: Int) {
+        selectedItemIDs = [itemID]
+        isSelectingItems = true
+    }
+
+    private func toggleItemSelection(_ itemID: Int) {
+        if selectedItemIDs.contains(itemID) {
+            selectedItemIDs.remove(itemID)
+        } else {
+            selectedItemIDs.insert(itemID)
+        }
+    }
+
+    private func clearItemSelection() {
+        selectedItemIDs = []
+        isSelectingItems = false
+    }
+
+    private func presentBulkTransfer(isCopy: Bool) {
+        let itemIDs = selectedItemIDs.sorted()
+        guard !itemIDs.isEmpty else { return }
+        transferRequest = FileLibraryTransferRequest(
+            name: String(
+                localized: "\(itemIDs.count) selected files",
+                locale: PlannerApplicationLanguage.currentLocale
+            ),
+            subject: .items(itemIDs),
+            isCopy: isCopy
+        )
+    }
+
+    @MainActor
+    private func deleteSelectedItems() async {
+        guard let companyID else {
+            bulkDeleteError = String(
+                localized: "The selected files could not be deleted.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        let itemIDs = selectedItemIDs.sorted()
+        guard !itemIDs.isEmpty else { return }
+        isDeletingItems = true
+        bulkDeleteError = nil
+        defer { isDeletingItems = false }
+        do {
+            try await api.deleteMediaLibraryItemsBulk(
+                session: session,
+                companyID: companyID,
+                itemIDs: itemIDs
+            )
+            guard !Task.isCancelled else { return }
+            clearItemSelection()
+            page = 1
+            refreshID += 1
+        } catch is CancellationError {
+            return
+        } catch {
+            bulkDeleteError = error.localizedDescription
+        }
     }
 
     @MainActor
@@ -1435,6 +1606,7 @@ struct FileLibraryView: View {
 private struct FileLibraryTransferRequest: Identifiable {
     enum Subject {
         case item(Int)
+        case items([Int])
         case folder(Int)
     }
 
@@ -1617,6 +1789,21 @@ private struct FileLibraryDestinationPicker: View {
         defer { isSubmitting = false }
         do {
             switch (request.subject, request.isCopy) {
+            case let (.items(itemIDs), false):
+                try await api.moveMediaLibraryItems(
+                    session: session,
+                    companyID: companyID,
+                    itemIDs: itemIDs,
+                    destinationFolderID: destinationID
+                )
+            case let (.items(itemIDs), true):
+                try await api.copyMediaLibraryItems(
+                    session: session,
+                    companyID: companyID,
+                    itemIDs: itemIDs,
+                    destinationFolderID: destinationID,
+                    copyComments: copyComments
+                )
             case let (.item(itemID), false):
                 try await api.moveMediaLibraryItems(
                     session: session,

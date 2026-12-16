@@ -1952,6 +1952,11 @@ private struct MediaLibraryMutationReply: Decodable {
     let message: String?
 }
 
+private struct MediaLibraryBulkDeleteReply: Decodable {
+    let count: Int?
+    let message: String?
+}
+
 private struct MediaLibraryUploadReply: Decodable {
     let success: Bool
     let fileUUID: String?
@@ -2972,6 +2977,29 @@ struct PlannerAPI {
         guard reply.success else {
             throw PlannerAPIError.invalidResponse(reply.message ?? String(
                 localized: "The folder could not be deleted.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+        }
+    }
+
+    /// Moves the selected items, and the version groups they belong to, to Recently Deleted.
+    func deleteMediaLibraryItemsBulk(
+        session: PlannerSession,
+        companyID: Int,
+        itemIDs: [Int]
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/bulk-delete",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "DELETE"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["item_ids": itemIDs])
+        let reply: MediaLibraryBulkDeleteReply = try await perform(request)
+        guard reply.count != nil else {
+            throw PlannerAPIError.invalidResponse(reply.message ?? String(
+                localized: "The selected files could not be deleted.",
                 locale: PlannerApplicationLanguage.currentLocale
             ))
         }

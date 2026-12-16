@@ -499,6 +499,13 @@
 "Delete folder" = "Supprimer le dossier";
 "This also moves all nested folders and files to Recently Deleted. You can restore them later." = "Les sous-dossiers et les fichiers seront également déplacés dans « Récemment supprimés ». Vous pourrez les restaurer plus tard.";
 "Could not delete folder" = "Impossible de supprimer le dossier";
+"Select files" = "Sélectionner des fichiers";
+"%lld selected" = "%lld sélectionné(s)";
+"%lld selected files" = "%lld fichiers sélectionnés";
+"Delete selected files" = "Supprimer les fichiers sélectionnés";
+"Selected files will be moved to Recently Deleted. You can restore them later." = "Les fichiers sélectionnés seront déplacés vers Supprimés récemment. Vous pourrez les restaurer plus tard.";
+"Could not delete files" = "Impossible de supprimer les fichiers";
+"The selected files could not be deleted." = "Les fichiers sélectionnés n’ont pas pu être supprimés.";
 "The folder could not be deleted." = "Impossible de supprimer le dossier.";
 "Create" = "Créer";
 "Creating folder…" = "Création du dossier…";

@@ -499,6 +499,13 @@
 "Delete folder" = "Ordner löschen";
 "This also moves all nested folders and files to Recently Deleted. You can restore them later." = "Dabei werden auch alle Unterordner und Dateien in „Zuletzt gelöscht“ verschoben. Du kannst sie später wiederherstellen.";
 "Could not delete folder" = "Ordner konnte nicht gelöscht werden";
+"Select files" = "Dateien auswählen";
+"%lld selected" = "%lld ausgewählt";
+"%lld selected files" = "%lld ausgewählte Dateien";
+"Delete selected files" = "Ausgewählte Dateien löschen";
+"Selected files will be moved to Recently Deleted. You can restore them later." = "Die ausgewählten Dateien werden nach Zuletzt gelöscht verschoben. Du kannst sie später wiederherstellen.";
+"Could not delete files" = "Dateien konnten nicht gelöscht werden";
+"The selected files could not be deleted." = "Die ausgewählten Dateien konnten nicht gelöscht werden.";
 "The folder could not be deleted." = "Der Ordner konnte nicht gelöscht werden.";
 "Create" = "Erstellen";
 "Creating folder…" = "Ordner wird erstellt…";
