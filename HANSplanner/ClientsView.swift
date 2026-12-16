@@ -287,7 +287,7 @@ private struct ClientDetailsView: View {
                         }
                         .disabled(isDeleting)
                     } label: {
-                        Image(systemName: "ellipsis")
+                        Image(systemName: "ellipsis.vertical")
                     }
                     .accessibilityLabel("Client actions")
                 }

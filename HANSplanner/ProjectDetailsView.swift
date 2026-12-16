@@ -59,7 +59,7 @@ struct ProjectDetailsView: View {
                         }
                         .disabled(isDeleting)
                     } label: {
-                        Image(systemName: "ellipsis")
+                        Image(systemName: "ellipsis.vertical")
                     }
                     .accessibilityLabel("Project actions")
                 }
