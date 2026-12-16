@@ -181,6 +181,17 @@ private func fileLibraryIconName(for file: PlannerMediaLibraryItem) -> String {
     return "doc"
 }
 
+extension ToolbarContent {
+    @ToolbarContentBuilder
+    fileprivate func noSharedToolbarBackground() -> some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            self.sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
+}
+
 struct FileLibraryView: View {
     let session: PlannerSession
     let isVisible: Bool
@@ -188,8 +199,8 @@ struct FileLibraryView: View {
     let sortByOverride: String
     let sortDirectionOverride: String
     let foldersOrderOverride: String
+    var onSelectTab: (String) -> Void = { _ in }
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @State private var search = ""
     @State private var submittedSearch = ""
@@ -233,6 +244,8 @@ struct FileLibraryView: View {
     @State private var uploadProgress = 0.0
     @State private var uploadFileName = ""
     @State private var uploadError: String?
+    @State private var transferRequest: FileLibraryTransferRequest?
+    @State private var transferMessage: String?
 
     private let api = PlannerAPI()
 
@@ -259,13 +272,32 @@ struct FileLibraryView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .conditionalSearchable(folderID == nil, text: $search, prompt: "Search files and folders")
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            Button {
+                                onSelectTab("settings")
+                            } label: {
+                                Label("Settings", systemImage: "gearshape")
+                            }
+                            Button {
+                                onSelectTab("account")
+                            } label: {
+                                Label("Account", systemImage: "person.crop.circle")
+                            }
+                        } label: {
+                            Image(systemName: "line.3.horizontal")
+                        }
+                        .accessibilityLabel("Open navigation menu")
+                    }
+                    .noSharedToolbarBackground()
                     if let company = session.activeCompany {
-                        ToolbarItem(placement: .topBarLeading) {
+                        ToolbarItem(placement: .topBarTrailing) {
                             Text(verbatim: company.shortName.isEmpty ? company.name : company.shortName)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
+                        .noSharedToolbarBackground()
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
@@ -289,6 +321,7 @@ struct FileLibraryView: View {
                         }
                         .accessibilityLabel("Add")
                     }
+                    .noSharedToolbarBackground()
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button("Refresh", systemImage: "arrow.clockwise") {
@@ -303,6 +336,7 @@ struct FileLibraryView: View {
                         }
                         .accessibilityLabel("More actions")
                     }
+                    .noSharedToolbarBackground()
                 }
                 .sheet(isPresented: $isCreateFolderPresented) {
                     NavigationStack {
@@ -385,6 +419,35 @@ struct FileLibraryView: View {
                         }
                     }
                     .interactiveDismissDisabled(isRenamingFolder)
+                }
+                .sheet(item: $transferRequest) { request in
+                    NavigationStack {
+                        FileLibraryDestinationPicker(
+                            api: api,
+                            session: session,
+                            companyID: companyID,
+                            request: request,
+                            onFinished: { copyMessage in
+                                if let copyMessage {
+                                    transferMessage = copyMessage
+                                }
+                                page = 1
+                                refreshID += 1
+                            }
+                        )
+                    }
+                    .presentationDetents([.large])
+                }
+                .alert(
+                    "Copy queued",
+                    isPresented: Binding(
+                        get: { transferMessage != nil },
+                        set: { if !$0 { transferMessage = nil } }
+                    )
+                ) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(verbatim: transferMessage ?? "")
                 }
                 .sheet(isPresented: $isRecentlyDeletedPresented) {
                     NavigationStack {
@@ -777,6 +840,30 @@ struct FileLibraryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
+            Menu {
+                Button("Move to…", systemImage: "arrow.right.doc.on.clipboard") {
+                    transferRequest = FileLibraryTransferRequest(
+                        name: folder.name,
+                        subject: .folder(folder.id),
+                        isCopy: false
+                    )
+                }
+                Button("Copy to…", systemImage: "doc.on.doc") {
+                    transferRequest = FileLibraryTransferRequest(
+                        name: folder.name,
+                        subject: .folder(folder.id),
+                        isCopy: true
+                    )
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.headline)
+                    .foregroundStyle(PlannerPalette.primary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("More actions")
+            .disabled(isRenamingFolder || isDeletingFolder)
             Button {
                 folderRenameName = folder.name
                 folderRenameError = nil
@@ -1344,6 +1431,236 @@ struct FileLibraryView: View {
 }
 
 @MainActor
+private struct FileLibraryTransferRequest: Identifiable {
+    enum Subject {
+        case item(Int)
+        case folder(Int)
+    }
+
+    let id = UUID()
+    let name: String
+    let subject: Subject
+    let isCopy: Bool
+}
+
+private struct FileLibraryDestinationRow: Identifiable {
+    let folder: PlannerMediaLibraryFolder
+    let depth: Int
+
+    var id: Int { folder.id }
+}
+
+private struct FileLibraryDestinationPicker: View {
+    let api: PlannerAPI
+    let session: PlannerSession
+    let companyID: Int?
+    let request: FileLibraryTransferRequest
+    let onFinished: (String?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var folders: [PlannerMediaLibraryFolder] = []
+    @State private var isLoading = true
+    @State private var loadError: String?
+    @State private var destinationID: Int?
+    @State private var copyComments = false
+    @State private var isSubmitting = false
+    @State private var submitError: String?
+
+    private var excludedFolderIDs: Set<Int> {
+        guard case let .folder(rootID) = request.subject else { return [] }
+        var excluded: Set<Int> = [rootID]
+        var changed = true
+        while changed {
+            changed = false
+            for folder in folders {
+                if let parentID = folder.parentID,
+                   excluded.contains(parentID),
+                   !excluded.contains(folder.id) {
+                    excluded.insert(folder.id)
+                    changed = true
+                }
+            }
+        }
+        return excluded
+    }
+
+    private var destinationRows: [FileLibraryDestinationRow] {
+        let excluded = excludedFolderIDs
+        let children = Dictionary(grouping: folders, by: \.parentID)
+        var rows: [FileLibraryDestinationRow] = []
+        func append(_ parentID: Int?, _ depth: Int) {
+            for folder in children[parentID] ?? [] where !excluded.contains(folder.id) {
+                rows.append(FileLibraryDestinationRow(folder: folder, depth: depth))
+                append(folder.id, depth + 1)
+            }
+        }
+        append(nil, 0)
+        return rows
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Text(verbatim: request.name)
+                    .font(.headline)
+                    .lineLimit(2)
+            }
+            Section {
+                if isLoading {
+                    ProgressView()
+                } else if let loadError {
+                    Text(verbatim: loadError)
+                        .foregroundStyle(.red)
+                } else {
+                    destinationButton(title: Text("File library root"), depth: 0, id: nil)
+                    ForEach(destinationRows) { row in
+                        destinationButton(
+                            title: Text(verbatim: row.folder.name),
+                            depth: row.depth,
+                            id: row.folder.id
+                        )
+                    }
+                }
+            } header: {
+                Text(LocalizedStringKey(request.isCopy ? "Copy to folder" : "Move to folder"))
+            }
+            if request.isCopy {
+                Section {
+                    Toggle("Copy comments", isOn: $copyComments)
+                        .disabled(isSubmitting)
+                }
+            }
+            if let submitError {
+                Section {
+                    Text(verbatim: submitError)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .navigationTitle(LocalizedStringKey(request.isCopy ? "Copy to folder" : "Move to folder"))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await loadFolders() }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") {
+                    dismiss()
+                }
+                .disabled(isSubmitting)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(LocalizedStringKey(request.isCopy ? "Copy" : "Move")) {
+                    Task { await submit() }
+                }
+                .disabled(isLoading || loadError != nil || isSubmitting)
+            }
+        }
+        .interactiveDismissDisabled(isSubmitting)
+    }
+
+    private func destinationButton(title: Text, depth: Int, id: Int?) -> some View {
+        Button {
+            destinationID = id
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: id == nil ? "house" : "folder.fill")
+                    .foregroundStyle(PlannerPalette.primary)
+                title
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if destinationID == id {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(PlannerPalette.primary)
+                }
+            }
+            .padding(.leading, CGFloat(depth) * 16)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isSubmitting)
+    }
+
+    @MainActor
+    private func loadFolders() async {
+        guard let companyID else {
+            loadError = String(
+                localized: "The folders could not be loaded.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            isLoading = false
+            return
+        }
+        isLoading = true
+        loadError = nil
+        defer { isLoading = false }
+        do {
+            folders = try await api.getMediaLibraryFolderTree(session: session, companyID: companyID)
+        } catch is CancellationError {
+            return
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func submit() async {
+        guard let companyID else {
+            submitError = String(
+                localized: "The file could not be moved or copied.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        isSubmitting = true
+        submitError = nil
+        defer { isSubmitting = false }
+        do {
+            switch (request.subject, request.isCopy) {
+            case let (.item(itemID), false):
+                try await api.moveMediaLibraryItems(
+                    session: session,
+                    companyID: companyID,
+                    itemIDs: [itemID],
+                    destinationFolderID: destinationID
+                )
+            case let (.folder(folderID), false):
+                try await api.moveMediaLibraryFolder(
+                    session: session,
+                    companyID: companyID,
+                    folderID: folderID,
+                    destinationFolderID: destinationID
+                )
+            case let (.item(itemID), true):
+                try await api.copyMediaLibraryItems(
+                    session: session,
+                    companyID: companyID,
+                    itemIDs: [itemID],
+                    destinationFolderID: destinationID,
+                    copyComments: copyComments
+                )
+            case let (.folder(folderID), true):
+                try await api.copyMediaLibraryFolder(
+                    session: session,
+                    companyID: companyID,
+                    folderID: folderID,
+                    destinationFolderID: destinationID,
+                    copyComments: copyComments
+                )
+            }
+            guard !Task.isCancelled else { return }
+            onFinished(request.isCopy ? String(
+                localized: "The copy has been queued and will appear shortly.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ) : nil)
+            dismiss()
+        } catch is CancellationError {
+            return
+        } catch {
+            submitError = error.localizedDescription
+        }
+    }
+}
+
 private struct FileLibraryRecentlyDeletedView: View {
     let session: PlannerSession
     let companyID: Int?
@@ -1714,6 +2031,8 @@ private struct FileLibraryDetailsView: View {
     @State private var commentPendingDeletion: PlannerMediaLibraryComment?
     @State private var commentActionError: String?
     @State private var isSavingComment = false
+    @State private var transferRequest: FileLibraryTransferRequest?
+    @State private var transferMessage: String?
 
     var body: some View {
         Group {
@@ -1745,15 +2064,31 @@ private struct FileLibraryDetailsView: View {
         .toolbar {
             if let file {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        editFilename = file.filename ?? file.downloadFilename
-                        editDescription = file.fileDescription ?? ""
-                        editError = nil
-                        isEditPresented = true
+                    Menu {
+                        Button("Edit file details", systemImage: "pencil") {
+                            editFilename = file.filename ?? file.downloadFilename
+                            editDescription = file.fileDescription ?? ""
+                            editError = nil
+                            isEditPresented = true
+                        }
+                        Button("Move to…", systemImage: "arrow.right.doc.on.clipboard") {
+                            transferRequest = FileLibraryTransferRequest(
+                                name: file.title,
+                                subject: .item(file.id),
+                                isCopy: false
+                            )
+                        }
+                        Button("Copy to…", systemImage: "doc.on.doc") {
+                            transferRequest = FileLibraryTransferRequest(
+                                name: file.title,
+                                subject: .item(file.id),
+                                isCopy: true
+                            )
+                        }
                     } label: {
-                        Image(systemName: "pencil")
+                        Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("Edit file details")
+                    .accessibilityLabel("More actions")
                     .disabled(isSavingDetails)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -1774,6 +2109,36 @@ private struct FileLibraryDetailsView: View {
         .sheet(item: $sharedFile) { sharedFile in
             FileLibraryShareSheet(url: sharedFile.url)
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $transferRequest) { request in
+            NavigationStack {
+                FileLibraryDestinationPicker(
+                    api: api,
+                    session: session,
+                    companyID: companyID,
+                    request: request,
+                    onFinished: { copyMessage in
+                        if let copyMessage {
+                            transferMessage = copyMessage
+                        } else {
+                            Task { await loadFile() }
+                        }
+                        onUpdated()
+                    }
+                )
+            }
+            .presentationDetents([.large])
+        }
+        .alert(
+            "Copy queued",
+            isPresented: Binding(
+                get: { transferMessage != nil },
+                set: { if !$0 { transferMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: transferMessage ?? "")
         }
         .sheet(isPresented: $isEditPresented) {
             NavigationStack {

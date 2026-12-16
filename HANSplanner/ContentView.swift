@@ -77,7 +77,8 @@ struct ContentView: View {
                             sortOverride: fileLibrarySort,
                             sortByOverride: fileLibraryTableSortBy,
                             sortDirectionOverride: fileLibrarySortDirection,
-                            foldersOrderOverride: fileLibraryFoldersOrder
+                            foldersOrderOverride: fileLibraryFoldersOrder,
+                            onSelectTab: { selectedTab = $0 }
                         )
                         .tabItem {
                             Label("File Library", systemImage: "doc.text")

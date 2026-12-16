@@ -1938,6 +1938,15 @@ private struct MediaLibraryFolderEnvelope: Decodable {
     let folder: PlannerMediaLibraryFolder
 }
 
+private struct MediaLibraryFolderTreeReply: Decodable {
+    let folders: [PlannerMediaLibraryFolder]
+}
+
+private struct MediaLibraryQueuedReply: Decodable {
+    let queued: Bool
+    let message: String?
+}
+
 private struct MediaLibraryMutationReply: Decodable {
     let success: Bool
     let message: String?
@@ -2966,6 +2975,133 @@ struct PlannerAPI {
                 locale: PlannerApplicationLanguage.currentLocale
             ))
         }
+    }
+
+    func getMediaLibraryFolderTree(
+        session: PlannerSession,
+        companyID: Int
+    ) async throws -> [PlannerMediaLibraryFolder] {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/folder-tree",
+            session: session,
+            companyID: companyID
+        )
+        let reply: MediaLibraryFolderTreeReply = try await perform(request)
+        return reply.folders
+    }
+
+    func moveMediaLibraryItems(
+        session: PlannerSession,
+        companyID: Int,
+        itemIDs: [Int],
+        destinationFolderID: Int?
+    ) async throws {
+        let reply: MediaLibraryMutationReply = try await postMediaLibraryTransfer(
+            path: "api/v1/media-library/move",
+            body: [
+                "item_ids": itemIDs,
+                "destination_folder_id": destinationFolderID.map { $0 as Any } ?? NSNull()
+            ],
+            session: session,
+            companyID: companyID
+        )
+        guard reply.success else {
+            throw PlannerAPIError.invalidResponse(reply.message ?? String(
+                localized: "The file could not be moved.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+        }
+    }
+
+    func moveMediaLibraryFolder(
+        session: PlannerSession,
+        companyID: Int,
+        folderID: Int,
+        destinationFolderID: Int?
+    ) async throws {
+        let reply: MediaLibraryMutationReply = try await postMediaLibraryTransfer(
+            path: "api/v1/media-library/move",
+            body: [
+                "folder_id": folderID,
+                "destination_folder_id": destinationFolderID.map { $0 as Any } ?? NSNull()
+            ],
+            session: session,
+            companyID: companyID
+        )
+        guard reply.success else {
+            throw PlannerAPIError.invalidResponse(reply.message ?? String(
+                localized: "The folder could not be moved.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+        }
+    }
+
+    /// Copies run asynchronously on the server; a successful call only means the copy was queued.
+    func copyMediaLibraryItems(
+        session: PlannerSession,
+        companyID: Int,
+        itemIDs: [Int],
+        destinationFolderID: Int?,
+        copyComments: Bool
+    ) async throws {
+        let reply: MediaLibraryQueuedReply = try await postMediaLibraryTransfer(
+            path: "api/v1/media-library/copy",
+            body: [
+                "item_ids": itemIDs,
+                "destination_folder_id": destinationFolderID.map { $0 as Any } ?? NSNull(),
+                "copy_comments": copyComments
+            ],
+            session: session,
+            companyID: companyID
+        )
+        guard reply.queued else {
+            throw PlannerAPIError.invalidResponse(reply.message ?? String(
+                localized: "The file could not be copied.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+        }
+    }
+
+    func copyMediaLibraryFolder(
+        session: PlannerSession,
+        companyID: Int,
+        folderID: Int,
+        destinationFolderID: Int?,
+        copyComments: Bool
+    ) async throws {
+        let reply: MediaLibraryQueuedReply = try await postMediaLibraryTransfer(
+            path: "api/v1/media-library/copy",
+            body: [
+                "folder_id": folderID,
+                "destination_folder_id": destinationFolderID.map { $0 as Any } ?? NSNull(),
+                "copy_comments": copyComments
+            ],
+            session: session,
+            companyID: companyID
+        )
+        guard reply.queued else {
+            throw PlannerAPIError.invalidResponse(reply.message ?? String(
+                localized: "The folder could not be copied.",
+                locale: PlannerApplicationLanguage.currentLocale
+            ))
+        }
+    }
+
+    private func postMediaLibraryTransfer<Reply: Decodable>(
+        path: String,
+        body: [String: Any],
+        session: PlannerSession,
+        companyID: Int
+    ) async throws -> Reply {
+        var request = try authenticatedMediaLibraryRequest(
+            path: path,
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return try await perform(request)
     }
 
     func startMediaLibraryUpload(
