@@ -100,16 +100,6 @@ struct ClientsView: View {
                     }
                 }
             }
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 6) {
-                        PlannerCompanyLogo(company: selectedCompany)
-                        Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-            }
         }
         .navigationDestination(for: Int.self) { clientID in
             ClientDetailsView(
@@ -265,6 +255,14 @@ private struct ClientDetailsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if client != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isEditing = true
+                    } label: {
+                        Image(systemName: "pencil")
+                    }
+                    .accessibilityLabel("Edit client")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Edit client", systemImage: "pencil") {

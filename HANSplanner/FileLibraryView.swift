@@ -2252,13 +2252,19 @@ private struct FileLibraryDetailsView: View {
         .toolbar {
             if let file {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        editFilename = file.filename ?? file.downloadFilename
+                        editDescription = file.fileDescription ?? ""
+                        editError = nil
+                        isEditPresented = true
+                    } label: {
+                        Image(systemName: "pencil")
+                    }
+                    .accessibilityLabel("Edit file details")
+                    .disabled(isSavingDetails)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Edit file details", systemImage: "pencil") {
-                            editFilename = file.filename ?? file.downloadFilename
-                            editDescription = file.fileDescription ?? ""
-                            editError = nil
-                            isEditPresented = true
-                        }
                         Button("Move to…", systemImage: "arrow.right.doc.on.clipboard") {
                             transferRequest = FileLibraryTransferRequest(
                                 name: file.title,

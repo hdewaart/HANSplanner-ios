@@ -50,6 +50,14 @@ struct ProjectDetailsView: View {
         .toolbar {
             if project != nil {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isEditing = true
+                    } label: {
+                        Image(systemName: "pencil")
+                    }
+                    .accessibilityLabel("Edit project")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Edit project", systemImage: "pencil") {
                             isEditing = true
