@@ -241,6 +241,17 @@ struct FileLibraryView: View {
         "\(companyID ?? 0):\(submittedSearch):\(folderID ?? 0):\(refreshID):\(isVisible):\(scenePhase == .active)"
     }
 
+    private var fileLibraryMoreMenu: some View {
+        PlannerHeaderIconMenu(
+            systemName: "ellipsis.vertical",
+            accessibilityLabel: "More actions"
+        ) {
+            Button("Recently Deleted", systemImage: "trash") {
+                isRecentlyDeletedPresented = true
+            }
+        }
+    }
+
     private var sortingPreferencesID: String {
         "\(sortOverride):\(sortByOverride):\(sortDirectionOverride):\(foldersOrderOverride)"
     }
@@ -285,27 +296,18 @@ struct FileLibraryView: View {
                                     isCreateFolderPresented = true
                                 }
                             }
-                            PlannerHeaderIconMenu(
-                                systemName: "ellipsis.vertical",
-                                accessibilityLabel: "More actions"
-                            ) {
-                                Button("Select files", systemImage: "checkmark.circle") {
-                                    isSelectingItems = true
-                                }
-                                .disabled(files.isEmpty)
-                                Button("Refresh", systemImage: "arrow.clockwise") {
-                                    page = 1
-                                    refreshID += 1
-                                }
-                                Button("Recently Deleted", systemImage: "trash") {
-                                    isRecentlyDeletedPresented = true
-                                }
+                            if folderID != nil {
+                                fileLibraryMoreMenu
                             }
                         }
                         if folderID == nil {
-                            PlannerInlineSearchField(prompt: "Search files and folders", text: $search)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
+                            HStack(spacing: 4) {
+                                PlannerInlineSearchField(prompt: "Search files and folders", text: $search)
+                                    .frame(maxWidth: .infinity)
+                                fileLibraryMoreMenu
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
                         }
                     }
                     .background(PlannerPalette.background(for: colorScheme))
