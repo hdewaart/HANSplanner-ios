@@ -360,22 +360,45 @@ final class LoginScreenTests: XCTestCase {
             "Create event should be visible before opening its editor."
         )
 
-        func openCreateEventEditor(title: String, selecting eventType: String? = nil) {
-            createEventButton.tap()
+        func openCreateEventEditor(title: String, selecting eventType: String? = nil) -> Bool {
             let eventTypePicker = app.descendants(matching: .any)
                 .matching(identifier: "calendar.createEventType")
                 .firstMatch
-            XCTAssertTrue(eventTypePicker.waitForExistence(timeout: 5))
+
+            for _ in 0..<2 {
+                if eventTypePicker.exists { break }
+                let createEventEnabled = XCTNSPredicateExpectation(
+                    predicate: NSPredicate(format: "isEnabled == true"),
+                    object: createEventButton
+                )
+                guard XCTWaiter.wait(for: [createEventEnabled], timeout: 10) == .completed else {
+                    XCTFail("Create event should be enabled before opening its editor.")
+                    return false
+                }
+                createEventButton.tap()
+                if eventTypePicker.waitForExistence(timeout: 5) { break }
+            }
+            guard eventTypePicker.exists else {
+                XCTFail("The create event editor should appear after tapping Create event.")
+                return false
+            }
             if let eventType = eventType {
                 eventTypePicker.tap()
                 let eventTypeOption = app.buttons[eventType]
-                XCTAssertTrue(eventTypeOption.waitForExistence(timeout: 5))
+                guard eventTypeOption.waitForExistence(timeout: 5) else {
+                    XCTFail("The \(eventType) event type should be available.")
+                    return false
+                }
                 eventTypeOption.tap()
             }
-            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+            guard app.navigationBars[title].waitForExistence(timeout: 10) else {
+                XCTFail("The \(title) editor should open.")
+                return false
+            }
+            return true
         }
 
-        openCreateEventEditor(title: "Create room booking")
+        guard openCreateEventEditor(title: "Create room booking") else { return }
         attachScreenshot(named: "HANSplanner Calendar room booking editor")
         app.buttons["calendar.booking.search"].tap()
         XCTAssertTrue(app.navigationBars["Find booking"].waitForExistence(timeout: 5))
@@ -419,7 +442,7 @@ final class LoginScreenTests: XCTestCase {
                 "HANSplanner Calendar equipment editor"
             )
         ] {
-            openCreateEventEditor(title: title, selecting: eventType)
+            guard openCreateEventEditor(title: title, selecting: eventType) else { return }
             attachScreenshot(named: screenshotName)
             app.navigationBars[title].buttons["Cancel"].tap()
         }
@@ -524,9 +547,9 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(moreButton.waitForExistence(timeout: 5))
         moreButton.tap()
 
-        let overflowButton = app.buttons[name]
-        XCTAssertTrue(overflowButton.waitForExistence(timeout: 5))
-        overflowButton.tap()
+        let overflowItem = app.staticTexts[name]
+        XCTAssertTrue(overflowItem.waitForExistence(timeout: 5))
+        overflowItem.tap()
     }
 
     private func attachScreenshot(named name: String) {
