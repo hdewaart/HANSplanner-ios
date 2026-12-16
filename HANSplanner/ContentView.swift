@@ -85,7 +85,11 @@ struct ContentView: View {
                         }
                         .tag("files")
 
-                        ProjectsView(session: session, isVisible: selectedTab == "projects") {
+                        ProjectsView(
+                            session: session,
+                            isVisible: selectedTab == "projects",
+                            onSelectTab: { selectedTab = $0 }
+                        ) {
                             try signOutFromAccount()
                         }
                         .tabItem {
@@ -93,7 +97,7 @@ struct ContentView: View {
                         }
                         .tag("projects")
 
-                        RelationsView(session: session)
+                        RelationsView(session: session, onSelectTab: { selectedTab = $0 })
                             .tabItem {
                                 Label("Relations", systemImage: "person.2")
                             }
@@ -101,6 +105,7 @@ struct ContentView: View {
 
                         AppSettingsView(
                             session: session,
+                            onSelectTab: { selectedTab = $0 },
                             onSelectCompany: { authStore.selectCompany($0) },
                             appearanceMode: $appearanceMode,
                             applicationLanguage: $applicationLanguage,
@@ -120,7 +125,7 @@ struct ContentView: View {
                         }
                         .tag("settings")
 
-                        AccountView(session: session) {
+                        AccountView(session: session, onSelectTab: { selectedTab = $0 }) {
                             try signOutFromAccount()
                         }
                         .tabItem {
@@ -437,6 +442,7 @@ private struct ProjectsView: View {
     let session: PlannerSession
     let isVisible: Bool
     let onSignOut: () throws -> Void
+    let onSelectTab: (String) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -456,10 +462,12 @@ private struct ProjectsView: View {
     init(
         session: PlannerSession,
         isVisible: Bool,
+        onSelectTab: @escaping (String) -> Void = { _ in },
         onSignOut: @escaping () throws -> Void
     ) {
         self.session = session
         self.isVisible = isVisible
+        self.onSelectTab = onSelectTab
         self.onSignOut = onSignOut
     }
 
@@ -549,38 +557,37 @@ private struct ProjectsView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .navigationTitle("Projects")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if let selectedCompany {
-                        HStack(spacing: 6) {
-                            PlannerCompanyLogo(company: selectedCompany)
-                            Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
+            .safeAreaInset(edge: .top, spacing: 0) {
+                PlannerAppHeader(
+                    title: Text("Projects"),
+                    company: selectedCompany,
+                    userName: session.user?.name ?? "HANSplanner",
+                    onSelectTab: onSelectTab
+                ) {
                     Button {
                         isCreatingProject = true
                     } label: {
                         Image(systemName: "plus")
+                            .font(.title3)
+                            .frame(width: 48, height: 48)
                     }
                     .accessibilityLabel("Create project")
                     .disabled(selectedCompanyID == nil)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") {
+                    Button {
                         do {
                             try onSignOut()
                         } catch {
                             errorMessage = error.localizedDescription
                         }
+                    } label: {
+                        Image(systemName: "rectangle.portrait.and.arrow.right")
+                            .font(.title3)
+                            .frame(width: 48, height: 48)
                     }
+                    .accessibilityLabel("Sign out")
                 }
             }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Int.self) { projectID in
                 ProjectDetailsView(
                     api: api,

@@ -40,24 +40,15 @@ struct ProjectDetailsView: View {
                 }
             }
         }
-        .navigationTitle(
-            project.map { project in
-                project.title.map { Text(verbatim: $0) }
-                    ?? Text("Project #\(String(project.projectNumber))")
-            } ?? Text("Project #\(String(projectID))")
-        )
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if project != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
+        .safeAreaInset(edge: .top, spacing: 0) {
+            AppDetailsHeader(title: headerTitle, onBack: { dismiss() }) {
+                if project != nil {
+                    AppDetailsHeaderIconButton(
+                        systemName: "pencil",
+                        accessibilityLabel: "Edit project"
+                    ) {
                         isEditing = true
-                    } label: {
-                        Image(systemName: "pencil")
                     }
-                    .accessibilityLabel("Edit project")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Edit project", systemImage: "pencil") {
                             isEditing = true
@@ -68,11 +59,15 @@ struct ProjectDetailsView: View {
                         .disabled(isDeleting)
                     } label: {
                         Image(systemName: "ellipsis.vertical")
+                            .font(.title3)
+                            .frame(width: 48, height: 48)
                     }
                     .accessibilityLabel("Project actions")
                 }
             }
+            .background(PlannerPalette.background(for: colorScheme))
         }
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $isEditing) {
             if let project {
                 NavigationStack {
@@ -115,6 +110,12 @@ struct ProjectDetailsView: View {
         .task(id: "\(companyID ?? 0):\(projectID):\(realtimeRefreshID)") {
             await loadProject()
         }
+    }
+
+    private var headerTitle: Text {
+        guard let project else { return Text("Project #\(String(projectID))") }
+        return project.title.map { Text(verbatim: $0) }
+            ?? Text("Project #\(String(project.projectNumber))")
     }
 
     @ViewBuilder

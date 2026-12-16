@@ -1,0 +1,126 @@
+import SwiftUI
+
+struct PlannerAppHeader<Actions: View>: View {
+    let title: Text
+    let company: PlannerCompany?
+    let userName: String
+    let onSelectTab: (String) -> Void
+    @ViewBuilder let actions: () -> Actions
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                PlannerAppNavigationMenu(userName: userName, onSelectTab: onSelectTab)
+                title
+                    .font(.title.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                actions()
+                PlannerCompanyHeader(company: company, fallbackName: userName)
+                    .padding(.trailing, 16)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            Divider()
+        }
+        .background(PlannerPalette.background(for: colorScheme))
+    }
+}
+
+struct PlannerAppNavigationMenu: View {
+    let userName: String
+    let onSelectTab: (String) -> Void
+
+    var body: some View {
+        Menu {
+            Section {
+                Button {
+                    onSelectTab("settings")
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                .accessibilityIdentifier("calendar.navigationMenu.settings")
+                Button {
+                    onSelectTab("account")
+                } label: {
+                    Label("Account", systemImage: "person.crop.circle")
+                }
+                .accessibilityIdentifier("calendar.navigationMenu.account")
+            } header: {
+                Text(userName)
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 24))
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+                .foregroundStyle(.primary)
+        }
+        .accessibilityLabel("Open navigation menu")
+        .accessibilityIdentifier("calendar.navigationMenu")
+    }
+}
+
+struct PlannerCompanyHeader: View {
+    let company: PlannerCompany?
+    let fallbackName: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            PlannerCompanyLogo(company: company)
+            Text(company?.name ?? fallbackName)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct PlannerHeaderIconMenu<Content: View>: View {
+    let systemName: String
+    let accessibilityLabel: LocalizedStringKey
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Menu {
+            content()
+        } label: {
+            Image(systemName: systemName)
+                .font(.title3)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+struct PlannerInlineSearchField: View {
+    let prompt: LocalizedStringKey
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField(prompt, text: $text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(10)
+        .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+    }
+}

@@ -231,6 +231,10 @@ private struct ClientDetailsView: View {
     @State private var conflictMessage = ""
     @State private var showConflictAlert = false
 
+    private var headerTitle: Text {
+        client.map(plannerClientNameText) ?? Text("Client")
+    }
+
     var body: some View {
         Group {
             if isLoading {
@@ -251,19 +255,15 @@ private struct ClientDetailsView: View {
                 }
             }
         }
-        .navigationTitle(client.map(plannerClientNameText) ?? Text("Client"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if client != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
+        .safeAreaInset(edge: .top, spacing: 0) {
+            AppDetailsHeader(title: headerTitle, onBack: { dismiss() }) {
+                if client != nil {
+                    AppDetailsHeaderIconButton(
+                        systemName: "pencil",
+                        accessibilityLabel: "Edit client"
+                    ) {
                         isEditing = true
-                    } label: {
-                        Image(systemName: "pencil")
                     }
-                    .accessibilityLabel("Edit client")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Edit client", systemImage: "pencil") {
                             isEditing = true
@@ -274,11 +274,15 @@ private struct ClientDetailsView: View {
                         .disabled(isDeleting)
                     } label: {
                         Image(systemName: "ellipsis.vertical")
+                            .font(.title3)
+                            .frame(width: 48, height: 48)
                     }
                     .accessibilityLabel("Client actions")
                 }
             }
+            .background(PlannerPalette.background(for: colorScheme))
         }
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $isEditing) {
             if let client {
                 NavigationStack {

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AccountView: View {
     let session: PlannerSession
+    var onSelectTab: (String) -> Void = { _ in }
     let onSignOut: () throws -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -125,7 +126,17 @@ struct AccountView: View {
             }
             .scrollContentBackground(.hidden)
             .background(PlannerPalette.background(for: colorScheme))
-            .navigationTitle("Account")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                PlannerAppHeader(
+                    title: Text("Account"),
+                    company: session.activeCompany ?? session.companies.first,
+                    userName: session.user?.name ?? "HANSplanner",
+                    onSelectTab: onSelectTab
+                ) {
+                    EmptyView()
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
             .task(id: session.token) {
                 accountUser = session.user
                 emailVerified = session.user?.emailVerified

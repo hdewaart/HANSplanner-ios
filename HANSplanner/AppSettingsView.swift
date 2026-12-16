@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AppSettingsView: View {
     let session: PlannerSession
+    var onSelectTab: (String) -> Void = { _ in }
     var onSelectCompany: (PlannerCompany) -> Void = { _ in }
     @Binding var appearanceMode: String
     @Binding var applicationLanguage: String
@@ -83,7 +84,17 @@ struct AppSettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(PlannerPalette.background(for: colorScheme))
-            .navigationTitle("Settings")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                PlannerAppHeader(
+                    title: Text("Settings"),
+                    company: session.activeCompany ?? session.companies.first,
+                    userName: session.user?.name ?? "HANSplanner",
+                    onSelectTab: onSelectTab
+                ) {
+                    EmptyView()
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
             .task(id: session.activeCompany?.id ?? session.companies.first?.id) {
                 await loadResources()
             }

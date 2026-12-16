@@ -461,23 +461,10 @@ struct PlannerCalendarView: View {
                         .padding(.bottom, 16)
                 }
             }
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(PlannerPalette.background(for: colorScheme), for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 12) {
-                        calendarNavigationMenu
-                        Text("Calendar")
-                            .font(.system(size: 20, weight: .semibold))
-                            .lineLimit(1)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    companyHeader
-                }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                calendarTopHeader
             }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Int.self) { eventID in
                 if let event = events.first(where: { $0.id == eventID }) {
                     PlannerCalendarEventDetailsView(
@@ -1207,46 +1194,15 @@ struct PlannerCalendarView: View {
         period = newPeriod
     }
 
-    private var companyHeader: some View {
-        HStack(spacing: 6) {
-            PlannerCompanyLogo(company: selectedCompany)
-            Text(selectedCompany?.name ?? currentUserName)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+    private var calendarTopHeader: some View {
+        PlannerAppHeader(
+            title: Text("Calendar"),
+            company: selectedCompany,
+            userName: currentUserName,
+            onSelectTab: onSelectTab
+        ) {
+            EmptyView()
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var calendarNavigationMenu: some View {
-        Menu {
-            Section {
-                Button {
-                    onSelectTab("settings")
-                } label: {
-                    Label("Settings", systemImage: "gearshape")
-                }
-                .accessibilityIdentifier("calendar.navigationMenu.settings")
-                Button {
-                    onSelectTab("account")
-                } label: {
-                    Label("Account", systemImage: "person.crop.circle")
-                }
-                .accessibilityIdentifier("calendar.navigationMenu.account")
-            } header: {
-                Text(currentUserName)
-            }
-        } label: {
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 18))
-                .frame(width: 32, height: 44)
-                .contentShape(Rectangle())
-                .foregroundStyle(.primary)
-        }
-        .accessibilityLabel("Open navigation menu")
-        .accessibilityIdentifier("calendar.navigationMenu")
-        .buttonStyle(.plain)
     }
 
     private var eventContent: some View {
