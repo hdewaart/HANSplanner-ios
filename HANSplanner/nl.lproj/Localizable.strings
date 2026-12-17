@@ -463,6 +463,8 @@
 "Published" = "Gepubliceerd";
 "Publish failed" = "Publiceren mislukt";
 "Uploaded" = "Geüpload";
+"Uploader: %@" = "Uploader: %@";
+"Uploader: Unknown" = "Uploader: onbekend";
 "Artwork" = "Artwork";
 "Print" = "Drukwerk";
 "Purchase order (PO)" = "Inkooporder (PO)";
@@ -556,6 +558,8 @@
 "The file details could not be saved." = "De bestandsgegevens konden niet worden opgeslagen.";
 "File" = "Bestand";
 "Download" = "Downloaden";
+"Download failed" = "Downloaden mislukt";
+"The file could not be downloaded." = "Het bestand kon niet worden gedownload.";
 "Preview" = "Voorbeeld";
 "No image preview is available." = "Er is geen afbeeldingsvoorbeeld beschikbaar voor dit bestand.";
 "The image preview could not be decoded." = "Het afbeeldingsvoorbeeld kon niet worden gedecodeerd.";

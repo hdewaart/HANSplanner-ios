@@ -463,6 +463,8 @@
 "Published" = "Publié";
 "Publish failed" = "Échec de la publication";
 "Uploaded" = "Téléversé";
+"Uploader: %@" = "Téléverseur : %@";
+"Uploader: Unknown" = "Téléverseur inconnu";
 "Artwork" = "Illustrations";
 "Print" = "Impression";
 "Purchase order (PO)" = "Bon de commande (BC)";
@@ -556,6 +558,8 @@
 "The file details could not be saved." = "Impossible d’enregistrer les détails du fichier.";
 "File" = "Fichier";
 "Download" = "Télécharger";
+"Download failed" = "Échec du téléchargement";
+"The file could not be downloaded." = "Le fichier n'a pas pu être téléchargé.";
 "Preview" = "Aperçu";
 "No image preview is available." = "Aucun aperçu d’image n’est disponible pour ce fichier.";
 "The image preview could not be decoded." = "Impossible de décoder l’aperçu de l’image.";

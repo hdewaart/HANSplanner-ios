@@ -2026,6 +2026,24 @@ private struct MediaLibraryFolderEnvelope: Decodable {
     let folder: PlannerMediaLibraryFolder
 }
 
+struct PlannerMediaLibraryExport: Decodable {
+    let id: Int
+    let status: String
+    let downloadURL: String?
+    let errorMessage: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case status
+        case downloadURL = "download_url"
+        case errorMessage = "error_message"
+    }
+}
+
+private struct MediaLibraryExportEnvelope: Decodable {
+    let data: PlannerMediaLibraryExport
+}
+
 private struct MediaLibraryFolderTreeReply: Decodable {
     let folders: [PlannerMediaLibraryFolder]
 }
@@ -3706,6 +3724,77 @@ struct PlannerAPI {
         )
         let destination = downloadDirectory.appendingPathComponent(
             safeFilename.isEmpty ? "file-\(itemID)" : safeFilename
+        )
+        try FileManager.default.moveItem(at: temporaryURL, to: destination)
+        return destination
+    }
+
+    /// Queues a server-side zip of the folder tree. Poll `getMediaLibraryExport` until it is ready.
+    func queueMediaLibraryFolderExport(
+        session: PlannerSession,
+        companyID: Int,
+        folderID: Int
+    ) async throws -> PlannerMediaLibraryExport {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/folders/\(folderID)/exports",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        let envelope: MediaLibraryExportEnvelope = try await perform(request)
+        return envelope.data
+    }
+
+    func getMediaLibraryExport(
+        session: PlannerSession,
+        companyID: Int,
+        exportID: Int
+    ) async throws -> PlannerMediaLibraryExport {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/exports/\(exportID)",
+            session: session,
+            companyID: companyID
+        )
+        let envelope: MediaLibraryExportEnvelope = try await perform(request)
+        return envelope.data
+    }
+
+    func downloadMediaLibraryExport(
+        session: PlannerSession,
+        companyID: Int,
+        downloadURL: String,
+        filename: String
+    ) async throws -> URL {
+        guard let url = URL(string: downloadURL) else {
+            throw PlannerAPIError.invalidResponse("The export download link is invalid.")
+        }
+        var request = URLRequest(url: url)
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        let (temporaryURL, response) = try await self.session.download(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw PlannerAPIError.invalidResponse("The export download response was not HTTP.")
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            let data = (try? Data(contentsOf: temporaryURL)) ?? Data()
+            throw mediaLibraryRequestFailure(statusCode: httpResponse.statusCode, data: data)
+        }
+
+        let suggestedFilename = httpResponse.suggestedFilename ?? filename
+        let safeFilename = URL(fileURLWithPath: suggestedFilename).lastPathComponent
+        let downloadDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HANSplannerDownloads", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: downloadDirectory,
+            withIntermediateDirectories: true
+        )
+        let destination = downloadDirectory.appendingPathComponent(
+            safeFilename.isEmpty ? "folder.zip" : safeFilename
         )
         try FileManager.default.moveItem(at: temporaryURL, to: destination)
         return destination

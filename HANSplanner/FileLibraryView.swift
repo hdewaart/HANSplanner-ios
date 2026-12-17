@@ -232,6 +232,9 @@ struct FileLibraryView: View {
     @State private var isBulkDeleteConfirmationPresented = false
     @State private var isDeletingItems = false
     @State private var bulkDeleteError: String?
+    @State private var exportingFolderID: Int?
+    @State private var folderExportShare: SharedFile?
+    @State private var folderExportError: String?
 
     private let api = PlannerAPI()
 
@@ -426,6 +429,20 @@ struct FileLibraryView: View {
                     Button("OK", role: .cancel) {}
                 } message: {
                     Text(verbatim: transferMessage ?? "")
+                }
+                .alert(
+                    "Download failed",
+                    isPresented: Binding(
+                        get: { folderExportError != nil },
+                        set: { if !$0 { folderExportError = nil } }
+                    )
+                ) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(verbatim: folderExportError ?? "")
+                }
+                .sheet(item: $folderExportShare) { shared in
+                    FileLibraryShareSheet(url: shared.url)
                 }
                 .sheet(isPresented: $isRecentlyDeletedPresented) {
                     NavigationStack {
@@ -872,7 +889,15 @@ struct FileLibraryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
+            if exportingFolderID == folder.id {
+                ProgressView()
+                    .frame(width: 32, height: 32)
+            }
             Menu {
+                Button("Download", systemImage: "arrow.down.to.line") {
+                    Task { await downloadFolder(folder) }
+                }
+                .disabled(exportingFolderID != nil)
                 Button("Move to…", systemImage: "arrow.right.doc.on.clipboard") {
                     transferRequest = FileLibraryTransferRequest(
                         name: folder.name,
@@ -889,7 +914,7 @@ struct FileLibraryView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis.vertical")
-                    .font(.headline)
+                    .font(.title3)
                     .foregroundStyle(PlannerPalette.primary)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
@@ -999,7 +1024,12 @@ struct FileLibraryView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         if let uploadedBy = file.uploadedBy?.trimmingCharacters(in: .whitespacesAndNewlines),
                            !uploadedBy.isEmpty {
-                            Text(verbatim: uploadedBy)
+                            Text("Uploader: \(uploadedBy)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        } else {
+                            Text("Uploader: Unknown")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -1342,6 +1372,64 @@ struct FileLibraryView: View {
     }
 
     @MainActor
+    @MainActor
+    private func downloadFolder(_ folder: PlannerMediaLibraryFolder) async {
+        guard let companyID else {
+            folderExportError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        exportingFolderID = folder.id
+        folderExportError = nil
+        defer { exportingFolderID = nil }
+        do {
+            let queued = try await api.queueMediaLibraryFolderExport(
+                session: session,
+                companyID: companyID,
+                folderID: folder.id
+            )
+            var export = queued
+            var attempts = 0
+            while !["ready", "failed", "canceled"].contains(export.status), attempts < 300 {
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+                export = try await api.getMediaLibraryExport(
+                    session: session,
+                    companyID: companyID,
+                    exportID: queued.id
+                )
+                attempts += 1
+            }
+            guard export.status == "ready", let downloadURL = export.downloadURL else {
+                folderExportError = String(
+                    localized: "The file could not be downloaded.",
+                    locale: PlannerApplicationLanguage.currentLocale
+                )
+                return
+            }
+            let cleanedName = folder.name
+                .components(separatedBy: CharacterSet(charactersIn: "/\\<>:\"|?*"))
+                .joined()
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let url = try await api.downloadMediaLibraryExport(
+                session: session,
+                companyID: companyID,
+                downloadURL: downloadURL,
+                filename: "\(cleanedName.isEmpty ? "folder-\(folder.id)" : cleanedName).zip"
+            )
+            guard !Task.isCancelled else { return }
+            folderExportShare = SharedFile(url: url)
+        } catch is CancellationError {
+            return
+        } catch {
+            folderExportError = String(
+                localized: "The file could not be downloaded.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+        }
+    }
+
     private func createFolder() async {
         guard let companyID else {
             folderCreateError = String(
@@ -2508,6 +2596,7 @@ private struct FileLibraryDetailsView: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis.vertical")
+                            .font(.title3)
                     }
                     .accessibilityLabel("More actions")
                     .disabled(isSavingDetails)
