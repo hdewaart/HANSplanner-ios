@@ -306,6 +306,7 @@ private struct ContactDetailsView: View {
                         .disabled(isDeleting)
                     } label: {
                         Image(systemName: "ellipsis.vertical")
+                            .font(.title3)
                     }
                     .accessibilityLabel("Contact actions")
                 }

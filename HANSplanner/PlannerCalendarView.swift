@@ -1810,6 +1810,7 @@ private struct PlannerCalendarEventDetailsView: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis.vertical")
+                            .font(.title3)
                     }
                     .accessibilityLabel("Calendar actions")
                 }
