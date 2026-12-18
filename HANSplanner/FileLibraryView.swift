@@ -253,6 +253,9 @@ struct FileLibraryView: View {
     @State private var errorMessage: String?
     @State private var isCreateFolderPresented = false
     @State private var newFolderName = ""
+    private func limitedFolderName(_ value: String) -> String {
+        value.count > 120 ? String(value.prefix(120)) : value
+    }
     @State private var isCreatingFolder = false
     @State private var folderCreateError: String?
     @State private var renamingFolder: PlannerMediaLibraryFolder?
@@ -380,9 +383,7 @@ struct FileLibraryView: View {
                                     .textInputAutocapitalization(.words)
                                     .disabled(isCreatingFolder)
                                     .onChange(of: newFolderName) { _, value in
-                                        if value.count > 120 {
-                                            newFolderName = String(value.prefix(120))
-                                        }
+                                        newFolderName = limitedFolderName(value)
                                         folderCreateError = nil
                                     }
                             }
