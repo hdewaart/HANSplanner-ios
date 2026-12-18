@@ -461,15 +461,15 @@ struct FileLibraryView: View {
 
     @ViewBuilder
     private var folderExportToastView: some View {
-        if let folderExportToast {
-            Text(verbatim: folderExportToast)
+        if let toast = folderExportToast {
+            Text(verbatim: toast)
                 .font(.subheadline)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .background(.regularMaterial, in: Capsule())
                 .padding(.bottom, 24)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .task(id: folderExportToast) {
+                .task(id: toast) {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     withAnimation { folderExportToast = nil }
                 }
