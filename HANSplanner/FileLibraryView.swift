@@ -459,6 +459,23 @@ struct FileLibraryView: View {
                 }
     }
 
+    @ViewBuilder
+    private var folderExportToastView: some View {
+        if let folderExportToast {
+            Text(verbatim: folderExportToast)
+                .font(.subheadline)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 24)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .task(id: folderExportToast) {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    withAnimation { folderExportToast = nil }
+                }
+        }
+    }
+
     private var libraryWithTransfer: some View {
         libraryWithSheets
                 .sheet(item: $transferRequest) { request in
@@ -482,7 +499,7 @@ struct FileLibraryView: View {
                 }
     }
 
-    var body: some View {
+    private var libraryRoot: some View {
         NavigationStack {
             libraryWithTransfer
                 .alert(
@@ -508,19 +525,7 @@ struct FileLibraryView: View {
                     Text(verbatim: fileCardDownloadError ?? "")
                 }
                 .overlay(alignment: .bottom) {
-                    if let folderExportToast {
-                        Text(verbatim: folderExportToast)
-                            .font(.subheadline)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(.regularMaterial, in: Capsule())
-                            .padding(.bottom, 24)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                            .task(id: folderExportToast) {
-                                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                                withAnimation { folderExportToast = nil }
-                            }
-                    }
+                    folderExportToastView
                 }
                 .animation(.easeInOut(duration: 0.2), value: folderExportToast)
                 .sheet(isPresented: $isRecentlyDeletedPresented) {
@@ -689,6 +694,10 @@ struct FileLibraryView: View {
                     Text(verbatim: bulkDeleteError ?? "")
                 }
         }
+    }
+
+    var body: some View {
+        libraryRoot
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
         .task(id: search) {
             do {
