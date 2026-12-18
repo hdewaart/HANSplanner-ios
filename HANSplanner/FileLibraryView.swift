@@ -459,8 +459,6 @@ struct FileLibraryView: View {
                 }
     }
 
-    }
-
     private var libraryWithTransfer: some View {
         libraryWithSheets
                 .sheet(item: $transferRequest) { request in
