@@ -459,9 +459,10 @@ struct FileLibraryView: View {
                 }
     }
 
-    var body: some View {
-        NavigationStack {
-            libraryWithSheets
+    }
+
+    private var libraryWithTransfer: some View {
+        libraryWithSheets
                 .sheet(item: $transferRequest) { request in
                     NavigationStack {
                         FileLibraryDestinationPicker(
@@ -481,6 +482,11 @@ struct FileLibraryView: View {
                     }
                     .presentationDetents([.large])
                 }
+    }
+
+    var body: some View {
+        NavigationStack {
+            libraryWithTransfer
                 .alert(
                     "Copy queued",
                     isPresented: isPresentedBinding($transferMessage)
