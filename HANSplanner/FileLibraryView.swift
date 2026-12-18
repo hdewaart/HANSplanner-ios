@@ -253,9 +253,6 @@ struct FileLibraryView: View {
     @State private var errorMessage: String?
     @State private var isCreateFolderPresented = false
     @State private var newFolderName = ""
-    private func limitedFolderName(_ value: String) -> String {
-        value.count > 120 ? String(value.prefix(120)) : value
-    }
     @State private var isCreatingFolder = false
     @State private var folderCreateError: String?
     @State private var renamingFolder: PlannerMediaLibraryFolder?
@@ -383,7 +380,7 @@ struct FileLibraryView: View {
                                     .textInputAutocapitalization(.words)
                                     .disabled(isCreatingFolder)
                                     .onChange(of: newFolderName) { _, value in
-                                        newFolderName = limitedFolderName(value)
+                                        newFolderName = clampedTo120(value)
                                         folderCreateError = nil
                                     }
                             }
@@ -423,9 +420,7 @@ struct FileLibraryView: View {
                                 .textInputAutocapitalization(.words)
                                 .disabled(isRenamingFolder)
                                 .onChange(of: folderRenameName) { _, value in
-                                    if value.count > 120 {
-                                        folderRenameName = String(value.prefix(120))
-                                    }
+                                    folderRenameName = clampedTo120(value)
                                     folderRenameError = nil
                                 }
                             if let folderRenameError {
@@ -2835,6 +2830,10 @@ private struct FileLibraryPermanentDeleteTarget {
     let isFolder: Bool
 }
 
+private func clampedTo120(_ value: String) -> String {
+    value.count > 120 ? String(value.prefix(120)) : value
+}
+
 private struct FileLibraryDetailsView: View {
     let api: PlannerAPI
     let session: PlannerSession
@@ -4031,7 +4030,7 @@ private struct FileLibraryEditDetailsSheet: View {
             TextField("Filename", text: $draft.filename)
                 .textInputAutocapitalization(.sentences)
                 .onChange(of: draft.filename) { _, value in
-                    if value.count > 120 { draft.filename = String(value.prefix(120)) }
+                    draft.filename = clampedTo120(value)
                 }
             TextField("Search projects", text: $projectSearch)
                 .textInputAutocapitalization(.never)
@@ -4148,7 +4147,7 @@ private struct FileLibraryEditDetailsSheet: View {
                 }
                 TextField("Approved By", text: $draft.approvedBy)
                     .onChange(of: draft.approvedBy) { _, value in
-                        if value.count > 120 { draft.approvedBy = String(value.prefix(120)) }
+                        draft.approvedBy = clampedTo120(value)
                     }
                 Text("Only used in SpotDeli.")
                     .font(.footnote)
