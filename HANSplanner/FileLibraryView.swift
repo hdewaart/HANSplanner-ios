@@ -405,9 +405,7 @@ struct FileLibraryView: View {
                                 Button(isCreatingFolder ? "Creating folder…" : "Create") {
                                     Task { await createFolder() }
                                 }
-                                .disabled(isCreatingFolder || newFolderName.trimmingCharacters(
-                                    in: .whitespacesAndNewlines
-                                ).isEmpty)
+                                .disabled(isCreatingFolder || isBlankText(newFolderName))
                             }
                         }
                     }
@@ -442,9 +440,7 @@ struct FileLibraryView: View {
                                 Button(isRenamingFolder ? "Renaming folder…" : "Save") {
                                     Task { await renameFolder(folder) }
                                 }
-                                .disabled(isRenamingFolder || folderRenameName.trimmingCharacters(
-                                    in: .whitespacesAndNewlines
-                                ).isEmpty)
+                                .disabled(isRenamingFolder || isBlankText(folderRenameName))
                             }
                         }
                     }
@@ -2832,6 +2828,10 @@ private struct FileLibraryPermanentDeleteTarget {
 
 private func clampedTo120(_ value: String) -> String {
     value.count > 120 ? String(value.prefix(120)) : value
+}
+
+private func isBlankText(_ value: String) -> Bool {
+    value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 }
 
 private struct FileLibraryDetailsView: View {
