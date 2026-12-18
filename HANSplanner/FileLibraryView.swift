@@ -395,8 +395,7 @@ struct FileLibraryView: View {
         "\(companyID ?? 0):\(isVisible):\(scenePhase == .active)"
     }
 
-    var body: some View {
-        NavigationStack {
+    private var libraryScreen: some View {
             libraryContent
                 .safeAreaInset(edge: .bottom) {
                     if isSelectingItems {
@@ -448,7 +447,11 @@ struct FileLibraryView: View {
                     .background(PlannerPalette.background(for: colorScheme))
                 }
                 .toolbar(.hidden, for: .navigationBar)
-                .sheet(isPresented: $isCreateFolderPresented) {
+    }
+
+    var body: some View {
+        NavigationStack {
+            libraryScreen                .sheet(isPresented: $isCreateFolderPresented) {
                     createFolderSheet
                 }
                 .sheet(item: $renamingFolder) { folder in
