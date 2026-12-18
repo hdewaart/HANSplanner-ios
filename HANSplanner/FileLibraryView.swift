@@ -449,14 +449,19 @@ struct FileLibraryView: View {
                 .toolbar(.hidden, for: .navigationBar)
     }
 
-    var body: some View {
-        NavigationStack {
-            libraryScreen                .sheet(isPresented: $isCreateFolderPresented) {
+    private var libraryWithSheets: some View {
+            libraryScreen
+                .sheet(isPresented: $isCreateFolderPresented) {
                     createFolderSheet
                 }
                 .sheet(item: $renamingFolder) { folder in
                     renameFolderSheet(folder)
                 }
+    }
+
+    var body: some View {
+        NavigationStack {
+            libraryWithSheets
                 .sheet(item: $transferRequest) { request in
                     NavigationStack {
                         FileLibraryDestinationPicker(
