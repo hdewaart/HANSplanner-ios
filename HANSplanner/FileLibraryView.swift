@@ -170,6 +170,57 @@ private func fileLibraryIconName(for file: PlannerMediaLibraryItem) -> String {
     return "doc"
 }
 
+private enum FileLibraryImageCache {
+    private static let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 300
+        return cache
+    }()
+
+    static func image(
+        updatedAt: String?,
+        itemID: Int,
+        companyID: Int?,
+        directURL: String? = nil,
+        api: PlannerAPI,
+        session: PlannerSession
+    ) async throws -> UIImage? {
+        guard let companyID else { return nil }
+        let key = "\(companyID):\(itemID):\(updatedAt ?? "")" as NSString
+        if let cached = images.object(forKey: key) {
+            return cached
+        }
+        if let directURL,
+           let directData = await api.getMediaLibraryPreviewURLBytes(directURL),
+           let directImage = UIImage(data: directData) {
+            images.setObject(directImage, forKey: key)
+            return directImage
+        }
+        let data = try await api.getMediaLibraryThumbnail(
+            session: session,
+            companyID: companyID,
+            itemID: itemID
+        )
+        guard let image = UIImage(data: data) else { return nil }
+        images.setObject(image, forKey: key)
+        return image
+    }
+}
+
+private func fileLibraryDateTime(_ value: String?) -> String? {
+    guard let value, !value.isEmpty else { return nil }
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    guard let date = fractional.date(from: value) ?? ISO8601DateFormatter().date(from: value) else {
+        return PlannerDateFormatting.displayDate(value, locale: PlannerApplicationLanguage.currentLocale)
+    }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.dateFormat = "dd/MM/yyyy HH:mm"
+    return formatter.string(from: date)
+}
+
 struct FileLibraryView: View {
     let session: PlannerSession
     let isVisible: Bool
@@ -234,7 +285,10 @@ struct FileLibraryView: View {
     @State private var bulkDeleteError: String?
     @State private var exportingFolderID: Int?
     @State private var folderExportShare: SharedFile?
-    @State private var folderExportError: String?
+    @State private var folderExportToast: String?
+    @State private var downloadingFileID: Int?
+    @State private var fileCardShare: SharedFile?
+    @State private var fileCardDownloadError: String?
 
     private let api = PlannerAPI()
 
@@ -430,20 +484,39 @@ struct FileLibraryView: View {
                 } message: {
                     Text(verbatim: transferMessage ?? "")
                 }
+                .sheet(item: $folderExportShare) { shared in
+                    FileLibraryShareSheet(url: shared.url)
+                }
+                .sheet(item: $fileCardShare) { shared in
+                    FileLibraryShareSheet(url: shared.url)
+                }
                 .alert(
-                    "Download failed",
+                    "Could not download file",
                     isPresented: Binding(
-                        get: { folderExportError != nil },
-                        set: { if !$0 { folderExportError = nil } }
+                        get: { fileCardDownloadError != nil },
+                        set: { if !$0 { fileCardDownloadError = nil } }
                     )
                 ) {
                     Button("OK", role: .cancel) {}
                 } message: {
-                    Text(verbatim: folderExportError ?? "")
+                    Text(verbatim: fileCardDownloadError ?? "")
                 }
-                .sheet(item: $folderExportShare) { shared in
-                    FileLibraryShareSheet(url: shared.url)
+                .overlay(alignment: .bottom) {
+                    if let folderExportToast {
+                        Text(verbatim: folderExportToast)
+                            .font(.subheadline)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(.regularMaterial, in: Capsule())
+                            .padding(.bottom, 24)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .task(id: folderExportToast) {
+                                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                                withAnimation { folderExportToast = nil }
+                            }
+                    }
                 }
+                .animation(.easeInOut(duration: 0.2), value: folderExportToast)
                 .sheet(isPresented: $isRecentlyDeletedPresented) {
                     NavigationStack {
                         FileLibraryRecentlyDeletedView(
@@ -861,98 +934,140 @@ struct FileLibraryView: View {
     }
 
     private func folderRow(_ folder: PlannerMediaLibraryFolder) -> some View {
-        HStack(spacing: 8) {
+        let countText = [
+            "\(folder.itemCount) Files",
+            folder.sizeHuman
+        ]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " • ")
+        let uploadedAt = fileLibraryDateTime(folder.uploadedAt)
+
+        return VStack(alignment: .leading, spacing: 8) {
             Button {
                 folderID = folder.id
                 search = ""
                 submittedSearch = ""
                 page = 1
             } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "folder.fill")
+                VStack(alignment: .leading, spacing: 8) {
+                    FileLibraryFolderPreview(
+                        folder: folder,
+                        api: api,
+                        session: session,
+                        companyID: companyID
+                    )
+                    Text(verbatim: folder.name)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .buttonStyle(.plain)
+            HStack(spacing: 8) {
+                Text(verbatim: countText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Menu {
+                    Button("Move to…", systemImage: "arrow.right.doc.on.clipboard") {
+                        transferRequest = FileLibraryTransferRequest(
+                            name: folder.name,
+                            subject: .folder(folder.id),
+                            isCopy: false
+                        )
+                    }
+                    Button("Copy to…", systemImage: "doc.on.doc") {
+                        transferRequest = FileLibraryTransferRequest(
+                            name: folder.name,
+                            subject: .folder(folder.id),
+                            isCopy: true
+                        )
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.vertical")
                         .font(.title3)
                         .foregroundStyle(PlannerPalette.primary)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: folder.name)
-                            .font(.headline)
-                            .foregroundStyle(.primary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("More actions")
+                .disabled(isRenamingFolder || isDeletingFolder)
+                Button(role: .destructive) {
+                    folderPendingDeletion = folder
+                    folderDeleteError = nil
+                    isDeleteFolderConfirmationPresented = true
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.headline)
+                        .foregroundStyle(.red)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete folder")
+                .disabled(isRenamingFolder || isDeletingFolder)
+            }
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let uploadedBy = folder.uploadedBy?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !uploadedBy.isEmpty {
+                        Text("Uploader: \(uploadedBy)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
-                        if let path = folder.path, !path.isEmpty {
-                            Text(verbatim: path)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
                     }
-                    Spacer(minLength: 0)
+                    if let uploadedAt {
+                        Text("Uploaded: \(uploadedAt)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-            if exportingFolderID == folder.id {
-                ProgressView()
-                    .frame(width: 32, height: 32)
-            }
-            Menu {
-                Button("Download", systemImage: "arrow.down.to.line") {
+                Button {
+                    folderRenameName = folder.name
+                    folderRenameError = nil
+                    renamingFolder = folder
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 32, height: 32)
+                }
+                .overlay {
+                    Circle().stroke(Color.primary.opacity(0.25), lineWidth: 1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Rename folder")
+                .disabled(isRenamingFolder || isDeletingFolder)
+                Button {
                     Task { await downloadFolder(folder) }
+                } label: {
+                    if exportingFolderID == folder.id {
+                        ProgressView()
+                            .tint(.primary)
+                            .frame(width: 32, height: 32)
+                    } else {
+                        Image(systemName: "square.and.arrow.down")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 32, height: 32)
+                    }
                 }
-                .disabled(exportingFolderID != nil)
-                Button("Move to…", systemImage: "arrow.right.doc.on.clipboard") {
-                    transferRequest = FileLibraryTransferRequest(
-                        name: folder.name,
-                        subject: .folder(folder.id),
-                        isCopy: false
-                    )
+                .overlay {
+                    Circle().stroke(Color.primary.opacity(0.25), lineWidth: 1)
                 }
-                Button("Copy to…", systemImage: "doc.on.doc") {
-                    transferRequest = FileLibraryTransferRequest(
-                        name: folder.name,
-                        subject: .folder(folder.id),
-                        isCopy: true
-                    )
-                }
-            } label: {
-                Image(systemName: "ellipsis.vertical")
-                    .font(.title3)
-                    .foregroundStyle(PlannerPalette.primary)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Download")
+                .disabled(
+                    exportingFolderID != nil ||
+                        isRenamingFolder ||
+                        isDeletingFolder
+                )
             }
-            .accessibilityLabel("More actions")
-            .disabled(isRenamingFolder || isDeletingFolder)
-            Button {
-                folderRenameName = folder.name
-                folderRenameError = nil
-                renamingFolder = folder
-            } label: {
-                Image(systemName: "pencil")
-                    .font(.headline)
-                    .foregroundStyle(PlannerPalette.primary)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Rename folder")
-            .disabled(isRenamingFolder || isDeletingFolder)
-            Button(role: .destructive) {
-                folderPendingDeletion = folder
-                folderDeleteError = nil
-                isDeleteFolderConfirmationPresented = true
-            } label: {
-                Image(systemName: "trash")
-                    .font(.headline)
-                    .foregroundStyle(.red)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Delete folder")
-            .disabled(isRenamingFolder || isDeletingFolder)
-            Image(systemName: "chevron.right")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .frame(width: 32, height: 32)
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -970,10 +1085,7 @@ struct FileLibraryView: View {
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
-        let uploadedAt = PlannerDateFormatting.displayDate(
-            file.uploadedAt,
-            locale: PlannerApplicationLanguage.currentLocale
-        )
+        let uploadedAt = fileLibraryDateTime(file.uploadedAt)
 
         return fileRowContainer(file) {
             VStack(spacing: 0) {
@@ -1021,42 +1133,226 @@ struct FileLibraryView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let uploadedBy = file.uploadedBy?.trimmingCharacters(in: .whitespacesAndNewlines),
-                           !uploadedBy.isEmpty {
-                            Text("Uploader: \(uploadedBy)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        } else {
-                            Text("Uploader: Unknown")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        if let uploadedAt {
-                            Text("\(Text("Uploaded")): \(uploadedAt)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    .padding(.top, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(alignment: .top) {
-                        Divider()
-                    }
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        } footer: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let uploadedBy = file.uploadedBy?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !uploadedBy.isEmpty {
+                        Text("Uploader: \(uploadedBy)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text("Uploader: Unknown")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    if let uploadedAt {
+                        Text("\(Text("Uploaded")): \(uploadedAt)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !isSelectingItems {
+                    HStack(spacing: 8) {
+                        NavigationLink {
+                            FileLibraryDetailsView(
+                                api: api,
+                                session: session,
+                                companyID: companyID,
+                                itemID: file.id,
+                                realtimeRefreshID: refreshID,
+                                onUpdated: { refreshID += 1 },
+                                onUploadVersion: {
+                                    versionUploadTargetID = file.id
+                                    isVersionPickerPresented = true
+                                }
+                            )
+                        } label: {
+                            Image(systemName: "eye")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .frame(width: 32, height: 32)
+                        }
+                        .overlay {
+                            Circle().stroke(Color.primary.opacity(0.25), lineWidth: 1)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("File details")
+
+                        Button {
+                            Task { await downloadFileFromCard(file) }
+                        } label: {
+                            if downloadingFileID == file.id {
+                                ProgressView()
+                                    .tint(.primary)
+                                    .frame(width: 32, height: 32)
+                            } else {
+                                Image(systemName: "square.and.arrow.down")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                    .frame(width: 32, height: 32)
+                            }
+                        }
+                        .overlay {
+                            Circle().stroke(Color.primary.opacity(0.25), lineWidth: 1)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Download")
+                        .disabled(downloadingFileID != nil)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 6)
+            .padding(.bottom, 14)
+            .overlay(alignment: .top) {
+                Divider().padding(.horizontal, 14)
+            }
+        }
+    }
+
+    private struct FileLibraryFolderPreview: View {
+        let folder: PlannerMediaLibraryFolder
+        let api: PlannerAPI
+        let session: PlannerSession
+        let companyID: Int?
+
+        private var previews: [PlannerMediaLibraryPreview] {
+            Array(folder.previewImages.prefix(3))
+        }
+
+        private let gap: CGFloat = 2
+
+        var body: some View {
+            ZStack(alignment: .topLeading) {
+                previewContent
+                folderBadge
+            }
+            .frame(maxWidth: .infinity)
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
             .background(
-                PlannerPalette.cardFill(for: colorScheme),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                LinearGradient(
+                    colors: PlannerPalette.mediaLibraryThumbnailFrameColors,
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .clipped()
+        }
+
+        @ViewBuilder
+        private var previewContent: some View {
+            if previews.isEmpty {
+                Image(systemName: "folder.fill")
+                    .font(.largeTitle)
+                    .foregroundStyle(PlannerPalette.primary.opacity(0.9))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                GeometryReader { proxy in
+                    previewLayout(size: proxy.size)
+                }
+            }
+        }
+
+        @ViewBuilder
+        private func previewLayout(size: CGSize) -> some View {
+            if previews.count == 1 {
+                tile(previews[0])
+                    .frame(width: size.width, height: size.height)
+            } else if previews.count == 2 {
+                HStack(spacing: gap) {
+                    tile(previews[0])
+                        .frame(width: (size.width - gap) / 2, height: size.height)
+                    tile(previews[1])
+                        .frame(width: (size.width - gap) / 2, height: size.height)
+                }
+            } else {
+                HStack(spacing: gap) {
+                    tile(previews[0])
+                        .frame(width: (size.width - gap) * 2 / 3, height: size.height)
+                    VStack(spacing: gap) {
+                        tile(previews[1])
+                            .frame(height: (size.height - gap) / 2)
+                        tile(previews[2])
+                            .frame(height: (size.height - gap) / 2)
+                    }
+                    .frame(width: (size.width - gap) / 3)
+                }
+            }
+        }
+
+        private func tile(_ preview: PlannerMediaLibraryPreview) -> some View {
+            FileLibraryPreviewTile(
+                preview: preview,
+                api: api,
+                session: session,
+                companyID: companyID
             )
         }
-        .buttonStyle(.plain)
+
+        private var folderBadge: some View {
+            let colors = PlannerPalette.mediaLibraryCategoryBadgeColors(for: "folder")
+            return Text("Folders")
+                .textCase(.uppercase)
+                .font(.caption2.weight(.semibold))
+                .tracking(1)
+                .foregroundStyle(colors.content)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(colors.fill, in: Capsule())
+                .overlay {
+                    Capsule().stroke(colors.border, lineWidth: 1)
+                }
+                .padding(12)
+        }
+    }
+
+    private struct FileLibraryPreviewTile: View {
+        let preview: PlannerMediaLibraryPreview
+        let api: PlannerAPI
+        let session: PlannerSession
+        let companyID: Int?
+
+        @State private var image: UIImage?
+
+        var body: some View {
+            Group {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .task(id: "\(preview.id):\(preview.updatedAt ?? 0):\(companyID ?? 0)") {
+                do {
+                    image = try await FileLibraryImageCache.image(
+                        updatedAt: preview.updatedAt.map { String($0) },
+                        itemID: preview.id,
+                        companyID: companyID,
+                        directURL: preview.url,
+                        api: api,
+                        session: session
+                    )
+                } catch is CancellationError {
+                    return
+                } catch {
+                    image = nil
+                }
+            }
+        }
     }
 
     private struct FileLibraryThumbnail: View {
@@ -1222,15 +1518,14 @@ struct FileLibraryView: View {
             }
             .task(id: taskID) {
                 image = nil
-                guard let companyID else { return }
                 do {
-                    let data = try await api.getMediaLibraryThumbnail(
-                        session: session,
+                    image = try await FileLibraryImageCache.image(
+                        updatedAt: file.updatedAt,
+                        itemID: file.id,
                         companyID: companyID,
-                        itemID: file.id
+                        api: api,
+                        session: session
                     )
-                    guard !Task.isCancelled else { return }
-                    image = UIImage(data: data)
                 } catch is CancellationError {
                     return
                 } catch {
@@ -1241,9 +1536,10 @@ struct FileLibraryView: View {
     }
 
     @ViewBuilder
-    private func fileRowContainer<Label: View>(
+    private func fileRowContainer<Label: View, Footer: View>(
         _ file: PlannerMediaLibraryItem,
-        @ViewBuilder label: () -> Label
+        @ViewBuilder label: () -> Label,
+        @ViewBuilder footer: () -> Footer
     ) -> some View {
         if isSelectingItems {
             let isSelected = selectedItemIDs.contains(file.id)
@@ -1254,15 +1550,30 @@ struct FileLibraryView: View {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
                         .foregroundStyle(isSelected ? PlannerPalette.primary : .secondary)
-                    label()
+                    VStack(spacing: 0) {
+                        label()
+                        footer()
+                    }
                 }
             }
             .buttonStyle(.plain)
+            .background(
+                PlannerPalette.cardFill(for: colorScheme),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
         } else {
-            NavigationLink(value: file.id) {
-                label()
+            VStack(spacing: 0) {
+                NavigationLink(value: file.id) {
+                    label()
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                footer()
             }
-            .buttonStyle(.plain)
+            .background(
+                PlannerPalette.cardFill(for: colorScheme),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
             .contextMenu {
                 Button("Select", systemImage: "checkmark.circle") {
                     startItemSelection(with: file.id)
@@ -1372,17 +1683,17 @@ struct FileLibraryView: View {
     }
 
     @MainActor
-    @MainActor
     private func downloadFolder(_ folder: PlannerMediaLibraryFolder) async {
         guard let companyID else {
-            folderExportError = String(
+            folderExportToast = String(
                 localized: "Your account has no available company.",
                 locale: PlannerApplicationLanguage.currentLocale
             )
             return
         }
+        guard exportingFolderID == nil else { return }
         exportingFolderID = folder.id
-        folderExportError = nil
+        folderExportToast = nil
         defer { exportingFolderID = nil }
         do {
             let queued = try await api.queueMediaLibraryFolderExport(
@@ -1402,7 +1713,7 @@ struct FileLibraryView: View {
                 attempts += 1
             }
             guard export.status == "ready", let downloadURL = export.downloadURL else {
-                folderExportError = String(
+                folderExportToast = String(
                     localized: "The file could not be downloaded.",
                     locale: PlannerApplicationLanguage.currentLocale
                 )
@@ -1419,14 +1730,46 @@ struct FileLibraryView: View {
                 filename: "\(cleanedName.isEmpty ? "folder-\(folder.id)" : cleanedName).zip"
             )
             guard !Task.isCancelled else { return }
+            folderExportToast = String(
+                localized: "Folder zip is ready.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
             folderExportShare = SharedFile(url: url)
         } catch is CancellationError {
             return
         } catch {
-            folderExportError = String(
+            folderExportToast = String(
                 localized: "The file could not be downloaded.",
                 locale: PlannerApplicationLanguage.currentLocale
             )
+        }
+    }
+
+    @MainActor
+    private func downloadFileFromCard(_ file: PlannerMediaLibraryItem) async {
+        guard let companyID else {
+            fileCardDownloadError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        downloadingFileID = file.id
+        fileCardDownloadError = nil
+        defer { downloadingFileID = nil }
+        do {
+            let url = try await api.downloadMediaLibraryFile(
+                session: session,
+                companyID: companyID,
+                itemID: file.id,
+                filename: file.downloadFilename
+            )
+            guard !Task.isCancelled else { return }
+            fileCardShare = SharedFile(url: url)
+        } catch is CancellationError {
+            return
+        } catch {
+            fileCardDownloadError = error.localizedDescription
         }
     }
 
@@ -2502,6 +2845,7 @@ private struct FileLibraryDetailsView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
+    @Environment(\.dismiss) private var dismiss
     @State private var file: PlannerMediaLibraryItem?
     @State private var previewImage: UIImage?
     @State private var isLoading = true
@@ -2515,10 +2859,10 @@ private struct FileLibraryDetailsView: View {
     @State private var downloadError: String?
     @State private var sharedFile: SharedFile?
     @State private var isEditPresented = false
-    @State private var editFilename = ""
-    @State private var editDescription = ""
+    @State private var editDraft = PlannerMediaLibraryEditData()
     @State private var editError: String?
     @State private var isSavingDetails = false
+    @State private var isDeletingEditedFile = false
     @State private var comments: [PlannerMediaLibraryComment] = []
     @State private var isLoadingComments = true
     @State private var commentsError: String?
@@ -2565,15 +2909,13 @@ private struct FileLibraryDetailsView: View {
             if let file {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        editFilename = file.filename ?? file.downloadFilename
-                        editDescription = file.fileDescription ?? ""
-                        editError = nil
-                        isEditPresented = true
+                        beginEditing(file)
                     } label: {
                         Image(systemName: "pencil")
+                            .font(.title3)
                     }
                     .accessibilityLabel("Edit file details")
-                    .disabled(isSavingDetails)
+                    .disabled(isSavingDetails || isDeletingEditedFile)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -2600,19 +2942,6 @@ private struct FileLibraryDetailsView: View {
                     }
                     .accessibilityLabel("More actions")
                     .disabled(isSavingDetails)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await download(file) }
-                    } label: {
-                        if isDownloading {
-                            ProgressView()
-                        } else {
-                            Image(systemName: "square.and.arrow.down")
-                        }
-                    }
-                    .accessibilityLabel("Download")
-                    .disabled(isDownloading)
                 }
             }
         }
@@ -2652,42 +2981,24 @@ private struct FileLibraryDetailsView: View {
         }
         .sheet(isPresented: $isEditPresented) {
             NavigationStack {
-                Form {
-                    TextField("File title", text: $editFilename)
-                        .textInputAutocapitalization(.sentences)
-                        .disabled(isSavingDetails)
-                    TextField("Description", text: $editDescription, axis: .vertical)
-                        .lineLimit(3...6)
-                        .disabled(isSavingDetails)
-                    if let editError {
-                        Text(verbatim: editError)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                }
-                .navigationTitle("Edit file details")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") {
-                            isEditPresented = false
-                        }
-                        .disabled(isSavingDetails)
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button {
-                            Task { await saveDetails() }
-                        } label: {
-                            if isSavingDetails {
-                                ProgressView()
-                            } else {
-                                Text("Save")
-                            }
-                        }
-                        .disabled(isSavingDetails)
-                    }
+                if let file {
+                    FileLibraryEditDetailsSheet(
+                        api: api,
+                        session: session,
+                        companyID: companyID,
+                        file: file,
+                        draft: $editDraft,
+                        error: $editError,
+                        isSaving: $isSavingDetails,
+                        isDeleting: $isDeletingEditedFile,
+                        onSave: saveDetails,
+                        onDelete: deleteEditedFile
+                    )
+                } else {
+                    ProgressView("Loading file details…")
                 }
             }
+            .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
         }
         .confirmationDialog(
             "Delete this comment?",
@@ -3294,6 +3605,12 @@ private struct FileLibraryDetailsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func beginEditing(_ file: PlannerMediaLibraryItem) {
+        editDraft = PlannerMediaLibraryEditData(file: file)
+        editError = nil
+        isEditPresented = true
+    }
+
     @MainActor
     private func saveDetails() async {
         guard let companyID, let file else {
@@ -3311,13 +3628,41 @@ private struct FileLibraryDetailsView: View {
                 session: session,
                 companyID: companyID,
                 itemID: itemID,
-                filename: editFilename,
-                description: editDescription
+                edit: editDraft
             )
             guard !Task.isCancelled else { return }
             self.file = updatedFile
             isEditPresented = false
             onUpdated()
+        } catch is CancellationError {
+            return
+        } catch {
+            editError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func deleteEditedFile() async {
+        guard let companyID else {
+            editError = String(
+                localized: "The file could not be deleted.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        isDeletingEditedFile = true
+        editError = nil
+        defer { isDeletingEditedFile = false }
+        do {
+            try await api.deleteMediaLibraryItemsBulk(
+                session: session,
+                companyID: companyID,
+                itemIDs: [itemID]
+            )
+            guard !Task.isCancelled else { return }
+            isEditPresented = false
+            onUpdated()
+            dismiss()
         } catch is CancellationError {
             return
         } catch {
@@ -3434,6 +3779,510 @@ private struct FileLibraryDetailsView: View {
             return
         } catch {
             downloadError = error.localizedDescription
+        }
+    }
+}
+
+private struct FileLibraryEditOption: Identifiable {
+    let value: String
+    let label: LocalizedStringKey
+
+    var id: String { value }
+}
+
+private struct FileLibraryEditDetailsSheet: View {
+    let api: PlannerAPI
+    let session: PlannerSession
+    let companyID: Int?
+    let file: PlannerMediaLibraryItem
+    @Binding var draft: PlannerMediaLibraryEditData
+    @Binding var error: String?
+    @Binding var isSaving: Bool
+    @Binding var isDeleting: Bool
+    let onSave: () async -> Void
+    let onDelete: () async -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var activeTab = 0
+    @State private var relationTab = 0
+    @State private var projectSearch = ""
+    @State private var relationSearch = ""
+    @State private var projects: [PlannerProject] = []
+    @State private var relations: [PlannerMediaLibraryRelation] = []
+    @State private var selectorError: String?
+    @State private var pendingProjectDetails: PlannerProjectDetails?
+    @State private var showProjectCopyConfirmation = false
+    @State private var showDeleteConfirmation = false
+
+    private let categories: [FileLibraryEditOption] = [
+        .init(value: "video_masters", label: "Video masters"),
+        .init(value: "video", label: "Videos"),
+        .init(value: "image", label: "Images"),
+        .init(value: "audio", label: "Audio"),
+        .init(value: "document", label: "Documents"),
+        .init(value: "archive", label: "Archives"),
+        .init(value: "wip", label: "WIP"),
+        .init(value: "offline_edit", label: "Offline edit"),
+        .init(value: "artwork", label: "Artwork"),
+        .init(value: "print", label: "Print"),
+        .init(value: "purchase_order", label: "Purchase order (PO)"),
+        .init(value: "other", label: "Other")
+    ]
+
+    private let contents: [FileLibraryEditOption] = [
+        .init(value: "", label: "Not set"),
+        .init(value: "generic", label: "Generic"),
+        .init(value: "master", label: "Master"),
+        .init(value: "olv", label: "OLV (online version)"),
+        .init(value: "tvc", label: "TVC Content (TV commercial)")
+    ]
+
+    private let statuses: [FileLibraryEditOption] = [
+        .init(value: "", label: "Not set"),
+        .init(value: "waiting_for_approval", label: "Waiting for approval"),
+        .init(value: "rejected", label: "Rejected"),
+        .init(value: "approved", label: "Approved")
+    ]
+
+    private var relationName: String {
+        switch relationTab {
+        case 0: draft.accountName
+        case 1: draft.agencyName
+        default: draft.productionCompanyName
+        }
+    }
+
+    private var contentOptions: [FileLibraryEditOption] {
+        guard !draft.content.isEmpty, !contents.contains(where: { $0.value == draft.content }) else {
+            return contents
+        }
+        return contents + [FileLibraryEditOption(
+            value: draft.content,
+            label: LocalizedStringKey(draft.content)
+        )]
+    }
+
+    private var statusOptions: [FileLibraryEditOption] {
+        guard !draft.status.isEmpty, !statuses.contains(where: { $0.value == draft.status }) else {
+            return statuses
+        }
+        return statuses + [FileLibraryEditOption(
+            value: draft.status,
+            label: LocalizedStringKey(draft.status)
+        )]
+    }
+
+    var body: some View {
+        Form {
+            Picker("Editor tab", selection: $activeTab) {
+                Text("Details").tag(0)
+                Text("File information").tag(1)
+                Text("Derivatives").tag(2)
+            }
+            .pickerStyle(.segmented)
+            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+
+            if activeTab == 0 {
+                detailsForm
+            } else if activeTab == 1 {
+                Section("File information") {
+                    if file.fileInformation.isEmpty {
+                        Text("No file information is available.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(file.fileInformation) { row in
+                            if row.isSection {
+                                Text(row.label)
+                                    .font(.headline)
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.leading, CGFloat(row.depth) * 12)
+                            } else {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(row.label)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text(row.value)
+                                        .font(.body)
+                                        .textSelection(.enabled)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(.leading, CGFloat(row.depth) * 12)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Section("Derivatives") {
+                    if file.derivatives.isEmpty {
+                        Text("No generated derivatives are available for this file yet.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(file.derivatives) { derivative in
+                            VStack(alignment: .leading, spacing: 6) {
+                                LabeledContent("Method", value: derivative.method)
+                                if let type = derivative.type {
+                                    LabeledContent("Type", value: type)
+                                }
+                                if let params = derivative.params {
+                                    LabeledContent("Parameters", value: params)
+                                }
+                                if derivative.width != nil || derivative.height != nil {
+                                    LabeledContent(
+                                        "Dimensions",
+                                        value: "\(derivative.width.map(String.init) ?? "—") × \(derivative.height.map(String.init) ?? "—")"
+                                    )
+                                }
+                                if let size = derivative.sizeHuman {
+                                    LabeledContent("Size", value: size)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+            }
+
+            if let selectorError {
+                Section {
+                    Text(verbatim: selectorError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+            if let error {
+                Section {
+                    Text(verbatim: error)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .navigationTitle("Edit media details")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+                    .disabled(isSaving || isDeleting)
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button {
+                    Task { await onSave() }
+                } label: {
+                    if isSaving {
+                        ProgressView()
+                    } else {
+                        Text("Save")
+                    }
+                }
+                .disabled(isSaving || isDeleting || draft.filename.trimmingCharacters(
+                    in: .whitespacesAndNewlines
+                ).isEmpty)
+            }
+            ToolbarItem(placement: .bottomBar) {
+                Button("Delete", role: .destructive) {
+                    showDeleteConfirmation = true
+                }
+                .disabled(isSaving || isDeleting)
+            }
+        }
+        .confirmationDialog(
+            "Use project details?",
+            isPresented: $showProjectCopyConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Use project details") {
+                guard let project = pendingProjectDetails else { return }
+                copyProjectDetails(project)
+                pendingProjectDetails = nil
+            }
+            Button("Keep current details", role: .cancel) {
+                pendingProjectDetails = nil
+            }
+        } message: {
+            Text("Changing the project number can also update the account, agency, production company, product, and title. Continue?")
+        }
+        .confirmationDialog(
+            "Delete this file?",
+            isPresented: $showDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Move to Recently Deleted", role: .destructive) {
+                Task { await onDelete() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You can restore this file later.")
+        }
+        .task(id: "\(companyID ?? 0):\(projectSearch)") {
+            await searchProjects()
+        }
+        .task(id: "\(companyID ?? 0):\(relationTab):\(relationSearch)") {
+            await searchRelations()
+        }
+    }
+
+    @ViewBuilder
+    private var detailsForm: some View {
+        Section {
+            Text("Add a filename, description, project relations, product, and title without changing the original file.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Filename", text: $draft.filename)
+                .textInputAutocapitalization(.sentences)
+                .onChange(of: draft.filename) { _, value in
+                    if value.count > 120 { draft.filename = String(value.prefix(120)) }
+                }
+            TextField("Search projects", text: $projectSearch)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            ForEach(projects) { project in
+                Button {
+                    Task { await selectProject(project) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Project \(project.projectNumber)")
+                            .font(.body.weight(.medium))
+                        Text([project.product, project.title]
+                            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { !$0.isEmpty }
+                            .joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(isSaving || isDeleting)
+            }
+            TextField(
+                "Project number",
+                text: Binding(
+                    get: { draft.projectNumber },
+                    set: { value in
+                        draft.projectNumber = String(value.filter(\.isNumber).prefix(20))
+                        draft.projectID = nil
+                    }
+                )
+            )
+            .keyboardType(.numberPad)
+            if draft.projectID != nil || !draft.projectNumber.isEmpty {
+                Button("Clear project", role: .destructive) {
+                    draft.projectID = nil
+                    draft.projectNumber = ""
+                }
+            }
+        } header: {
+            Text("Project")
+        }
+
+        Section("Project relations") {
+            Picker("Relation type", selection: $relationTab) {
+                Text("Account").tag(0)
+                Text("Agency").tag(1)
+                Text("Production Company").tag(2)
+            }
+            .pickerStyle(.segmented)
+            TextField("Search relations", text: $relationSearch)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .disabled(draft.projectID == nil && draft.projectNumber.isEmpty)
+            if !relationName.isEmpty {
+                LabeledContent("Selected", value: relationName)
+                Button("Clear relation", role: .destructive) {
+                    setRelation(nil)
+                }
+            }
+            ForEach(relations) { relation in
+                Button {
+                    setRelation(relation)
+                    relationSearch = ""
+                } label: {
+                    Text(verbatim: relation.name)
+                }
+                .disabled(isSaving || isDeleting || (draft.projectID == nil && draft.projectNumber.isEmpty))
+            }
+        }
+
+        Section("Editorial details") {
+            TextField("Product", text: $draft.product)
+                .onChange(of: draft.product) { _, value in
+                    if value.count > 100 { draft.product = String(value.prefix(100)) }
+                }
+            TextField("Title", text: $draft.title)
+                .onChange(of: draft.title) { _, value in
+                    if value.count > 100 { draft.title = String(value.prefix(100)) }
+                }
+            TextField("Description", text: $draft.description, axis: .vertical)
+                .lineLimit(3...6)
+                .onChange(of: draft.description) { _, value in
+                    if value.count > 1000 { draft.description = String(value.prefix(1000)) }
+                }
+            TextField("Advertiser", text: $draft.advertiser)
+                .onChange(of: draft.advertiser) { _, value in
+                    if value.count > 40 { draft.advertiser = String(value.prefix(40)) }
+                }
+            Picker("Category", selection: $draft.displayCategory) {
+                Text("Not set").tag("")
+                ForEach(categories) { category in
+                    Text(category.label).tag(category.value)
+                }
+            }
+            Picker("Content", selection: $draft.content) {
+                ForEach(contentOptions) { content in
+                    Text(content.label).tag(content.value)
+                }
+            }
+            .onChange(of: draft.content) { _, value in
+                if value.isEmpty {
+                    draft.status = ""
+                    draft.comment = ""
+                }
+            }
+        }
+
+        if !draft.content.isEmpty {
+            Section("Approval") {
+                Picker("Status", selection: $draft.status) {
+                    ForEach(statusOptions) { status in
+                        Text(status.label).tag(status.value)
+                    }
+                }
+                TextField("Approved By", text: $draft.approvedBy)
+                    .onChange(of: draft.approvedBy) { _, value in
+                        if value.count > 120 { draft.approvedBy = String(value.prefix(120)) }
+                    }
+                Text("Only used in SpotDeli.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                ForEach(["Ster", "Ad Alliance", "Talpa"], id: \.self) { broadcaster in
+                    Toggle(
+                        broadcaster,
+                        isOn: Binding(
+                            get: { draft.broadcasters.contains(broadcaster) },
+                            set: { isSelected in
+                                if isSelected && !draft.broadcasters.contains(broadcaster) {
+                                    draft.broadcasters.append(broadcaster)
+                                } else if !isSelected {
+                                    draft.broadcasters.removeAll { $0 == broadcaster }
+                                }
+                            }
+                        )
+                    )
+                }
+                Toggle("Exchange", isOn: $draft.exchange)
+                Toggle("Tag-on", isOn: $draft.tagOn)
+                TextField("Comment", text: $draft.comment)
+                    .onChange(of: draft.comment) { _, value in
+                        if value.count > 40 { draft.comment = String(value.prefix(40)) }
+                    }
+            }
+        }
+
+        Section("Tags") {
+            TextField(
+                "Comma-separated tags",
+                text: Binding(
+                    get: { draft.tags.joined(separator: ", ") },
+                    set: { value in
+                        var seen = Set<String>()
+                        draft.tags = value.split(separator: ",")
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { !$0.isEmpty && seen.insert($0).inserted }
+                    }
+                )
+            )
+        }
+    }
+
+    private func searchProjects() async {
+        guard !projectSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let companyID else {
+            projects = []
+            return
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            projects = try await api.getProjects(
+                session: session,
+                companyID: companyID,
+                search: projectSearch,
+                page: 1
+            ).data
+            selectorError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            selectorError = error.localizedDescription
+        }
+    }
+
+    private func searchRelations() async {
+        guard !relationSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let companyID else {
+            relations = []
+            return
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            relations = try await api.getMediaLibraryRelations(
+                session: session,
+                companyID: companyID,
+                search: relationSearch
+            )
+            selectorError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            selectorError = error.localizedDescription
+        }
+    }
+
+    private func selectProject(_ project: PlannerProject) async {
+        guard let companyID else { return }
+        do {
+            let details = try await api.getProjectDetails(
+                session: session,
+                companyID: companyID,
+                projectID: project.id
+            )
+            draft.projectID = details.id
+            draft.projectNumber = String(details.projectNumber)
+            pendingProjectDetails = details
+            showProjectCopyConfirmation = true
+            projectSearch = ""
+            projects = []
+            selectorError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            selectorError = error.localizedDescription
+        }
+    }
+
+    private func copyProjectDetails(_ project: PlannerProjectDetails) {
+        draft.title = project.title ?? ""
+        draft.product = project.product ?? ""
+        draft.accountID = project.accountID
+        draft.accountName = project.account?.name ?? ""
+        draft.agencyID = project.agencyID
+        draft.agencyName = project.agency?.name ?? ""
+        draft.productionCompanyID = project.productionCompanyID
+        draft.productionCompanyName = project.productionCompany?.name ?? ""
+        draft.description = project.description ?? ""
+        draft.advertiser = project.advertiser ?? ""
+    }
+
+    private func setRelation(_ relation: PlannerMediaLibraryRelation?) {
+        switch relationTab {
+        case 0:
+            draft.accountID = relation?.id
+            draft.accountName = relation?.name ?? ""
+        case 1:
+            draft.agencyID = relation?.id
+            draft.agencyName = relation?.name ?? ""
+        default:
+            draft.productionCompanyID = relation?.id
+            draft.productionCompanyName = relation?.name ?? ""
         }
     }
 }

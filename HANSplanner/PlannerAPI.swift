@@ -63,6 +63,25 @@ struct PlannerProjectPage: Decodable {
     }
 }
 
+struct PlannerMediaLibraryPreview: Decodable, Identifiable {
+    let id: Int
+    let url: String?
+    let updatedAt: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case url
+        case updatedAt = "updated_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleInt(forKey: .id)
+        url = try container.decodeIfPresent(String.self, forKey: .url)
+        updatedAt = try container.decodeFlexibleIntIfPresent(forKey: .updatedAt)
+    }
+}
+
 struct PlannerMediaLibraryFolder: Decodable, Identifiable {
     let id: Int
     let name: String
@@ -71,6 +90,8 @@ struct PlannerMediaLibraryFolder: Decodable, Identifiable {
     let uploadedBy: String?
     let uploadedAt: String?
     let latestItemID: Int?
+    let itemCount: Int
+    let previewImages: [PlannerMediaLibraryPreview]
     let sizeBytes: Int?
     let sizeHuman: String?
 
@@ -82,6 +103,8 @@ struct PlannerMediaLibraryFolder: Decodable, Identifiable {
         case uploadedBy = "uploaded_by"
         case uploadedAt = "uploaded_at"
         case latestItemID = "latest_item_id"
+        case itemCount = "item_count"
+        case previewImages = "preview_images"
         case sizeBytes = "size"
         case sizeHuman = "size_human"
     }
@@ -95,8 +118,343 @@ struct PlannerMediaLibraryFolder: Decodable, Identifiable {
         uploadedBy = try container.decodeIfPresent(String.self, forKey: .uploadedBy)
         uploadedAt = try container.decodeIfPresent(String.self, forKey: .uploadedAt)
         latestItemID = try container.decodeFlexibleIntIfPresent(forKey: .latestItemID)
+        itemCount = max(0, try container.decodeFlexibleIntIfPresent(forKey: .itemCount) ?? 0)
+        previewImages = Array((try container.decodeIfPresent(
+            [PlannerMediaLibraryPreview].self,
+            forKey: .previewImages
+        ) ?? []).prefix(3))
         sizeBytes = try container.decodeFlexibleIntIfPresent(forKey: .sizeBytes)
         sizeHuman = try container.decodeIfPresent(String.self, forKey: .sizeHuman)
+    }
+}
+
+struct PlannerMediaLibraryRelation: Decodable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+    let relationNumber: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case displayName = "display_name"
+        case relationNumber = "relation_nr"
+    }
+
+    init(from decoder: Decoder) throws {
+        if let container = try? decoder.container(keyedBy: CodingKeys.self) {
+            id = try container.decodeFlexibleInt(forKey: .id)
+            name = try container.decodeIfPresent(String.self, forKey: .displayName)
+                ?? container.decode(String.self, forKey: .name)
+            relationNumber = try container.decodeFlexibleIntIfPresent(forKey: .relationNumber)
+            return
+        }
+        let container = try decoder.singleValueContainer()
+        id = try container.decode(Int.self)
+        name = "Relation \(id)"
+        relationNumber = nil
+    }
+}
+
+struct PlannerMediaLibraryInfoRow: Identifiable {
+    let id: String
+    let label: String
+    let value: String
+    let depth: Int
+    let isSection: Bool
+}
+
+struct PlannerMediaLibraryDerivative: Decodable, Identifiable {
+    let id: String
+    let method: String
+    let params: String?
+    let type: String?
+    let width: Int?
+    let height: Int?
+    let sizeHuman: String?
+    let createdAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case method
+        case params
+        case type
+        case width
+        case height
+        case sizeHuman = "size_human"
+        case createdAt = "created_at"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeFlexibleStringIfPresent(forKey: .id)
+            ?? "Derivative"
+        method = try container.decodeIfPresent(String.self, forKey: .method) ?? "file"
+        params = try container.decodeIfPresent(String.self, forKey: .params)
+        type = try container.decodeIfPresent(String.self, forKey: .type)
+        width = try container.decodeFlexibleIntIfPresent(forKey: .width)
+        height = try container.decodeFlexibleIntIfPresent(forKey: .height)
+        sizeHuman = try container.decodeIfPresent(String.self, forKey: .sizeHuman)
+        createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt)
+    }
+}
+
+struct PlannerMediaLibraryEditData {
+    var filename = ""
+    var description = ""
+    var projectID: Int?
+    var projectNumber = ""
+    var title = ""
+    var product = ""
+    var accountID: Int?
+    var accountName = ""
+    var agencyID: Int?
+    var agencyName = ""
+    var productionCompanyID: Int?
+    var productionCompanyName = ""
+    var advertiser = ""
+    var displayCategory = ""
+    var content = ""
+    var status = ""
+    var approvedBy = ""
+    var broadcasters: [String] = []
+    var exchange = false
+    var tagOn = false
+    var comment = ""
+    var tags: [String] = []
+
+    init() {}
+
+    init(file: PlannerMediaLibraryItem) {
+        filename = file.filename ?? file.downloadFilename
+        description = file.fileDescription ?? ""
+        projectID = file.projectID
+        projectNumber = file.projectNumber ?? ""
+        title = file.editorialTitle ?? file.title
+        product = file.product ?? ""
+        accountID = file.accountID
+        accountName = file.accountName ?? ""
+        agencyID = file.agencyID
+        agencyName = file.agencyName ?? ""
+        productionCompanyID = file.productionCompanyID
+        productionCompanyName = file.productionCompanyName ?? ""
+        advertiser = file.advertiser ?? ""
+        displayCategory = file.displayCategory ?? ""
+        content = file.content ?? ""
+        status = file.status ?? ""
+        approvedBy = file.approvedBy ?? ""
+        broadcasters = file.broadcasters
+        exchange = file.exchange
+        tagOn = file.tagOn
+        comment = file.comment ?? ""
+        tags = file.tags
+    }
+}
+
+private struct PlannerMediaLibraryFileInformation: Decodable {
+    let rows: [PlannerMediaLibraryInfoRow]
+    let derivatives: [PlannerMediaLibraryDerivative]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: PlannerDynamicCodingKey.self)
+        derivatives = try container.decodeIfPresent(
+            [PlannerMediaLibraryDerivative].self,
+            forKey: PlannerDynamicCodingKey(stringValue: "derivatives")!
+        ) ?? []
+        var parsedRows: [PlannerMediaLibraryInfoRow] = []
+        let preferredOrder = [
+            "source",
+            "original_file",
+            "media",
+            "ffprobe",
+            "loudness",
+            "preview_sources",
+        ]
+        for key in container.allKeys
+            .filter({ $0.stringValue != "derivatives" })
+            .sorted(by: { lhs, rhs in
+                let lhsIndex = preferredOrder.firstIndex(of: lhs.stringValue) ?? preferredOrder.count
+                let rhsIndex = preferredOrder.firstIndex(of: rhs.stringValue) ?? preferredOrder.count
+                return lhsIndex == rhsIndex
+                    ? lhs.stringValue < rhs.stringValue
+                    : lhsIndex < rhsIndex
+            }) {
+            let value = try container.decode(PlannerMediaLibraryJSONValue.self, forKey: key)
+            Self.appendRows(
+                value,
+                key: key.stringValue,
+                depth: 0,
+                path: key.stringValue,
+                into: &parsedRows
+            )
+        }
+        rows = parsedRows
+    }
+
+    private static func appendRows(
+        _ value: PlannerMediaLibraryJSONValue,
+        key: String,
+        depth: Int,
+        path: String,
+        into rows: inout [PlannerMediaLibraryInfoRow]
+    ) {
+        switch value {
+        case let .object(children):
+            let keys = children.keys.sorted()
+            guard !keys.isEmpty else { return }
+            rows.append(
+                PlannerMediaLibraryInfoRow(
+                    id: path,
+                    label: informationLabel(key),
+                    value: "",
+                    depth: depth,
+                    isSection: true
+                )
+            )
+            for childKey in keys {
+                guard let childValue = children[childKey] else { continue }
+                appendRows(
+                    childValue,
+                    key: childKey,
+                    depth: depth + 1,
+                    path: "\(path).\(childKey)",
+                    into: &rows
+                )
+            }
+        case let .array(values):
+            guard !values.isEmpty else { return }
+            if values.allSatisfy({ !$0.isContainer }) {
+                rows.append(
+                    PlannerMediaLibraryInfoRow(
+                        id: path,
+                        label: informationLabel(key),
+                        value: values.map(\.displayValue).filter { !$0.isEmpty }.joined(separator: ", "),
+                        depth: depth,
+                        isSection: false
+                    )
+                )
+                return
+            }
+            rows.append(
+                PlannerMediaLibraryInfoRow(
+                    id: path,
+                    label: informationLabel(key),
+                    value: "",
+                    depth: depth,
+                    isSection: true
+                )
+            )
+            for (index, childValue) in values.enumerated() {
+                appendRows(
+                    childValue,
+                    key: String(index + 1),
+                    depth: depth + 1,
+                    path: "\(path)[\(index)]",
+                    into: &rows
+                )
+            }
+        case .null:
+            return
+        default:
+            rows.append(
+                PlannerMediaLibraryInfoRow(
+                    id: path,
+                    label: informationLabel(key),
+                    value: value.displayValue,
+                    depth: depth,
+                    isSection: false
+                )
+            )
+        }
+    }
+
+    private static func informationLabel(_ key: String) -> String {
+        switch key {
+        case "ffprobe": "FFprobe"
+        case "mime_type": "MIME type"
+        case "url": "URL"
+        case "id": "ID"
+        default: key.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+}
+
+private indirect enum PlannerMediaLibraryJSONValue: Decodable {
+    case string(String)
+    case number(Double)
+    case bool(Bool)
+    case object([String: PlannerMediaLibraryJSONValue])
+    case array([PlannerMediaLibraryJSONValue])
+    case null
+
+    var isContainer: Bool {
+        switch self {
+        case .object, .array: true
+        default: false
+        }
+    }
+
+    var displayValue: String {
+        switch self {
+        case let .string(value): value
+        case let .number(value): value.rounded() == value ? String(Int(value)) : String(value)
+        case let .bool(value): String(value)
+        case let .object(value):
+            value.keys.sorted().map { "\($0): \(value[$0]!.displayValue)" }.joined(separator: ", ")
+        case let .array(value): value.map(\.displayValue).joined(separator: ", ")
+        case .null: ""
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        if let container = try? decoder.container(keyedBy: PlannerDynamicCodingKey.self) {
+            var value: [String: PlannerMediaLibraryJSONValue] = [:]
+            for key in container.allKeys {
+                value[key.stringValue] = try container.decode(
+                    PlannerMediaLibraryJSONValue.self,
+                    forKey: key
+                )
+            }
+            self = .object(value)
+            return
+        }
+        if var container = try? decoder.unkeyedContainer() {
+            var value: [PlannerMediaLibraryJSONValue] = []
+            while !container.isAtEnd {
+                value.append(try container.decode(PlannerMediaLibraryJSONValue.self))
+            }
+            self = .array(value)
+            return
+        }
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unsupported media-library information value."
+            )
+        }
+    }
+}
+
+private struct PlannerDynamicCodingKey: CodingKey, Hashable {
+    let stringValue: String
+    let intValue: Int?
+
+    init?(stringValue: String) {
+        self.stringValue = stringValue
+        intValue = nil
+    }
+
+    init?(intValue: Int) {
+        stringValue = String(intValue)
+        self.intValue = intValue
     }
 }
 
@@ -125,6 +483,26 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
     let versionsCount: Int?
     let commentsCount: Int?
     let durationHuman: String?
+    let projectID: Int?
+    let editorialTitle: String?
+    let product: String?
+    let advertiser: String?
+    let accountID: Int?
+    let accountName: String?
+    let agencyID: Int?
+    let agencyName: String?
+    let productionCompanyID: Int?
+    let productionCompanyName: String?
+    let content: String?
+    let status: String?
+    let approvedBy: String?
+    let broadcasters: [String]
+    let exchange: Bool
+    let tagOn: Bool
+    let comment: String?
+    let tags: [String]
+    let fileInformation: [PlannerMediaLibraryInfoRow]
+    let derivatives: [PlannerMediaLibraryDerivative]
 
     var title: String {
         [displayTitle, filename, originalFilename]
@@ -165,6 +543,22 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
         case versionsCount = "versions_count"
         case commentsCount = "comments_count"
         case durationHuman = "duration_human"
+        case projectID = "project_id"
+        case editorialTitle = "title"
+        case product
+        case advertiser
+        case accountID = "account_id"
+        case agencyID = "agency_id"
+        case productionCompanyID = "production_company_id"
+        case content
+        case status
+        case approvedBy = "approved_by"
+        case broadcasters
+        case exchange
+        case tagOn = "tag_on"
+        case comment
+        case tags
+        case fileInformation = "file_information"
     }
 
     init(from decoder: Decoder) throws {
@@ -193,6 +587,43 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
         versionsCount = try container.decodeFlexibleIntIfPresent(forKey: .versionsCount)
         commentsCount = try container.decodeFlexibleIntIfPresent(forKey: .commentsCount)
         durationHuman = try container.decodeIfPresent(String.self, forKey: .durationHuman)
+        projectID = try container.decodeFlexibleIntIfPresent(forKey: .projectID)
+        editorialTitle = try container.decodeIfPresent(String.self, forKey: .editorialTitle)
+        product = try container.decodeIfPresent(String.self, forKey: .product)
+        advertiser = try container.decodeIfPresent(String.self, forKey: .advertiser)
+        let account = try container.decodeIfPresent(
+            PlannerMediaLibraryRelation.self,
+            forKey: .accountID
+        )
+        accountID = account?.id ?? (try container.decodeFlexibleIntIfPresent(forKey: .accountID))
+        accountName = account?.name
+        let agency = try container.decodeIfPresent(
+            PlannerMediaLibraryRelation.self,
+            forKey: .agencyID
+        )
+        agencyID = agency?.id ?? (try container.decodeFlexibleIntIfPresent(forKey: .agencyID))
+        agencyName = agency?.name
+        let productionCompany = try container.decodeIfPresent(
+            PlannerMediaLibraryRelation.self,
+            forKey: .productionCompanyID
+        )
+        productionCompanyID = productionCompany?.id
+            ?? (try container.decodeFlexibleIntIfPresent(forKey: .productionCompanyID))
+        productionCompanyName = productionCompany?.name
+        content = try container.decodeIfPresent(String.self, forKey: .content)
+        status = try container.decodeIfPresent(String.self, forKey: .status)
+        approvedBy = try container.decodeIfPresent(String.self, forKey: .approvedBy)
+        broadcasters = try container.decodeIfPresent([String].self, forKey: .broadcasters) ?? []
+        exchange = try container.decodeFlexibleBoolIfPresent(forKey: .exchange) ?? false
+        tagOn = try container.decodeFlexibleBoolIfPresent(forKey: .tagOn) ?? false
+        comment = try container.decodeIfPresent(String.self, forKey: .comment)
+        tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+        let information = try container.decodeIfPresent(
+            PlannerMediaLibraryFileInformation.self,
+            forKey: .fileInformation
+        )
+        fileInformation = information?.rows ?? []
+        derivatives = information?.derivatives ?? []
     }
 }
 
@@ -2022,6 +2453,10 @@ private struct MediaLibraryItemUpdateEnvelope: Decodable {
     let mediaLibraryItem: PlannerMediaLibraryItem
 }
 
+private struct MediaLibraryRelationsEnvelope: Decodable {
+    let data: [PlannerMediaLibraryRelation]
+}
+
 private struct MediaLibraryFolderEnvelope: Decodable {
     let folder: PlannerMediaLibraryFolder
 }
@@ -3514,6 +3949,33 @@ struct PlannerAPI {
         return envelope.mediaLibraryItem
     }
 
+    func getMediaLibraryRelations(
+        session: PlannerSession,
+        companyID: Int,
+        search: String,
+        page: Int = 1
+    ) async throws -> [PlannerMediaLibraryRelation] {
+        var request = URLRequest(
+            url: try makeURL(
+                path: "api/v1/relations",
+                queryItems: [
+                    URLQueryItem(name: "q", value: search),
+                    URLQueryItem(name: "page", value: String(max(1, page))),
+                    URLQueryItem(name: "per_page", value: "20")
+                ]
+            )
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        let response: MediaLibraryRelationsEnvelope = try await perform(request)
+        return response.data
+    }
+
     func getMediaLibraryVersions(
         session: PlannerSession,
         companyID: Int,
@@ -3619,8 +4081,7 @@ struct PlannerAPI {
         session: PlannerSession,
         companyID: Int,
         itemID: Int,
-        filename: String,
-        description: String
+        edit: PlannerMediaLibraryEditData
     ) async throws -> PlannerMediaLibraryItem {
         var request = try authenticatedMediaLibraryRequest(
             path: "api/v1/media-library/\(itemID)/details",
@@ -3630,8 +4091,25 @@ struct PlannerAPI {
         request.httpMethod = "PATCH"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "filename": filename,
-            "description": description
+            "filename": edit.filename,
+            "description": edit.description,
+            "title": edit.title,
+            "product": edit.product,
+            "advertiser": edit.advertiser,
+            "project_id": edit.projectID.map { $0 as Any } ?? NSNull(),
+            "project_nr": Int(edit.projectNumber).map { $0 as Any } ?? NSNull(),
+            "account_id": edit.accountID.map { $0 as Any } ?? NSNull(),
+            "agency_id": edit.agencyID.map { $0 as Any } ?? NSNull(),
+            "production_company_id": edit.productionCompanyID.map { $0 as Any } ?? NSNull(),
+            "display_category": edit.displayCategory.isEmpty ? NSNull() : edit.displayCategory as Any,
+            "content": edit.content.isEmpty ? NSNull() : edit.content as Any,
+            "status": edit.status.isEmpty ? NSNull() : edit.status as Any,
+            "approved_by": edit.approvedBy,
+            "broadcasters": edit.broadcasters,
+            "exchange": edit.exchange,
+            "tag_on": edit.tagOn,
+            "comment": edit.comment,
+            "tags": edit.tags
         ])
 
         let envelope: MediaLibraryItemUpdateEnvelope = try await perform(request)
@@ -3642,6 +4120,23 @@ struct PlannerAPI {
             ))
         }
         return envelope.mediaLibraryItem
+    }
+
+    func getMediaLibraryPreviewURLBytes(_ urlString: String) async -> Data? {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http" else {
+            return nil
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        guard let result = try? await self.session.data(for: request),
+              let httpResponse = result.1 as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else {
+            return nil
+        }
+        return result.0
     }
 
     func getMediaLibraryPreview(
