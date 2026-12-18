@@ -595,20 +595,20 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
             PlannerMediaLibraryRelation.self,
             forKey: .accountID
         )
-        accountID = account?.id ?? (try container.decodeFlexibleIntIfPresent(forKey: .accountID))
+        accountID = try account?.id ?? container.decodeFlexibleIntIfPresent(forKey: .accountID)
         accountName = account?.name
         let agency = try container.decodeIfPresent(
             PlannerMediaLibraryRelation.self,
             forKey: .agencyID
         )
-        agencyID = agency?.id ?? (try container.decodeFlexibleIntIfPresent(forKey: .agencyID))
+        agencyID = try agency?.id ?? container.decodeFlexibleIntIfPresent(forKey: .agencyID)
         agencyName = agency?.name
         let productionCompany = try container.decodeIfPresent(
             PlannerMediaLibraryRelation.self,
             forKey: .productionCompanyID
         )
-        productionCompanyID = productionCompany?.id
-            ?? (try container.decodeFlexibleIntIfPresent(forKey: .productionCompanyID))
+        productionCompanyID = try productionCompany?.id
+            ?? container.decodeFlexibleIntIfPresent(forKey: .productionCompanyID)
         productionCompanyName = productionCompany?.name
         content = try container.decodeIfPresent(String.self, forKey: .content)
         status = try container.decodeIfPresent(String.self, forKey: .status)

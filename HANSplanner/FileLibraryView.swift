@@ -300,6 +300,82 @@ struct FileLibraryView: View {
         "\(companyID ?? 0):\(submittedSearch):\(folderID ?? 0):\(refreshID):\(isVisible):\(scenePhase == .active)"
     }
 
+    private var createFolderSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Folder name", text: $newFolderName)
+                        .textInputAutocapitalization(.words)
+                        .disabled(isCreatingFolder)
+                        .onChange(of: newFolderName) { _, value in
+                            newFolderName = clampedTo120(value)
+                            folderCreateError = nil
+                        }
+                }
+                if let folderCreateError {
+                    Section {
+                        Text(verbatim: folderCreateError)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle("Create folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        isCreateFolderPresented = false
+                        folderCreateError = nil
+                    }
+                    .disabled(isCreatingFolder)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isCreatingFolder ? "Creating folder…" : "Create") {
+                        Task { await createFolder() }
+                    }
+                    .disabled(isCreatingFolder || isBlankText(newFolderName))
+                }
+            }
+        }
+        .interactiveDismissDisabled(isCreatingFolder)
+    }
+
+    private func renameFolderSheet(_ folder: PlannerMediaLibraryFolder) -> some View {
+        NavigationStack {
+            Form {
+                TextField("Folder name", text: $folderRenameName)
+                    .textInputAutocapitalization(.words)
+                    .disabled(isRenamingFolder)
+                    .onChange(of: folderRenameName) { _, value in
+                        folderRenameName = clampedTo120(value)
+                        folderRenameError = nil
+                    }
+                if let folderRenameError {
+                    Text(verbatim: folderRenameError)
+                        .foregroundStyle(.red)
+                }
+            }
+            .navigationTitle("Rename folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        renamingFolder = nil
+                        folderRenameError = nil
+                    }
+                    .disabled(isRenamingFolder)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isRenamingFolder ? "Renaming folder…" : "Save") {
+                        Task { await renameFolder(folder) }
+                    }
+                    .disabled(isRenamingFolder || isBlankText(folderRenameName))
+                }
+            }
+        }
+        .interactiveDismissDisabled(isRenamingFolder)
+    }
+
     private var fileLibraryMoreMenu: some View {
         PlannerHeaderIconMenu(
             systemName: "ellipsis.vertical",
@@ -319,8 +395,7 @@ struct FileLibraryView: View {
         "\(companyID ?? 0):\(isVisible):\(scenePhase == .active)"
     }
 
-    var body: some View {
-        NavigationStack {
+    private var libraryScreen: some View {
             libraryContent
                 .safeAreaInset(edge: .bottom) {
                     if isSelectingItems {
@@ -372,88 +447,37 @@ struct FileLibraryView: View {
                     .background(PlannerPalette.background(for: colorScheme))
                 }
                 .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var libraryWithSheets: some View {
+            libraryScreen
                 .sheet(isPresented: $isCreateFolderPresented) {
-                    NavigationStack {
-                        Form {
-                            Section {
-                                TextField("Folder name", text: $newFolderName)
-                                    .textInputAutocapitalization(.words)
-                                    .disabled(isCreatingFolder)
-                                    .onChange(of: newFolderName) { _, value in
-                                        if value.count > 120 {
-                                            newFolderName = String(value.prefix(120))
-                                        }
-                                        folderCreateError = nil
-                                    }
-                            }
-                            if let folderCreateError {
-                                Section {
-                                    Text(verbatim: folderCreateError)
-                                        .foregroundStyle(.red)
-                                }
-                            }
-                        }
-                        .navigationTitle("Create folder")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Cancel") {
-                                    isCreateFolderPresented = false
-                                    folderCreateError = nil
-                                }
-                                .disabled(isCreatingFolder)
-                            }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(isCreatingFolder ? "Creating folder…" : "Create") {
-                                    Task { await createFolder() }
-                                }
-                                .disabled(isCreatingFolder || newFolderName.trimmingCharacters(
-                                    in: .whitespacesAndNewlines
-                                ).isEmpty)
-                            }
-                        }
-                    }
-                    .interactiveDismissDisabled(isCreatingFolder)
+                    createFolderSheet
                 }
                 .sheet(item: $renamingFolder) { folder in
-                    NavigationStack {
-                        Form {
-                            TextField("Folder name", text: $folderRenameName)
-                                .textInputAutocapitalization(.words)
-                                .disabled(isRenamingFolder)
-                                .onChange(of: folderRenameName) { _, value in
-                                    if value.count > 120 {
-                                        folderRenameName = String(value.prefix(120))
-                                    }
-                                    folderRenameError = nil
-                                }
-                            if let folderRenameError {
-                                Text(verbatim: folderRenameError)
-                                    .foregroundStyle(.red)
-                            }
-                        }
-                        .navigationTitle("Rename folder")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Cancel") {
-                                    renamingFolder = nil
-                                    folderRenameError = nil
-                                }
-                                .disabled(isRenamingFolder)
-                            }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(isRenamingFolder ? "Renaming folder…" : "Save") {
-                                    Task { await renameFolder(folder) }
-                                }
-                                .disabled(isRenamingFolder || folderRenameName.trimmingCharacters(
-                                    in: .whitespacesAndNewlines
-                                ).isEmpty)
-                            }
-                        }
-                    }
-                    .interactiveDismissDisabled(isRenamingFolder)
+                    renameFolderSheet(folder)
                 }
+    }
+
+    @ViewBuilder
+    private var folderExportToastView: some View {
+        if let toast = folderExportToast {
+            Text(verbatim: toast)
+                .font(.subheadline)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 24)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .task(id: toast) {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    withAnimation { folderExportToast = nil }
+                }
+        }
+    }
+
+    private var libraryWithTransfer: some View {
+        libraryWithSheets
                 .sheet(item: $transferRequest) { request in
                     NavigationStack {
                         FileLibraryDestinationPicker(
@@ -473,12 +497,14 @@ struct FileLibraryView: View {
                     }
                     .presentationDetents([.large])
                 }
+    }
+
+    private var libraryRoot: some View {
+        NavigationStack {
+            libraryWithTransfer
                 .alert(
                     "Copy queued",
-                    isPresented: Binding(
-                        get: { transferMessage != nil },
-                        set: { if !$0 { transferMessage = nil } }
-                    )
+                    isPresented: isPresentedBinding($transferMessage)
                 ) {
                     Button("OK", role: .cancel) {}
                 } message: {
@@ -492,29 +518,14 @@ struct FileLibraryView: View {
                 }
                 .alert(
                     "Could not download file",
-                    isPresented: Binding(
-                        get: { fileCardDownloadError != nil },
-                        set: { if !$0 { fileCardDownloadError = nil } }
-                    )
+                    isPresented: isPresentedBinding($fileCardDownloadError)
                 ) {
                     Button("OK", role: .cancel) {}
                 } message: {
                     Text(verbatim: fileCardDownloadError ?? "")
                 }
                 .overlay(alignment: .bottom) {
-                    if let folderExportToast {
-                        Text(verbatim: folderExportToast)
-                            .font(.subheadline)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(.regularMaterial, in: Capsule())
-                            .padding(.bottom, 24)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                            .task(id: folderExportToast) {
-                                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                                withAnimation { folderExportToast = nil }
-                            }
-                    }
+                    folderExportToastView
                 }
                 .animation(.easeInOut(duration: 0.2), value: folderExportToast)
                 .sheet(isPresented: $isRecentlyDeletedPresented) {
@@ -655,10 +666,7 @@ struct FileLibraryView: View {
                 }
                 .alert(
                     "Could not delete folder",
-                    isPresented: Binding(
-                        get: { folderDeleteError != nil },
-                        set: { if !$0 { folderDeleteError = nil } }
-                    )
+                    isPresented: isPresentedBinding($folderDeleteError)
                 ) {
                     Button("OK", role: .cancel) {}
                 } message: {
@@ -679,16 +687,17 @@ struct FileLibraryView: View {
                 }
                 .alert(
                     "Could not delete files",
-                    isPresented: Binding(
-                        get: { bulkDeleteError != nil },
-                        set: { if !$0 { bulkDeleteError = nil } }
-                    )
+                    isPresented: isPresentedBinding($bulkDeleteError)
                 ) {
                     Button("OK", role: .cancel) {}
                 } message: {
                     Text(verbatim: bulkDeleteError ?? "")
                 }
         }
+    }
+
+    var body: some View {
+        libraryRoot
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
         .task(id: search) {
             do {
@@ -2834,6 +2843,21 @@ private struct FileLibraryPermanentDeleteTarget {
     let isFolder: Bool
 }
 
+private func isPresentedBinding<T>(_ value: Binding<T?>) -> Binding<Bool> {
+    Binding(
+        get: { value.wrappedValue != nil },
+        set: { if !$0 { value.wrappedValue = nil } }
+    )
+}
+
+private func clampedTo120(_ value: String) -> String {
+    value.count > 120 ? String(value.prefix(120)) : value
+}
+
+private func isBlankText(_ value: String) -> Bool {
+    value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+}
+
 private struct FileLibraryDetailsView: View {
     let api: PlannerAPI
     let session: PlannerSession
@@ -4030,7 +4054,7 @@ private struct FileLibraryEditDetailsSheet: View {
             TextField("Filename", text: $draft.filename)
                 .textInputAutocapitalization(.sentences)
                 .onChange(of: draft.filename) { _, value in
-                    if value.count > 120 { draft.filename = String(value.prefix(120)) }
+                    draft.filename = clampedTo120(value)
                 }
             TextField("Search projects", text: $projectSearch)
                 .textInputAutocapitalization(.never)
@@ -4147,7 +4171,7 @@ private struct FileLibraryEditDetailsSheet: View {
                 }
                 TextField("Approved By", text: $draft.approvedBy)
                     .onChange(of: draft.approvedBy) { _, value in
-                        if value.count > 120 { draft.approvedBy = String(value.prefix(120)) }
+                        draft.approvedBy = clampedTo120(value)
                     }
                 Text("Only used in SpotDeli.")
                     .font(.footnote)
