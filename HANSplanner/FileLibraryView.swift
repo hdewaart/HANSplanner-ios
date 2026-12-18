@@ -300,6 +300,82 @@ struct FileLibraryView: View {
         "\(companyID ?? 0):\(submittedSearch):\(folderID ?? 0):\(refreshID):\(isVisible):\(scenePhase == .active)"
     }
 
+    private var createFolderSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Folder name", text: $newFolderName)
+                        .textInputAutocapitalization(.words)
+                        .disabled(isCreatingFolder)
+                        .onChange(of: newFolderName) { _, value in
+                            newFolderName = clampedTo120(value)
+                            folderCreateError = nil
+                        }
+                }
+                if let folderCreateError {
+                    Section {
+                        Text(verbatim: folderCreateError)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle("Create folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        isCreateFolderPresented = false
+                        folderCreateError = nil
+                    }
+                    .disabled(isCreatingFolder)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isCreatingFolder ? "Creating folder…" : "Create") {
+                        Task { await createFolder() }
+                    }
+                    .disabled(isCreatingFolder || isBlankText(newFolderName))
+                }
+            }
+        }
+        .interactiveDismissDisabled(isCreatingFolder)
+    }
+
+    private func renameFolderSheet(_ folder: PlannerMediaLibraryFolder) -> some View {
+        NavigationStack {
+            Form {
+                TextField("Folder name", text: $folderRenameName)
+                    .textInputAutocapitalization(.words)
+                    .disabled(isRenamingFolder)
+                    .onChange(of: folderRenameName) { _, value in
+                        folderRenameName = clampedTo120(value)
+                        folderRenameError = nil
+                    }
+                if let folderRenameError {
+                    Text(verbatim: folderRenameError)
+                        .foregroundStyle(.red)
+                }
+            }
+            .navigationTitle("Rename folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        renamingFolder = nil
+                        folderRenameError = nil
+                    }
+                    .disabled(isRenamingFolder)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isRenamingFolder ? "Renaming folder…" : "Save") {
+                        Task { await renameFolder(folder) }
+                    }
+                    .disabled(isRenamingFolder || isBlankText(folderRenameName))
+                }
+            }
+        }
+        .interactiveDismissDisabled(isRenamingFolder)
+    }
+
     private var fileLibraryMoreMenu: some View {
         PlannerHeaderIconMenu(
             systemName: "ellipsis.vertical",
@@ -373,78 +449,10 @@ struct FileLibraryView: View {
                 }
                 .toolbar(.hidden, for: .navigationBar)
                 .sheet(isPresented: $isCreateFolderPresented) {
-                    NavigationStack {
-                        Form {
-                            Section {
-                                TextField("Folder name", text: $newFolderName)
-                                    .textInputAutocapitalization(.words)
-                                    .disabled(isCreatingFolder)
-                                    .onChange(of: newFolderName) { _, value in
-                                        newFolderName = clampedTo120(value)
-                                        folderCreateError = nil
-                                    }
-                            }
-                            if let folderCreateError {
-                                Section {
-                                    Text(verbatim: folderCreateError)
-                                        .foregroundStyle(.red)
-                                }
-                            }
-                        }
-                        .navigationTitle("Create folder")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Cancel") {
-                                    isCreateFolderPresented = false
-                                    folderCreateError = nil
-                                }
-                                .disabled(isCreatingFolder)
-                            }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(isCreatingFolder ? "Creating folder…" : "Create") {
-                                    Task { await createFolder() }
-                                }
-                                .disabled(isCreatingFolder || isBlankText(newFolderName))
-                            }
-                        }
-                    }
-                    .interactiveDismissDisabled(isCreatingFolder)
+                    createFolderSheet
                 }
                 .sheet(item: $renamingFolder) { folder in
-                    NavigationStack {
-                        Form {
-                            TextField("Folder name", text: $folderRenameName)
-                                .textInputAutocapitalization(.words)
-                                .disabled(isRenamingFolder)
-                                .onChange(of: folderRenameName) { _, value in
-                                    folderRenameName = clampedTo120(value)
-                                    folderRenameError = nil
-                                }
-                            if let folderRenameError {
-                                Text(verbatim: folderRenameError)
-                                    .foregroundStyle(.red)
-                            }
-                        }
-                        .navigationTitle("Rename folder")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Cancel") {
-                                    renamingFolder = nil
-                                    folderRenameError = nil
-                                }
-                                .disabled(isRenamingFolder)
-                            }
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(isRenamingFolder ? "Renaming folder…" : "Save") {
-                                    Task { await renameFolder(folder) }
-                                }
-                                .disabled(isRenamingFolder || isBlankText(folderRenameName))
-                            }
-                        }
-                    }
-                    .interactiveDismissDisabled(isRenamingFolder)
+                    renameFolderSheet(folder)
                 }
                 .sheet(item: $transferRequest) { request in
                     NavigationStack {
