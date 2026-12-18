@@ -478,10 +478,7 @@ struct FileLibraryView: View {
                 }
                 .alert(
                     "Copy queued",
-                    isPresented: Binding(
-                        get: { transferMessage != nil },
-                        set: { if !$0 { transferMessage = nil } }
-                    )
+                    isPresented: isPresentedBinding($transferMessage)
                 ) {
                     Button("OK", role: .cancel) {}
                 } message: {
@@ -495,10 +492,7 @@ struct FileLibraryView: View {
                 }
                 .alert(
                     "Could not download file",
-                    isPresented: Binding(
-                        get: { fileCardDownloadError != nil },
-                        set: { if !$0 { fileCardDownloadError = nil } }
-                    )
+                    isPresented: isPresentedBinding($fileCardDownloadError)
                 ) {
                     Button("OK", role: .cancel) {}
                 } message: {
@@ -658,10 +652,7 @@ struct FileLibraryView: View {
                 }
                 .alert(
                     "Could not delete folder",
-                    isPresented: Binding(
-                        get: { folderDeleteError != nil },
-                        set: { if !$0 { folderDeleteError = nil } }
-                    )
+                    isPresented: isPresentedBinding($folderDeleteError)
                 ) {
                     Button("OK", role: .cancel) {}
                 } message: {
@@ -682,10 +673,7 @@ struct FileLibraryView: View {
                 }
                 .alert(
                     "Could not delete files",
-                    isPresented: Binding(
-                        get: { bulkDeleteError != nil },
-                        set: { if !$0 { bulkDeleteError = nil } }
-                    )
+                    isPresented: isPresentedBinding($bulkDeleteError)
                 ) {
                     Button("OK", role: .cancel) {}
                 } message: {
@@ -2835,6 +2823,13 @@ private struct FileLibraryPermanentDeleteTarget {
     let id: Int
     let name: String
     let isFolder: Bool
+}
+
+private func isPresentedBinding<T>(_ value: Binding<T?>) -> Binding<Bool> {
+    Binding(
+        get: { value.wrappedValue != nil },
+        set: { if !$0 { value.wrappedValue = nil } }
+    )
 }
 
 private func clampedTo120(_ value: String) -> String {
