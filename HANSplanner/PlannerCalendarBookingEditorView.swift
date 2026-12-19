@@ -73,6 +73,7 @@ struct PlannerCalendarBookingEditorView: View {
     let searchBookings: (String, Int) async throws -> PlannerBookingChoices
     let previewNextBookingNumber: () async throws -> Int
     let searchProjects: (String, Int) async throws -> PlannerProjectPage
+    let searchAdvertisers: (String) async throws -> [String]
     let loadProject: (Int) async throws -> PlannerProjectDetails
     let searchClients: (String, Int) async throws -> PlannerClientPage
     let loadRates: () async throws -> [PlannerRate]
@@ -95,6 +96,9 @@ struct PlannerCalendarBookingEditorView: View {
     @State private var title = ""
     @State private var product = ""
     @State private var advertiser = ""
+    @State private var advertiserOptions: [String] = []
+    @State private var isLoadingAdvertisers = false
+    @State private var advertiserLookupError: String?
     @State private var description = ""
     @State private var option = false
     @State private var maintenance = false
@@ -123,6 +127,7 @@ struct PlannerCalendarBookingEditorView: View {
     @State private var isSaving = false
     @State private var validationMessage: String?
     @State private var saveError: String?
+    @FocusState private var isAdvertiserFocused: Bool
 
     init(
         eventType: Int,
@@ -132,6 +137,7 @@ struct PlannerCalendarBookingEditorView: View {
         searchBookings: @escaping (String, Int) async throws -> PlannerBookingChoices,
         previewNextBookingNumber: @escaping () async throws -> Int,
         searchProjects: @escaping (String, Int) async throws -> PlannerProjectPage,
+        searchAdvertisers: @escaping (String) async throws -> [String],
         loadProject: @escaping (Int) async throws -> PlannerProjectDetails,
         searchClients: @escaping (String, Int) async throws -> PlannerClientPage,
         loadRates: @escaping () async throws -> [PlannerRate],
@@ -146,6 +152,7 @@ struct PlannerCalendarBookingEditorView: View {
         self.searchBookings = searchBookings
         self.previewNextBookingNumber = previewNextBookingNumber
         self.searchProjects = searchProjects
+        self.searchAdvertisers = searchAdvertisers
         self.loadProject = loadProject
         self.searchClients = searchClients
         self.loadRates = loadRates
@@ -369,8 +376,49 @@ struct PlannerCalendarBookingEditorView: View {
                     TextField("Description", text: $description, axis: .vertical)
                         .lineLimit(2...5)
                 }
-                TextField("Advertiser", text: $advertiser)
-                    .textInputAutocapitalization(.words)
+                if isRoomBooking {
+                    TextField("Advertiser", text: $advertiser)
+                        .focused($isAdvertiserFocused)
+                        .textInputAutocapitalization(.words)
+                    if isAdvertiserFocused {
+                        if isLoadingAdvertisers {
+                            ProgressView("Loading advertisers...")
+                        }
+                        if let advertiserLookupError {
+                            Text(verbatim: advertiserLookupError)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                        ForEach(advertiserOptions, id: \.self) { option in
+                            Button {
+                                advertiser = option
+                                isAdvertiserFocused = false
+                            } label: {
+                                Text(verbatim: option)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSaving)
+                        }
+                        let query = advertiser.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !query.isEmpty && !advertiserOptions.contains(where: {
+                            $0.caseInsensitiveCompare(query) == .orderedSame
+                        }) {
+                            Button {
+                                advertiser = query
+                                isAdvertiserFocused = false
+                            } label: {
+                                Label("Create \"\(query)\"", systemImage: "plus")
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isSaving)
+                        }
+                        if !isLoadingAdvertisers && advertiserOptions.isEmpty && query.isEmpty {
+                            Text("No advertiser suggestions")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 Toggle("Maintenance", isOn: $maintenance)
             }
 
@@ -464,6 +512,9 @@ struct PlannerCalendarBookingEditorView: View {
         .task(id: ratesRetry) {
             await loadRatesIfNeeded()
         }
+        .task(id: advertiser) {
+            await searchAdvertisersForInput()
+        }
         .onChange(of: projectNumber) { _, value in
             guard value != selectedProjectNumber else { return }
             projectID = nil
@@ -498,6 +549,34 @@ struct PlannerCalendarBookingEditorView: View {
                 }
             }
         )
+    }
+
+    private func searchAdvertisersForInput() async {
+        guard isRoomBooking else {
+            advertiserOptions = []
+            return
+        }
+        let query = advertiser.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.isEmpty {
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+            } catch is CancellationError {
+                return
+            } catch {
+                return
+            }
+        }
+        guard !Task.isCancelled else { return }
+        isLoadingAdvertisers = true
+        defer { isLoadingAdvertisers = false }
+        do {
+            advertiserOptions = try await searchAdvertisers(query)
+            advertiserLookupError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            advertiserLookupError = error.localizedDescription
+        }
     }
 
     private func relationID(_ field: PlannerCalendarRelationField) -> Int? {

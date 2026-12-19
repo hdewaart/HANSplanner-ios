@@ -2472,6 +2472,14 @@ private struct MediaLibraryRelationsEnvelope: Decodable {
     }
 }
 
+private struct AdvertiserSuggestionsEnvelope: Decodable {
+    struct Option: Decodable {
+        let value: String
+    }
+
+    let data: [Option]
+}
+
 private struct MediaLibraryFolderEnvelope: Decodable {
     let folder: PlannerMediaLibraryFolder
 }
@@ -4447,6 +4455,32 @@ struct PlannerAPI {
         )
         request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
         return try await perform(request)
+    }
+
+    func getAdvertiserSuggestions(
+        session: PlannerSession,
+        companyID: Int,
+        search: String,
+        limit: Int = 20
+    ) async throws -> [String] {
+        var request = URLRequest(
+            url: try makeURL(
+                path: "api/v1/advertisers/find",
+                queryItems: [
+                    URLQueryItem(name: "search", value: search),
+                    URLQueryItem(name: "limit", value: String(min(50, max(1, limit))))
+                ]
+            )
+        )
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        let response: AdvertiserSuggestionsEnvelope = try await perform(request)
+        return response.data.map(\.value)
     }
 
     func getClientDetails(

@@ -596,6 +596,8 @@
 "Exchange" = "Uitwisseling";
 "Tag-on" = "Tag-on";
 "Broadcasters" = "Omroepen";
+"Loading advertisers..." = "Adverteerders laden...";
+"Create \"%@\"" = "\"%@\" aanmaken";
 "For example: promo, homepage, client review" = "Bijvoorbeeld: promo, homepage, klantbeoordeling";
 "Remove tag" = "Label verwijderen";
 "Use project details?" = "Projectgegevens gebruiken?";

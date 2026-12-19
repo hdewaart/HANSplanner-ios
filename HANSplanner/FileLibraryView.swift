@@ -245,12 +245,23 @@ private final class SVGThumbnailRenderer: NSObject, WKNavigationDelegate {
     private func render(_ data: Data) async -> UIImage? {
         await withCheckedContinuation { continuation in
             self.continuation = continuation
-            webView.load(
-                data,
-                mimeType: "image/svg+xml",
-                characterEncodingName: "utf-8",
-                baseURL: URL(string: "about:blank")!
-            )
+            let encodedSVG = data.base64EncodedString()
+            let html = """
+            <!doctype html>
+            <html>
+              <head>
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <style>
+                  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+                  img { display: block; width: 100%; height: 100%; object-fit: contain; }
+                </style>
+              </head>
+              <body>
+                <img src="data:image/svg+xml;base64,\(encodedSVG)">
+              </body>
+            </html>
+            """
+            webView.loadHTMLString(html, baseURL: URL(string: "about:blank"))
         }
     }
 
@@ -3919,12 +3930,16 @@ private struct FileLibraryEditDetailsSheet: View {
     @State private var projectSearch = ""
     @State private var relationSearch = ""
     @State private var tagInput = ""
+    @State private var advertiserOptions: [String] = []
+    @State private var isLoadingAdvertisers = false
+    @State private var advertiserLookupError: String?
     @State private var projects: [PlannerProject] = []
     @State private var relations: [PlannerMediaLibraryRelation] = []
     @State private var selectorError: String?
     @State private var pendingProjectDetails: PlannerProjectDetails?
     @State private var showProjectCopyConfirmation = false
     @State private var showDeleteConfirmation = false
+    @FocusState private var isAdvertiserFocused: Bool
 
     private let categories: [FileLibraryEditOption] = [
         .init(value: "video_masters", label: "Video masters"),
@@ -4129,6 +4144,9 @@ private struct FileLibraryEditDetailsSheet: View {
         .task(id: "\(companyID ?? 0):\(projectSearch)") {
             await searchProjects()
         }
+        .task(id: "\(companyID ?? 0):\(draft.advertiser)") {
+            await searchAdvertisers()
+        }
         .task(id: "\(companyID ?? 0):\(relationTab):\(relationSearch)") {
             await searchRelations()
         }
@@ -4229,9 +4247,41 @@ private struct FileLibraryEditDetailsSheet: View {
                     if value.count > 1000 { draft.description = String(value.prefix(1000)) }
                 }
             TextField("Advertiser", text: $draft.advertiser)
+                .focused($isAdvertiserFocused)
                 .onChange(of: draft.advertiser) { _, value in
                     if value.count > 40 { draft.advertiser = String(value.prefix(40)) }
                 }
+            if isAdvertiserFocused {
+                if isLoadingAdvertisers {
+                    ProgressView("Loading advertisers...")
+                }
+                if let advertiserLookupError {
+                    Text(verbatim: advertiserLookupError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                ForEach(advertiserOptions, id: \.self) { advertiser in
+                    Button {
+                        draft.advertiser = advertiser
+                        isAdvertiserFocused = false
+                    } label: {
+                        Text(verbatim: advertiser)
+                    }
+                    .disabled(isSaving || isDeleting)
+                }
+                let query = draft.advertiser.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !query.isEmpty && !advertiserOptions.contains(where: {
+                    $0.caseInsensitiveCompare(query) == .orderedSame
+                }) {
+                    Button {
+                        draft.advertiser = query
+                        isAdvertiserFocused = false
+                    } label: {
+                        Label("Create \"\(query)\"", systemImage: "plus")
+                    }
+                    .disabled(isSaving || isDeleting)
+                }
+            }
             Picker("Category", selection: $draft.displayCategory) {
                 Text("Not set").tag("")
                 ForEach(categories) { category in
@@ -4323,6 +4373,32 @@ private struct FileLibraryEditDetailsSheet: View {
             return
         } catch {
             selectorError = error.localizedDescription
+        }
+    }
+
+    private func searchAdvertisers() async {
+        guard let companyID else {
+            advertiserOptions = []
+            return
+        }
+        let query = draft.advertiser.trimmingCharacters(in: .whitespacesAndNewlines)
+        isLoadingAdvertisers = true
+        defer { isLoadingAdvertisers = false }
+        do {
+            if !query.isEmpty {
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            guard !Task.isCancelled else { return }
+            advertiserOptions = try await api.getAdvertiserSuggestions(
+                session: session,
+                companyID: companyID,
+                search: query
+            )
+            advertiserLookupError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            advertiserLookupError = error.localizedDescription
         }
     }
 

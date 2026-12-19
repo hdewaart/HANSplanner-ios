@@ -782,6 +782,18 @@ struct PlannerCalendarView: View {
                     page: page
                 )
             },
+            searchAdvertisers: { search in
+                guard let companyID = selectedCompanyID else {
+                    throw PlannerAPIError.requestFailed(
+                        "Select a company before searching advertisers."
+                    )
+                }
+                return try await api.getAdvertiserSuggestions(
+                    session: session,
+                    companyID: companyID,
+                    search: search
+                )
+            },
             loadProject: { projectID in
                 guard let companyID = selectedCompanyID else {
                     throw PlannerAPIError.requestFailed(

@@ -596,6 +596,8 @@
 "Exchange" = "Austausch";
 "Tag-on" = "Tag-on";
 "Broadcasters" = "Sender";
+"Loading advertisers..." = "Werbetreibende werden geladen...";
+"Create \"%@\"" = "\"%@\" erstellen";
 "For example: promo, homepage, client review" = "Zum Beispiel: Promo, Homepage, Kundenfeedback";
 "Remove tag" = "Schlagwort entfernen";
 "Use project details?" = "Projektdetails verwenden?";
