@@ -1168,6 +1168,17 @@ struct FileLibraryView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(Color.primary.opacity(0.12), lineWidth: 1)
         }
+        .padding(.top, 18)
+        .overlay(alignment: .topLeading) {
+            FileLibraryFolderTabShape()
+                .fill(PlannerPalette.primary.opacity(0.22))
+                .overlay {
+                    FileLibraryFolderTabShape()
+                        .stroke(PlannerPalette.primary.opacity(0.55), lineWidth: 1)
+                }
+                .frame(width: 96, height: 18)
+                .padding(.leading, 16)
+        }
     }
 
     private func fileRow(_ file: PlannerMediaLibraryItem) -> some View {
@@ -1310,6 +1321,26 @@ struct FileLibraryView: View {
             .overlay(alignment: .top) {
                 Divider().padding(.horizontal, 14)
             }
+        }
+    }
+
+    private struct FileLibraryFolderTabShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            let radius = min(8, rect.height / 2)
+            var path = Path()
+            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + radius))
+            path.addQuadCurve(
+                to: CGPoint(x: rect.minX + radius, y: rect.minY),
+                control: CGPoint(x: rect.minX, y: rect.minY)
+            )
+            path.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.minY))
+            path.addQuadCurve(
+                to: CGPoint(x: rect.maxX, y: rect.minY + radius),
+                control: CGPoint(x: rect.maxX, y: rect.minY)
+            )
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            return path
         }
     }
 
