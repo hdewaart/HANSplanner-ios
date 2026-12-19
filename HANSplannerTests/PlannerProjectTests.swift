@@ -19,10 +19,9 @@ final class PlannerProjectTests: XCTestCase {
         let company = try JSONDecoder().decode(PlannerCompany.self, from: json)
 
         XCTAssertEqual(company.imageFilename, "company-logo.png")
-        XCTAssertEqual(
-            PlannerAPI.companyImageURL(filename: "company-logo.png").absoluteString,
-            "https://dev.hansplanner.com/images/company/company-logo.png"
-        )
+        let logoURL = PlannerAPI.companyImageURL(filename: "company-logo.png")
+        XCTAssertEqual(logoURL.host, PlannerAPI.baseURL.host)
+        XCTAssertEqual(logoURL.path, "/images/company/company-logo.png")
     }
 
     func testDecodesProjectListUsingLaravelFieldNames() throws {
