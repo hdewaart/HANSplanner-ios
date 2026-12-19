@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+import WebKit
 
 private let mediaLibraryUploadChunkSize = 1024 * 1024
 
@@ -192,7 +193,7 @@ private enum FileLibraryImageCache {
         }
         if let directURL,
            let directData = await api.getMediaLibraryPreviewURLBytes(directURL),
-           let directImage = UIImage(data: directData) {
+           let directImage = await decodedImage(directData) {
             images.setObject(directImage, forKey: key)
             return directImage
         }
@@ -201,9 +202,83 @@ private enum FileLibraryImageCache {
             companyID: companyID,
             itemID: itemID
         )
-        guard let image = UIImage(data: data) else { return nil }
+        guard let image = await decodedImage(data) else { return nil }
         images.setObject(image, forKey: key)
         return image
+    }
+
+    private static func decodedImage(_ data: Data) async -> UIImage? {
+        if let image = UIImage(data: data) {
+            return image
+        }
+        guard let svg = String(data: data, encoding: .utf8),
+              svg.range(of: "<svg", options: .caseInsensitive) != nil else {
+            return nil
+        }
+        return await SVGThumbnailRenderer.image(from: data)
+    }
+}
+
+@MainActor
+private final class SVGThumbnailRenderer: NSObject, WKNavigationDelegate {
+    private let webView: WKWebView
+    private var continuation: CheckedContinuation<UIImage?, Never>?
+
+    override init() {
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        webView = WKWebView(
+            frame: CGRect(x: 0, y: 0, width: 640, height: 360),
+            configuration: configuration
+        )
+        super.init()
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
+        webView.scrollView.isScrollEnabled = false
+        webView.navigationDelegate = self
+    }
+
+    static func image(from data: Data) async -> UIImage? {
+        await SVGThumbnailRenderer().render(data)
+    }
+
+    private func render(_ data: Data) async -> UIImage? {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            webView.load(
+                data,
+                mimeType: "image/svg+xml",
+                characterEncodingName: "utf-8",
+                baseURL: URL(string: "about:blank")!
+            )
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        webView.takeSnapshot(with: nil) { [weak self] image, _ in
+            self?.finish(image)
+        }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFail navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        finish(nil)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        finish(nil)
+    }
+
+    private func finish(_ image: UIImage?) {
+        continuation?.resume(returning: image)
+        continuation = nil
     }
 }
 
