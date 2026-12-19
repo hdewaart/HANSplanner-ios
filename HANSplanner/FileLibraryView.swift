@@ -3918,6 +3918,7 @@ private struct FileLibraryEditDetailsSheet: View {
     @State private var relationTab = 0
     @State private var projectSearch = ""
     @State private var relationSearch = ""
+    @State private var tagInput = ""
     @State private var projects: [PlannerProject] = []
     @State private var relations: [PlannerMediaLibraryRelation] = []
     @State private var selectorError: String?
@@ -4077,6 +4078,7 @@ private struct FileLibraryEditDetailsSheet: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button {
+                    commitPendingTags()
                     Task { await onSave() }
                 } label: {
                     if isSaving {
@@ -4288,19 +4290,15 @@ private struct FileLibraryEditDetailsSheet: View {
         }
 
         Section("Tags") {
-            TextField(
-                "Comma-separated tags",
-                text: Binding(
-                    get: { draft.tags.joined(separator: ", ") },
-                    set: { value in
-                        var seen = Set<String>()
-                        draft.tags = value.split(separator: ",")
-                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                            .filter { !$0.isEmpty && seen.insert($0).inserted }
-                    }
-                )
-            )
+            FileLibraryTagInput(tags: $draft.tags, input: $tagInput)
         }
+    }
+
+    private func commitPendingTags() {
+        draft.tags = normalizedFileLibraryTags(
+            draft.tags + tagInput.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        )
+        tagInput = ""
     }
 
     private func searchProjects() async {
@@ -4401,6 +4399,127 @@ private struct FileLibraryEditDetailsSheet: View {
             draft.productionCompanyID = relation?.id
             draft.productionCompanyName = relation?.name ?? ""
         }
+    }
+}
+
+private func normalizedFileLibraryTags(_ tags: [String]) -> [String] {
+    var seen = Set<String>()
+    return tags.compactMap { tag in
+        let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, seen.insert(trimmed.lowercased()).inserted else { return nil }
+        return trimmed
+    }
+}
+
+private struct FileLibraryTagInput: View {
+    @Binding var tags: [String]
+    @Binding var input: String
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        FileLibraryTagFlowLayout {
+            ForEach(Array(tags.enumerated()), id: \.offset) { index, tag in
+                HStack(spacing: 5) {
+                    Text(tag)
+                        .lineLimit(1)
+                    Button {
+                        tags.remove(at: index)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove tag")
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.secondary.opacity(0.14), in: Capsule())
+            }
+
+            TextField("For example: promo, homepage, client review", text: $input)
+                .textFieldStyle(.plain)
+                .frame(minWidth: 140, idealWidth: 180, maxWidth: 240, alignment: .leading)
+                .focused($isFocused)
+                .submitLabel(.done)
+                .onSubmit(commitInput)
+                .onChange(of: input) { _, value in
+                    guard value.contains(",") else { return }
+                    let parts = value.split(separator: ",", omittingEmptySubsequences: false)
+                    tags = normalizedFileLibraryTags(tags + parts.dropLast().map(String.init))
+                    input = parts.last.map(String.init) ?? ""
+                }
+                .onChange(of: isFocused) { _, focused in
+                    if !focused { commitInput() }
+                }
+        }
+        .padding(8)
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(.quaternary, lineWidth: 1)
+        }
+    }
+
+    private func commitInput() {
+        tags = normalizedFileLibraryTags(
+            tags + input.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        )
+        input = ""
+    }
+}
+
+private struct FileLibraryTagFlowLayout: Layout {
+    private let horizontalSpacing: CGFloat = 8
+    private let verticalSpacing: CGFloat = 8
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        layout(subviews, width: proposal.width ?? .infinity).size
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        let result = layout(subviews, width: bounds.width)
+        for (subview, origin) in zip(subviews, result.origins) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
+                anchor: .topLeading,
+                proposal: .unspecified
+            )
+        }
+    }
+
+    private func layout(_ subviews: Subviews, width: CGFloat) -> (size: CGSize, origins: [CGPoint]) {
+        var origins: [CGPoint] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var contentWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            origins.append(CGPoint(x: x, y: y))
+            x += size.width + horizontalSpacing
+            rowHeight = max(rowHeight, size.height)
+            contentWidth = max(contentWidth, x - horizontalSpacing)
+        }
+
+        return (
+            CGSize(width: min(contentWidth, width), height: subviews.isEmpty ? 0 : y + rowHeight),
+            origins
+        )
     }
 }
 

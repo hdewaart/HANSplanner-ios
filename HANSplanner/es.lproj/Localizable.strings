@@ -596,7 +596,8 @@
 "Exchange" = "Intercambio";
 "Tag-on" = "Tag-on";
 "Broadcasters" = "Emisoras";
-"Comma-separated tags" = "Etiquetas separadas por comas";
+"For example: promo, homepage, client review" = "Por ejemplo: promoción, página de inicio, opinión del cliente";
+"Remove tag" = "Eliminar etiqueta";
 "Use project details?" = "¿Usar los detalles del proyecto?";
 "Use project details" = "Usar los detalles del proyecto";
 "Project %lld" = "Proyecto %lld";

@@ -4181,9 +4181,6 @@ struct PlannerAPI {
         guard (200..<300).contains(httpResponse.statusCode) else {
             throw mediaLibraryRequestFailure(statusCode: httpResponse.statusCode, data: data)
         }
-        guard httpResponse.mimeType?.lowercased().hasPrefix("image/") == true else {
-            throw PlannerAPIError.invalidResponse("This file does not have an image preview.")
-        }
         return data
     }
 
@@ -4204,9 +4201,6 @@ struct PlannerAPI {
         }
         guard (200..<300).contains(httpResponse.statusCode) else {
             throw mediaLibraryRequestFailure(statusCode: httpResponse.statusCode, data: data)
-        }
-        guard httpResponse.mimeType?.lowercased().hasPrefix("image/") == true else {
-            throw PlannerAPIError.invalidResponse("This file does not have an image thumbnail.")
         }
         return data
     }

@@ -596,7 +596,8 @@
 "Exchange" = "Uitwisseling";
 "Tag-on" = "Tag-on";
 "Broadcasters" = "Omroepen";
-"Comma-separated tags" = "Labels, gescheiden door komma's";
+"For example: promo, homepage, client review" = "Bijvoorbeeld: promo, homepage, klantbeoordeling";
+"Remove tag" = "Label verwijderen";
 "Use project details?" = "Projectgegevens gebruiken?";
 "Use project details" = "Projectgegevens gebruiken";
 "Project %lld" = "Project %lld";
