@@ -186,8 +186,7 @@ private enum FileLibraryImageCache {
         api: PlannerAPI,
         session: PlannerSession
     ) async throws -> UIImage? {
-        guard let companyID else { return nil }
-        let key = "\(companyID):\(itemID):\(updatedAt ?? "")" as NSString
+        let key = "\(companyID ?? 0):\(itemID):\(updatedAt ?? "")" as NSString
         if let cached = images.object(forKey: key) {
             return cached
         }
@@ -197,6 +196,7 @@ private enum FileLibraryImageCache {
             images.setObject(directImage, forKey: key)
             return directImage
         }
+        guard let companyID else { return nil }
         let data = try await api.getMediaLibraryThumbnail(
             session: session,
             companyID: companyID,
@@ -977,7 +977,7 @@ struct FileLibraryView: View {
 
     private var folderSectionSummary: String {
         let bytes = folders.reduce(0) { $0 + ($1.sizeBytes ?? 0) }
-        return "\(folders.count) Folders • \(fileLibrarySizeText(bytes))"
+        return "\(folders.count) Folders · \(fileLibrarySizeText(bytes))"
     }
 
     private var fileSectionSummary: String {
@@ -1018,13 +1018,11 @@ struct FileLibraryView: View {
     }
 
     private func folderRow(_ folder: PlannerMediaLibraryFolder) -> some View {
-        let countText = [
-            "\(folder.itemCount) Files",
-            folder.sizeHuman
-        ]
+        let fileCount = folder.itemCount == 1 ? "1 file" : "\(folder.itemCount) files"
+        let countText = [fileCount, folder.sizeHuman]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-            .joined(separator: " • ")
+            .joined(separator: " · ")
         let uploadedAt = fileLibraryDateTime(folder.uploadedAt)
 
         return VStack(alignment: .leading, spacing: 8) {
@@ -1070,6 +1068,11 @@ struct FileLibraryView: View {
                             isCopy: true
                         )
                     }
+                    Button("Delete folder", systemImage: "trash", role: .destructive) {
+                        folderPendingDeletion = folder
+                        folderDeleteError = nil
+                        isDeleteFolderConfirmationPresented = true
+                    }
                 } label: {
                     Image(systemName: "ellipsis.vertical")
                         .font(.title3)
@@ -1079,21 +1082,9 @@ struct FileLibraryView: View {
                 }
                 .accessibilityLabel("More actions")
                 .disabled(isRenamingFolder || isDeletingFolder)
-                Button(role: .destructive) {
-                    folderPendingDeletion = folder
-                    folderDeleteError = nil
-                    isDeleteFolderConfirmationPresented = true
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.headline)
-                        .foregroundStyle(.red)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Delete folder")
-                .disabled(isRenamingFolder || isDeletingFolder)
             }
+            Divider()
+                .padding(.horizontal, 14)
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     if let uploadedBy = folder.uploadedBy?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1104,7 +1095,7 @@ struct FileLibraryView: View {
                             .lineLimit(1)
                     }
                     if let uploadedAt {
-                        Text("Uploaded: \(uploadedAt)")
+                        Text("Date uploaded: \(uploadedAt)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -1159,6 +1150,10 @@ struct FileLibraryView: View {
             PlannerPalette.cardFill(for: colorScheme),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+        }
     }
 
     private func fileRow(_ file: PlannerMediaLibraryItem) -> some View {
@@ -1317,9 +1312,21 @@ struct FileLibraryView: View {
         private let gap: CGFloat = 2
 
         var body: some View {
-            ZStack(alignment: .topLeading) {
+            ZStack(alignment: .bottomLeading) {
                 previewContent
+                LinearGradient(
+                    colors: [
+                        .clear,
+                        PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.55),
+                        PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.85)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .allowsHitTesting(false)
                 folderBadge
+                    .padding(.leading, 12)
+                    .padding(.bottom, 12)
             }
             .frame(maxWidth: .infinity)
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
@@ -1396,7 +1403,6 @@ struct FileLibraryView: View {
                 .overlay {
                     Capsule().stroke(colors.border, lineWidth: 1)
                 }
-                .padding(12)
         }
     }
 
@@ -4292,18 +4298,20 @@ private struct FileLibraryEditDetailsSheet: View {
     }
 
     private func searchProjects() async {
-        guard !projectSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let companyID else {
+        guard let companyID else {
             projects = []
             return
         }
+        let query = projectSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            try await Task.sleep(for: .milliseconds(300))
+            if !query.isEmpty {
+                try await Task.sleep(for: .milliseconds(300))
+            }
             guard !Task.isCancelled else { return }
             projects = try await api.getProjects(
                 session: session,
                 companyID: companyID,
-                search: projectSearch,
+                search: query,
                 page: 1
             ).data
             selectorError = nil
@@ -4315,19 +4323,23 @@ private struct FileLibraryEditDetailsSheet: View {
     }
 
     private func searchRelations() async {
-        guard !relationSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let companyID else {
+        guard let companyID else {
             relations = []
             return
         }
+        let query = relationSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            try await Task.sleep(for: .milliseconds(300))
+            if !query.isEmpty {
+                try await Task.sleep(for: .milliseconds(300))
+            }
             guard !Task.isCancelled else { return }
-            relations = try await api.getMediaLibraryRelations(
+            let results = try await api.getMediaLibraryRelations(
                 session: session,
                 companyID: companyID,
-                search: relationSearch
+                search: query
             )
+            guard !Task.isCancelled else { return }
+            relations = results
             selectorError = nil
         } catch is CancellationError {
             return

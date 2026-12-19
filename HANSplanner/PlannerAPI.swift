@@ -2455,6 +2455,21 @@ private struct MediaLibraryItemUpdateEnvelope: Decodable {
 
 private struct MediaLibraryRelationsEnvelope: Decodable {
     let data: [PlannerMediaLibraryRelation]
+    let currentPage: Int
+    let lastPage: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case data
+        case currentPage = "current_page"
+        case lastPage = "last_page"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        data = try container.decode([PlannerMediaLibraryRelation].self, forKey: .data)
+        currentPage = try container.decodeFlexibleIntIfPresent(forKey: .currentPage) ?? 1
+        lastPage = try container.decodeFlexibleIntIfPresent(forKey: .lastPage) ?? 1
+    }
 }
 
 private struct MediaLibraryFolderEnvelope: Decodable {
@@ -3955,25 +3970,34 @@ struct PlannerAPI {
         search: String,
         page: Int = 1
     ) async throws -> [PlannerMediaLibraryRelation] {
-        var request = URLRequest(
-            url: try makeURL(
-                path: "api/v1/relations",
-                queryItems: [
-                    URLQueryItem(name: "q", value: search),
-                    URLQueryItem(name: "page", value: String(max(1, page))),
-                    URLQueryItem(name: "per_page", value: "20")
-                ]
+        var currentPage = max(1, page)
+        var lastPage = currentPage
+        var relations: [PlannerMediaLibraryRelation] = []
+        repeat {
+            try Task.checkCancellation()
+            var request = URLRequest(
+                url: try makeURL(
+                    path: "api/v1/relations",
+                    queryItems: [
+                        URLQueryItem(name: "q", value: search),
+                        URLQueryItem(name: "page", value: String(currentPage)),
+                        URLQueryItem(name: "per_page", value: "100")
+                    ]
+                )
             )
-        )
-        request.httpMethod = "GET"
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(
-            "\(session.tokenType) \(session.token)",
-            forHTTPHeaderField: "Authorization"
-        )
-        request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
-        let response: MediaLibraryRelationsEnvelope = try await perform(request)
-        return response.data
+            request.httpMethod = "GET"
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue(
+                "\(session.tokenType) \(session.token)",
+                forHTTPHeaderField: "Authorization"
+            )
+            request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+            let response: MediaLibraryRelationsEnvelope = try await perform(request)
+            relations.append(contentsOf: response.data)
+            lastPage = response.lastPage
+            currentPage = response.currentPage + 1
+        } while currentPage <= lastPage
+        return relations
     }
 
     func getMediaLibraryVersions(
