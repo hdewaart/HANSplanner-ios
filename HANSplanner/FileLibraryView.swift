@@ -255,8 +255,11 @@ private final class SVGThumbnailRenderer: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        webView.takeSnapshot(with: nil) { [weak self] image, _ in
-            self?.finish(image)
+        DispatchQueue.main.async { [weak self, weak webView] in
+            guard let self, let webView else { return }
+            webView.takeSnapshot(with: nil) { [weak self] image, _ in
+                self?.finish(image)
+            }
         }
     }
 
@@ -1421,7 +1424,10 @@ struct FileLibraryView: View {
                         .resizable()
                         .scaledToFill()
                 } else {
-                    Color.clear
+                    Image(systemName: "photo")
+                        .font(.title2)
+                        .foregroundStyle(PlannerPalette.primary.opacity(0.75))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
