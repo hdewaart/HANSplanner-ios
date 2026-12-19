@@ -278,7 +278,11 @@ final class LoginScreenTests: XCTestCase {
     }
 
     private var appLaunchArguments: [String] {
-        var arguments = ["-rememberSession", "YES", "-biometricUnlockEnabled", "NO"]
+        var arguments = [
+            "-rememberSession", "YES",
+            "-biometricUnlockEnabled", "NO",
+            "--uitesting-reset-session"
+        ]
         if useRelease {
             arguments.append("--release")
         }

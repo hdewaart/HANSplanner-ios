@@ -1330,6 +1330,21 @@ final class PlannerProjectTests: XCTestCase {
         )
         XCTAssertNil(customURL)
     }
+
+    func testDebugAPIUsesReleaseHostWhenReleaseEnvironmentIsSet() {
+        let url = PlannerAPI.resolveBaseURL(
+            arguments: [],
+            environment: ["HANSPLANNER_USE_RELEASE": "true"]
+        )
+
+        XCTAssertEqual(url.host, "hansplanner.com")
+    }
+
+    func testDebugAPIUsesDevelopmentHostByDefault() {
+        let url = PlannerAPI.resolveBaseURL(arguments: [], environment: [:])
+
+        XCTAssertEqual(url.host, "dev.hansplanner.com")
+    }
 }
 
 private struct TestProjectDetailsEnvelope: Decodable {

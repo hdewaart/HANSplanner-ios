@@ -2580,15 +2580,24 @@ private struct SavedRecordEnvelope: Decodable {
 }
 
 struct PlannerAPI {
-    static let baseURL: URL = {
-        let releaseFlag = ProcessInfo.processInfo.arguments.contains("--release")
+    static var baseURL: URL {
+        resolveBaseURL(
+            arguments: ProcessInfo.processInfo.arguments,
+            environment: ProcessInfo.processInfo.environment
+        )
+    }
+
+    static func resolveBaseURL(arguments: [String], environment: [String: String]) -> URL {
 #if DEBUG
-        let url = releaseFlag ? "https://hansplanner.com" : "https://dev.hansplanner.com"
+        let useRelease = arguments.contains("--release")
+            || environment["HANSPLANNER_USE_RELEASE"] == "true"
+        let url = useRelease ? "https://hansplanner.com" : "https://dev.hansplanner.com"
 #else
         let url = "https://hansplanner.com"
 #endif
         return URL(string: url)!
-    }()
+    }
+
     private var baseURL: URL { Self.baseURL }
     private let session: URLSession
 
