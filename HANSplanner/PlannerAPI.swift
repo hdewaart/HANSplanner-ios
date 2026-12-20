@@ -4163,8 +4163,12 @@ struct PlannerAPI {
         return envelope.mediaLibraryItem
     }
 
-    func getMediaLibraryPreviewURLBytes(_ urlString: String) async -> Data? {
-        guard let url = URL(string: urlString),
+    func getMediaLibraryPreviewURLBytes(
+        _ urlString: String,
+        session: PlannerSession,
+        companyID: Int?
+    ) async -> Data? {
+        guard let url = URL(string: urlString, relativeTo: baseURL)?.absoluteURL,
               let scheme = url.scheme?.lowercased(),
               scheme == "https" || scheme == "http" else {
             return nil
@@ -4172,6 +4176,13 @@ struct PlannerAPI {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("image/*", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "\(session.tokenType) \(session.token)",
+            forHTTPHeaderField: "Authorization"
+        )
+        if let companyID {
+            request.setValue(String(companyID), forHTTPHeaderField: "X-Company-ID")
+        }
         guard let result = try? await self.session.data(for: request),
               let httpResponse = result.1 as? HTTPURLResponse,
               (200..<300).contains(httpResponse.statusCode) else {

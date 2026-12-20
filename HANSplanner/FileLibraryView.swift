@@ -191,7 +191,11 @@ private enum FileLibraryImageCache {
             return cached
         }
         if let directURL,
-           let directData = await api.getMediaLibraryPreviewURLBytes(directURL),
+           let directData = await api.getMediaLibraryPreviewURLBytes(
+               directURL,
+               session: session,
+               companyID: companyID
+           ),
            let directImage = await decodedImage(directData) {
             images.setObject(directImage, forKey: key)
             return directImage
