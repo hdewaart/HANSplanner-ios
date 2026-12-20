@@ -148,18 +148,23 @@ final class LoginScreenTests: XCTestCase {
         searchField.typeText("deze")
         XCTAssertEqual(searchField.value as? String, "deze")
 
-        let fileDetailsButton = app.buttons["fileLibrary.fileDetails"].firstMatch
-        let resultLoaded = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in
-                fileDetailsButton.exists && fileDetailsButton.isHittable
-            },
-            object: nil
-        )
-        guard XCTWaiter.wait(for: [resultLoaded], timeout: 60) == .completed else {
+        let keyboardReturnButton = app.keyboards.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "return")
+        ).firstMatch
+        if keyboardReturnButton.waitForExistence(timeout: 5) {
+            keyboardReturnButton.tap()
+        }
+
+        let fileDetailsButton = app.buttons["File details"].firstMatch
+        guard fileDetailsButton.waitForExistence(timeout: 60) else {
             attachScreenshot(named: "HANSplanner File Library search deze")
             XCTFail("Searching for deze should reveal a media file.")
             return
         }
+        for _ in 0..<4 where !fileDetailsButton.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(fileDetailsButton.isHittable, "The matching media file should be openable.")
         fileDetailsButton.tap()
 
         let editButton = app.buttons["fileLibrary.editDetails"]

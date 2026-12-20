@@ -3945,6 +3945,108 @@ private struct FileLibraryEditOption: Identifiable {
     var id: String { value }
 }
 
+private struct FileLibrarySpotDeliControls: View {
+    @Binding var broadcasters: [String]
+    @Binding var exchange: Bool
+    @Binding var tagOn: Bool
+    let isDisabled: Bool
+
+    private let broadcasterOptions = ["Ster", "Ad Alliance", "Talpa"]
+
+    private var broadcasterSummary: String {
+        broadcasters.joined(separator: ", ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Only used in SpotDeli.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    broadcasterSelector
+                    toggleControl("Exchange", isOn: $exchange)
+                    toggleControl("Tag-on", isOn: $tagOn)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 8) {
+                    broadcasterSelector
+                    HStack(spacing: 12) {
+                        toggleControl("Exchange", isOn: $exchange)
+                        toggleControl("Tag-on", isOn: $tagOn)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 10)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color(uiColor: .separator), lineWidth: 1)
+        }
+    }
+
+    private var broadcasterSelector: some View {
+        HStack(spacing: 8) {
+            Text("Broadcasters")
+                .font(.body.weight(.semibold))
+            Menu {
+                ForEach(broadcasterOptions, id: \.self) { broadcaster in
+                    Toggle(
+                        broadcaster,
+                        isOn: Binding(
+                            get: { broadcasters.contains(broadcaster) },
+                            set: { isSelected in
+                                if isSelected && !broadcasters.contains(broadcaster) {
+                                    broadcasters.append(broadcaster)
+                                } else if !isSelected {
+                                    broadcasters.removeAll { $0 == broadcaster }
+                                }
+                            }
+                        )
+                    )
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(broadcasterSummary.isEmpty ? "Not set" : broadcasterSummary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.down")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .frame(width: 220, height: 40)
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(Color(uiColor: .separator), lineWidth: 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .disabled(isDisabled)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func toggleControl(_ label: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 4) {
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .accessibilityLabel(Text(label))
+                .disabled(isDisabled)
+            Text(label)
+                .fixedSize()
+        }
+    }
+}
+
 private struct FileLibraryEditDetailsSheet: View {
     let api: PlannerAPI
     let session: PlannerSession
@@ -4346,26 +4448,12 @@ private struct FileLibraryEditDetailsSheet: View {
                     .onChange(of: draft.approvedBy) { _, value in
                         draft.approvedBy = clampedTo120(value)
                     }
-                Text("Only used in SpotDeli.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                ForEach(["Ster", "Ad Alliance", "Talpa"], id: \.self) { broadcaster in
-                    Toggle(
-                        broadcaster,
-                        isOn: Binding(
-                            get: { draft.broadcasters.contains(broadcaster) },
-                            set: { isSelected in
-                                if isSelected && !draft.broadcasters.contains(broadcaster) {
-                                    draft.broadcasters.append(broadcaster)
-                                } else if !isSelected {
-                                    draft.broadcasters.removeAll { $0 == broadcaster }
-                                }
-                            }
-                        )
-                    )
-                }
-                Toggle("Exchange", isOn: $draft.exchange)
-                Toggle("Tag-on", isOn: $draft.tagOn)
+                FileLibrarySpotDeliControls(
+                    broadcasters: $draft.broadcasters,
+                    exchange: $draft.exchange,
+                    tagOn: $draft.tagOn,
+                    isDisabled: isSaving || isDeleting
+                )
                 TextField("Comment", text: $draft.comment)
                     .onChange(of: draft.comment) { _, value in
                         if value.count > 40 { draft.comment = String(value.prefix(40)) }
