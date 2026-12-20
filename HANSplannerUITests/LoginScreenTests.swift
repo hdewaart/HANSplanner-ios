@@ -169,15 +169,15 @@ final class LoginScreenTests: XCTestCase {
         }
         XCTAssertTrue(fileDetailsButton.isHittable, "The matching media file should be openable.")
         fileDetailsButton.tap()
-        attachScreenshot(named: "HANSplanner File Library media details")
 
         let editButton = app.buttons["fileLibrary.editDetails"]
         XCTAssertTrue(editButton.waitForExistence(timeout: 30))
+        attachScreenshot(named: "HANSplanner File Library media details")
         editButton.tap()
-        attachScreenshot(named: "HANSplanner File Library edit media details")
 
         let saveButton = app.buttons["fileLibrary.saveDetails"]
         XCTAssertTrue(saveButton.waitForExistence(timeout: 10))
+        attachScreenshot(named: "HANSplanner File Library edit media details")
         XCTAssertTrue(saveButton.isHittable)
         saveButton.tap()
 

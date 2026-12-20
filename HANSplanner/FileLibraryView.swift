@@ -201,14 +201,23 @@ private enum FileLibraryImageCache {
             return directImage
         }
         guard let companyID else { return nil }
-        let data = try await api.getMediaLibraryThumbnail(
+        if let thumbnailData = try? await api.getMediaLibraryThumbnail(
             session: session,
             companyID: companyID,
             itemID: itemID
-        )
-        guard let image = await decodedImage(data) else { return nil }
-        images.setObject(image, forKey: key)
-        return image
+        ), let thumbnail = await decodedImage(thumbnailData) {
+            images.setObject(thumbnail, forKey: key)
+            return thumbnail
+        }
+        if let previewData = try? await api.getMediaLibraryPreview(
+            session: session,
+            companyID: companyID,
+            itemID: itemID
+        ), let preview = await decodedImage(previewData) {
+            images.setObject(preview, forKey: key)
+            return preview
+        }
+        return nil
     }
 
     private static func decodedImage(_ data: Data) async -> UIImage? {
