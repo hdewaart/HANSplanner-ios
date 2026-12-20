@@ -136,11 +136,12 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner Booking save result")
     }
 
-    func testFileLibrarySearchesAndSavesMediaDetails() throws {
+    func testFileLibrarySearchesAndSavesMediaDetails() async throws {
         let app = try signInToDemoCalendar()
         let fileLibraryTab = app.tabBars.buttons["File Library"]
         XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
         fileLibraryTab.tap()
+        try await Task.sleep(for: .milliseconds(750))
         attachScreenshot(named: "HANSplanner File Library before search")
 
         let searchField = app.textFields["fileLibrary.search"]
