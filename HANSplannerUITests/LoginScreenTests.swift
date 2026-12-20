@@ -136,6 +136,31 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner Booking save result")
     }
 
+    func testFileLibraryCanOpenAndEditFileDetails() throws {
+        let app = try signInToDemoCalendar()
+        let fileLibraryTab = app.tabBars.buttons["File Library"]
+        XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 10))
+        fileLibraryTab.tap()
+
+        let viewDetailsButton = app.buttons["fileLibrary.fileDetailsButton"].firstMatch
+        guard viewDetailsButton.waitForExistence(timeout: 60) else {
+            attachScreenshot(named: "HANSplanner File Library files unavailable")
+            XCTFail("At least one file card should expose its details button.")
+            return
+        }
+        XCTAssertTrue(viewDetailsButton.isHittable)
+        viewDetailsButton.tap()
+
+        XCTAssertTrue(app.staticTexts["File details"].waitForExistence(timeout: 15))
+        let editDetailsButton = app.buttons["fileLibrary.editFileDetailsButton"]
+        XCTAssertTrue(editDetailsButton.waitForExistence(timeout: 15))
+        editDetailsButton.tap()
+
+        XCTAssertTrue(app.navigationBars["Edit media details"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["Filename"].exists)
+        app.navigationBars["Edit media details"].buttons["Cancel"].tap()
+    }
+
     private func scrollCalendarControlsToRight(in app: XCUIApplication) {
         let calendarControls = app.scrollViews["calendar.controls"]
         guard calendarControls.waitForExistence(timeout: 5) else {

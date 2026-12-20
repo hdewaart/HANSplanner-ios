@@ -1291,6 +1291,7 @@ struct FileLibraryView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("File details")
+                        .accessibilityIdentifier("fileLibrary.fileDetailsButton")
 
                         Button {
                             Task { await downloadFileFromCard(file) }
@@ -1359,19 +1360,25 @@ struct FileLibraryView: View {
         var body: some View {
             ZStack(alignment: .bottomLeading) {
                 previewContent
-                LinearGradient(
-                    colors: [
-                        .clear,
-                        PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.55),
-                        PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.85)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                HStack(spacing: 0) {
+                    folderBadge
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .background {
+                    LinearGradient(
+                        colors: [
+                            .clear,
+                            PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.55),
+                            PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.85)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
                 .allowsHitTesting(false)
-                folderBadge
-                    .padding(.leading, 12)
-                    .padding(.bottom, 12)
             }
             .frame(maxWidth: .infinity)
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
@@ -3068,6 +3075,7 @@ private struct FileLibraryDetailsView: View {
                             .font(.title3)
                     }
                     .accessibilityLabel("Edit file details")
+                    .accessibilityIdentifier("fileLibrary.editFileDetailsButton")
                     .disabled(isSavingDetails || isDeletingEditedFile)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
