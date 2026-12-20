@@ -136,6 +136,52 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner Booking save result")
     }
 
+    func testFileLibrarySearchesAndSavesMediaDetails() throws {
+        let app = try signInToDemoCalendar()
+        let fileLibraryTab = app.tabBars.buttons["File Library"]
+        XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
+        fileLibraryTab.tap()
+
+        let searchField = app.textFields["fileLibrary.search"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 10))
+        searchField.tap()
+        searchField.typeText("deze")
+        XCTAssertEqual(searchField.value as? String, "deze")
+
+        let fileDetailsButton = app.buttons["fileLibrary.fileDetails"].firstMatch
+        let resultLoaded = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                fileDetailsButton.exists && fileDetailsButton.isHittable
+            },
+            object: nil
+        )
+        guard XCTWaiter.wait(for: [resultLoaded], timeout: 60) == .completed else {
+            attachScreenshot(named: "HANSplanner File Library search deze")
+            XCTFail("Searching for deze should reveal a media file.")
+            return
+        }
+        fileDetailsButton.tap()
+
+        let editButton = app.buttons["fileLibrary.editDetails"]
+        XCTAssertTrue(editButton.waitForExistence(timeout: 30))
+        editButton.tap()
+
+        let saveButton = app.buttons["fileLibrary.saveDetails"]
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 10))
+        XCTAssertTrue(saveButton.isHittable)
+        saveButton.tap()
+
+        let editorDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in !saveButton.exists },
+            object: nil
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [editorDismissed], timeout: 60),
+            .completed,
+            "Saving media details should dismiss the edit sheet."
+        )
+    }
+
     private func scrollCalendarControlsToRight(in app: XCUIApplication) {
         let calendarControls = app.scrollViews["calendar.controls"]
         guard calendarControls.waitForExistence(timeout: 5) else {

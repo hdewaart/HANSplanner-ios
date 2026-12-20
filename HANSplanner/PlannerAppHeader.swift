@@ -151,6 +151,7 @@ struct PlannerInlineSearchField: View {
             TextField(prompt, text: $text)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .accessibilityIdentifier("fileLibrary.search")
             if !text.isEmpty {
                 Button {
                     text = ""

@@ -1291,6 +1291,7 @@ struct FileLibraryView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("File details")
+                        .accessibilityIdentifier("fileLibrary.fileDetails")
 
                         Button {
                             Task { await downloadFileFromCard(file) }
@@ -3068,6 +3069,7 @@ private struct FileLibraryDetailsView: View {
                             .font(.title3)
                     }
                     .accessibilityLabel("Edit file details")
+                    .accessibilityIdentifier("fileLibrary.editDetails")
                     .disabled(isSavingDetails || isDeletingEditedFile)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -4136,6 +4138,7 @@ private struct FileLibraryEditDetailsSheet: View {
                 .disabled(isSaving || isDeleting || draft.filename.trimmingCharacters(
                     in: .whitespacesAndNewlines
                 ).isEmpty)
+                .accessibilityIdentifier("fileLibrary.saveDetails")
             }
             ToolbarItem(placement: .bottomBar) {
                 Button("Delete", role: .destructive) {
