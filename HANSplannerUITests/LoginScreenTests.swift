@@ -141,12 +141,14 @@ final class LoginScreenTests: XCTestCase {
         let fileLibraryTab = app.tabBars.buttons["File Library"]
         XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
         fileLibraryTab.tap()
+        attachScreenshot(named: "HANSplanner File Library before search")
 
         let searchField = app.textFields["fileLibrary.search"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 10))
         searchField.tap()
         searchField.typeText("deze")
         XCTAssertEqual(searchField.value as? String, "deze")
+        attachScreenshot(named: "HANSplanner File Library search deze entered")
 
         let keyboardReturnButton = app.keyboards.buttons.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "return")
@@ -166,10 +168,12 @@ final class LoginScreenTests: XCTestCase {
         }
         XCTAssertTrue(fileDetailsButton.isHittable, "The matching media file should be openable.")
         fileDetailsButton.tap()
+        attachScreenshot(named: "HANSplanner File Library media details")
 
         let editButton = app.buttons["fileLibrary.editDetails"]
         XCTAssertTrue(editButton.waitForExistence(timeout: 30))
         editButton.tap()
+        attachScreenshot(named: "HANSplanner File Library edit media details")
 
         let saveButton = app.buttons["fileLibrary.saveDetails"]
         XCTAssertTrue(saveButton.waitForExistence(timeout: 10))
@@ -185,6 +189,7 @@ final class LoginScreenTests: XCTestCase {
             .completed,
             "Saving media details should dismiss the edit sheet."
         )
+        attachScreenshot(named: "HANSplanner File Library after save media details")
     }
 
     private func scrollCalendarControlsToRight(in app: XCUIApplication) {
