@@ -464,6 +464,76 @@ private struct PlannerDynamicCodingKey: CodingKey, Hashable {
 struct PlannerMediaLibraryPreviewRequest {
     let url: URL
     let headers: [String: String]
+    let timelinePreviewURL: URL
+}
+
+struct PlannerMediaLibraryTimelinePreviewCue: Equatable {
+    let startSeconds: Double
+    let endSeconds: Double
+    let sheetURL: URL
+    let x: Int?
+    let y: Int?
+    let width: Int?
+    let height: Int?
+}
+
+func parseMediaLibraryTimelinePreviewVTT(_ contents: String) -> [PlannerMediaLibraryTimelinePreviewCue] {
+    let lines = contents.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var cues: [PlannerMediaLibraryTimelinePreviewCue] = []
+    var index = 0
+    while index < lines.count {
+        let timing = lines[index]
+        guard let separator = timing.range(of: " --> ") else {
+            index += 1
+            continue
+        }
+        let start = parseMediaLibraryVTTTimestamp(String(timing[..<separator.lowerBound]))
+        let endText = String(timing[separator.upperBound...]).components(separatedBy: " ").first ?? ""
+        let end = parseMediaLibraryVTTTimestamp(endText)
+        index += 1
+        while index < lines.count && lines[index].isEmpty {
+            index += 1
+        }
+        if index < lines.count,
+           let start,
+           let end,
+           end > start,
+           let referenceURL = URL(string: lines[index]),
+           var components = URLComponents(url: referenceURL, resolvingAgainstBaseURL: false) {
+            let crop = components.fragment?
+                .replacingOccurrences(of: "xywh=", with: "")
+                .split(separator: ",")
+                .compactMap { Int($0) } ?? []
+            components.fragment = nil
+            if let sheetURL = components.url {
+                cues.append(
+                    PlannerMediaLibraryTimelinePreviewCue(
+                        startSeconds: start,
+                        endSeconds: end,
+                        sheetURL: sheetURL,
+                        x: crop.count == 4 ? crop[0] : nil,
+                        y: crop.count == 4 ? crop[1] : nil,
+                        width: crop.count == 4 ? crop[2] : nil,
+                        height: crop.count == 4 ? crop[3] : nil
+                    )
+                )
+            }
+        }
+        index += 1
+    }
+    return cues
+}
+
+private func parseMediaLibraryVTTTimestamp(_ value: String) -> Double? {
+    let parts = value.replacingOccurrences(of: ",", with: ".").split(separator: ":")
+    guard parts.count == 2 || parts.count == 3,
+          let seconds = Double(String(parts[parts.count - 1])),
+          let minutes = Double(String(parts[parts.count - 2])) else {
+        return nil
+    }
+    let hours = parts.count == 3 ? Double(String(parts[0])) ?? .nan : 0
+    let result = hours * 3600 + minutes * 60 + seconds
+    return result.isFinite && result >= 0 ? result : nil
 }
 
 enum PlannerMediaLibraryDocumentPreview {
@@ -4252,9 +4322,19 @@ struct PlannerAPI {
         guard let url = request.url else {
             throw PlannerAPIError.invalidResponse("The file preview URL was invalid.")
         }
+        let timelineRequest = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/timeline-preview.vtt",
+            accept: "text/vtt",
+            session: session,
+            companyID: companyID
+        )
+        guard let timelinePreviewURL = timelineRequest.url else {
+            throw PlannerAPIError.invalidResponse("The video timeline preview URL was invalid.")
+        }
         return PlannerMediaLibraryPreviewRequest(
             url: url,
-            headers: request.allHTTPHeaderFields ?? [:]
+            headers: request.allHTTPHeaderFields ?? [:],
+            timelinePreviewURL: timelinePreviewURL
         )
     }
 

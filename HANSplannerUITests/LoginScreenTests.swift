@@ -651,6 +651,11 @@ final class LoginScreenTests: XCTestCase {
     }
 
     private func tapTab(named name: String, in app: XCUIApplication) {
+        if (name == "Account" || name == "Settings" || name == "Instellingen"),
+           app.buttons["appHeader.back"].exists {
+            app.buttons["appHeader.back"].tap()
+        }
+
         let tabBarButton = app.tabBars.buttons[name]
         if tabBarButton.waitForExistence(timeout: 1) {
             tabBarButton.tap()

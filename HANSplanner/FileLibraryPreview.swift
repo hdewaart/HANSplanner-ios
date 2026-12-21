@@ -219,6 +219,11 @@ private struct FileLibraryMediaPlayer: View {
     @State private var isSeeking = false
     @State private var seekPosition = 0.0
     @State private var resumeAfterSeeking = false
+    @State private var timelinePreviewTrack: [PlannerMediaLibraryTimelinePreviewCue] = []
+    @State private var timelinePreviewError: String?
+    @State private var cachedPreviewSheetURL: URL?
+    @State private var cachedPreviewSheetImage: UIImage?
+    @State private var scrubPreviewImage: UIImage?
     @State private var playbackRate: Float = 1
     @State private var isLooping = false
     @State private var isMuted = false
@@ -271,6 +276,9 @@ private struct FileLibraryMediaPlayer: View {
         .task(id: request.url) {
             await preparePlayer()
         }
+        .task(id: request.timelinePreviewURL) {
+            await loadTimelinePreviewTrack()
+        }
         .onDisappear {
             if !isFullscreenPresented {
                 player?.pause()
@@ -289,43 +297,253 @@ private struct FileLibraryMediaPlayer: View {
         }
     }
 
+    private var selectedTimelinePreviewCue: PlannerMediaLibraryTimelinePreviewCue? {
+        guard isSeeking else { return nil }
+        return timelinePreviewTrack.first {
+            seekPosition >= $0.startSeconds && seekPosition < $0.endSeconds
+        } ?? timelinePreviewTrack.last {
+            seekPosition >= $0.startSeconds && seekPosition <= $0.endSeconds
+        }
+    }
+
+    private func loadTimelinePreviewTrack() async {
+        timelinePreviewTrack = []
+        timelinePreviewError = nil
+        var urlRequest = URLRequest(url: request.timelinePreviewURL)
+        request.headers.forEach { urlRequest.setValue($1, forHTTPHeaderField: $0) }
+        urlRequest.setValue("text/vtt", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: urlRequest)
+            guard let httpResponse = response as? HTTPURLResponse else {
+                throw URLError(.badServerResponse)
+            }
+            if httpResponse.statusCode == 404 {
+                return
+            }
+            guard (200..<300).contains(httpResponse.statusCode) else {
+                throw NSError(
+                    domain: "FileLibraryTimelinePreview",
+                    code: httpResponse.statusCode,
+                    userInfo: [
+                        NSLocalizedDescriptionKey:
+                            "Timeline preview request failed with HTTP \(httpResponse.statusCode)."
+                    ]
+                )
+            }
+            timelinePreviewTrack = parseMediaLibraryTimelinePreviewVTT(
+                String(decoding: data, as: UTF8.self)
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            timelinePreviewError = error.localizedDescription
+        }
+    }
+
+    private func loadScrubPreview(for cue: PlannerMediaLibraryTimelinePreviewCue) async {
+        do {
+            let sheetImage: UIImage
+            if cachedPreviewSheetURL == cue.sheetURL, let cachedPreviewSheetImage {
+                sheetImage = cachedPreviewSheetImage
+            } else {
+                guard isSameTimelinePreviewOrigin(cue.sheetURL, request.timelinePreviewURL) else {
+                    throw URLError(.badURL)
+                }
+                var urlRequest = URLRequest(url: cue.sheetURL)
+                request.headers.forEach { urlRequest.setValue($1, forHTTPHeaderField: $0) }
+                urlRequest.setValue("image/*", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: urlRequest)
+                guard let httpResponse = response as? HTTPURLResponse,
+                      (200..<300).contains(httpResponse.statusCode),
+                      httpResponse.mimeType?.hasPrefix("image/") == true,
+                      let decoded = UIImage(data: data) else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+                cachedPreviewSheetURL = cue.sheetURL
+                cachedPreviewSheetImage = decoded
+                sheetImage = decoded
+            }
+            scrubPreviewImage = cropTimelinePreview(sheetImage, cue: cue)
+            timelinePreviewError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            scrubPreviewImage = nil
+            timelinePreviewError = error.localizedDescription
+        }
+    }
+
+    private func cropTimelinePreview(
+        _ image: UIImage,
+        cue: PlannerMediaLibraryTimelinePreviewCue
+    ) -> UIImage? {
+        guard let cgImage = image.cgImage,
+              let x = cue.x,
+              let y = cue.y,
+              let width = cue.width,
+              let height = cue.height,
+              x >= 0,
+              y >= 0,
+              width > 0,
+              height > 0,
+              x + width <= cgImage.width,
+              y + height <= cgImage.height,
+              let cropped = cgImage.cropping(to: CGRect(x: x, y: y, width: width, height: height)) else {
+            return image
+        }
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
+    }
+
+    private func isSameTimelinePreviewOrigin(_ first: URL, _ second: URL) -> Bool {
+        guard let firstComponents = URLComponents(url: first, resolvingAgainstBaseURL: false),
+              let secondComponents = URLComponents(url: second, resolvingAgainstBaseURL: false) else {
+            return false
+        }
+        func effectivePort(_ components: URLComponents) -> Int? {
+            components.port ?? (components.scheme == "https" ? 443 : 80)
+        }
+        return firstComponents.scheme?.lowercased() == secondComponents.scheme?.lowercased()
+            && firstComponents.host?.lowercased() == secondComponents.host?.lowercased()
+            && effectivePort(firstComponents) == effectivePort(secondComponents)
+    }
+
+    private func scrubPreviewCard(
+        position: Double,
+        duration: Double,
+        left: CGFloat
+    ) -> some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                if let scrubPreviewImage {
+                    Image(uiImage: scrubPreviewImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 156, height: 88)
+                        .clipped()
+                } else {
+                    Color.black
+                        .frame(width: 156, height: 88)
+                        .overlay {
+                            if timelinePreviewError == nil {
+                                ProgressView().tint(.white)
+                            } else {
+                                Text(timelinePreviewError ?? "")
+                                    .font(.caption2)
+                                    .foregroundStyle(.white)
+                                    .multilineTextAlignment(.center)
+                                    .padding(8)
+                            }
+                        }
+                }
+                HStack {
+                    Text(formattedPlaybackTime(position, format: "standard"))
+                    Spacer()
+                    Text("#\(Int((position * 25).rounded()) + 1)")
+                }
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white)
+                .padding(4)
+                .background(Color.black.opacity(0.78))
+            }
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Color.white.opacity(0.22)
+                    Color.accentColor.frame(width: geometry.size.width * progress(position, duration))
+                }
+            }
+            .frame(height: 3)
+        }
+        .frame(width: 156)
+        .background(Color.black.opacity(0.95), in: RoundedRectangle(cornerRadius: 6))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(Color.white.opacity(0.22), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.45), radius: 5, y: 2)
+        .offset(x: left, y: -112)
+        .allowsHitTesting(false)
+    }
+
+    private func progress(_ position: Double, _ duration: Double) -> CGFloat {
+        guard duration > 0 else { return 0 }
+        return CGFloat(min(max(position / duration, 0), 1))
+    }
+
     private func playbackControls(_ player: AVPlayer) -> some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             let duration = playbackDuration(player)
             let position = isSeeking ? seekPosition : playbackPosition(player)
             let isAtEnd = duration > 1 && position >= duration - 0.05
             VStack(spacing: 0) {
-                Slider(
-                    value: Binding(
-                        get: { isSeeking ? seekPosition : playbackPosition(player) },
-                        set: { seekPosition = $0 }
-                    ),
-                    in: 0...duration,
-                    onEditingChanged: { editing in
-                        if editing {
-                            seekPosition = position
-                            resumeAfterSeeking = player.timeControlStatus == .playing
-                            if resumeAfterSeeking {
-                                player.pause()
-                            }
-                            isSeeking = true
-                        } else {
-                            isSeeking = false
-                            player.seek(
-                                to: CMTime(seconds: seekPosition, preferredTimescale: 600)
-                            ) { _ in
-                                if self.resumeAfterSeeking {
-                                    player.play()
+                GeometryReader { geometry in
+                    ZStack(alignment: .topLeading) {
+                        Slider(
+                            value: Binding(
+                                get: { isSeeking ? seekPosition : playbackPosition(player) },
+                                set: { newValue in
+                                    seekPosition = newValue
+                                    guard isSeeking else { return }
+                                    player.seek(
+                                        to: CMTime(seconds: newValue, preferredTimescale: 600),
+                                        toleranceBefore: .zero,
+                                        toleranceAfter: .zero
+                                    )
                                 }
-                                self.resumeAfterSeeking = false
+                            ),
+                            in: 0...duration,
+                            onEditingChanged: { editing in
+                                if editing {
+                                    seekPosition = position
+                                    resumeAfterSeeking = player.timeControlStatus == .playing
+                                    if resumeAfterSeeking {
+                                        player.pause()
+                                    }
+                                    isSeeking = true
+                                } else {
+                                    isSeeking = false
+                                    player.seek(
+                                        to: CMTime(seconds: seekPosition, preferredTimescale: 600)
+                                    ) { _ in
+                                        if self.resumeAfterSeeking {
+                                            player.play()
+                                        }
+                                        self.resumeAfterSeeking = false
+                                    }
+                                }
                             }
+                        )
+                        .tint(Color.accentColor)
+                        .accessibilityLabel(LocalizedStringKey("Playback position"))
+                        .frame(height: 12)
+                        .scaleEffect(x: 1, y: 0.25, anchor: .center)
+                        .padding(.horizontal, -9)
+                        .zIndex(1)
+
+                        if isSeeking,
+                           selectedTimelinePreviewCue != nil || timelinePreviewError != nil {
+                            let cardWidth: CGFloat = 156
+                            let sliderPosition = progress(position, duration) * geometry.size.width
+                            let left = min(
+                                max(sliderPosition - cardWidth / 2, 0),
+                                max(geometry.size.width - cardWidth, 0)
+                            )
+                            scrubPreviewCard(
+                                position: position,
+                                duration: duration,
+                                left: left
+                            )
+                            .zIndex(2)
                         }
                     }
-                )
-                .tint(Color.accentColor)
-                .accessibilityLabel(LocalizedStringKey("Playback position"))
+                }
                 .frame(height: 12)
-                .scaleEffect(x: 1, y: 0.25, anchor: .center)
+                .task(id: isSeeking ? selectedTimelinePreviewCue : nil) {
+                    guard isSeeking, let cue = selectedTimelinePreviewCue else {
+                        scrubPreviewImage = nil
+                        return
+                    }
+                    await loadScrubPreview(for: cue)
+                }
 
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -490,7 +708,6 @@ private struct FileLibraryMediaPlayer: View {
                     }
                 }
             }
-            .padding(.horizontal, 4)
             .padding(.vertical, 2)
             .background(Color.black)
         }
