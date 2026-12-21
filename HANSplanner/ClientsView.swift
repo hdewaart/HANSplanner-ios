@@ -78,6 +78,7 @@ struct ClientsView: View {
             }
         }
         .navigationTitle("Clients")
+        .toolbar(.visible, for: .navigationBar)
         .searchable(text: $search, prompt: "Search clients")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

@@ -213,6 +213,7 @@ private struct FileLibraryMediaPlayer: View {
 
     @Environment(\.locale) private var locale
     @State private var player: AVPlayer?
+    @State private var isPreparing = true
     @State private var playbackFailed = false
 
     var body: some View {
@@ -224,8 +225,12 @@ private struct FileLibraryMediaPlayer: View {
                 ))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            } else if isPreparing {
+                ProgressView()
+                    .frame(maxWidth: .infinity, minHeight: 140)
             } else if let player {
                 VideoPlayer(player: player)
+                    .accessibilityIdentifier("fileLibrary.videoPlayer")
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .frame(maxWidth: .infinity)
                     .background(Color.black)
@@ -245,7 +250,9 @@ private struct FileLibraryMediaPlayer: View {
 
     @MainActor
     private func preparePlayer() async {
+        isPreparing = true
         playbackFailed = false
+        defer { isPreparing = false }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         let asset = AVURLAsset(
             url: request.url,
@@ -256,10 +263,10 @@ private struct FileLibraryMediaPlayer: View {
         for await status in item.publisher(for: \.status).values {
             if status == .failed {
                 playbackFailed = true
-                break
+                return
             }
             if status == .readyToPlay {
-                break
+                return
             }
         }
     }

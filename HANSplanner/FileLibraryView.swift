@@ -862,7 +862,12 @@ struct FileLibraryView: View {
             }
         }
         .onPreferenceChange(FileLibraryWidthPreferenceKey.self) { libraryWidth = $0 }
-        .toolbar(verticalSizeClass == .compact ? .hidden : .automatic, for: .tabBar)
+        .toolbar(
+            UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
+                ? .hidden
+                : .automatic,
+            for: .tabBar
+        )
         .task(id: search) {
             do {
                 try await Task.sleep(for: .milliseconds(300))
@@ -923,8 +928,10 @@ struct FileLibraryView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
+            .accessibilityIdentifier("fileLibrary.loadError")
         } else if files.isEmpty && folders.isEmpty && !isLoading {
             ContentUnavailableView("No files or folders were found.", systemImage: "folder")
+                .accessibilityIdentifier("fileLibrary.content.loaded")
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
@@ -1106,6 +1113,7 @@ struct FileLibraryView: View {
             .refreshable {
                 await loadPage(requestedPage: 1)
             }
+            .accessibilityIdentifier("fileLibrary.content.loaded")
         }
     }
 
@@ -3394,7 +3402,12 @@ private struct FileLibraryDetailsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar(verticalSizeClass == .compact ? .hidden : .automatic, for: .tabBar)
+        .toolbar(
+            UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
+                ? .hidden
+                : .automatic,
+            for: .tabBar
+        )
         .sheet(isPresented: $isVersionsPresented) {
             versionsDrawer
         }

@@ -141,6 +141,23 @@ final class LoginScreenTests: XCTestCase {
         let fileLibraryTab = app.tabBars.buttons["File Library"]
         XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
         fileLibraryTab.tap()
+
+        let loadedContent = app.descendants(matching: .any)["fileLibrary.content.loaded"]
+        let loadError = app.descendants(matching: .any)["fileLibrary.loadError"]
+        let libraryFinishedLoading = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in loadedContent.exists || loadError.exists },
+            object: nil
+        )
+        guard XCTWaiter.wait(for: [libraryFinishedLoading], timeout: 90) == .completed else {
+            attachScreenshot(named: "HANSplanner File Library loading timeout")
+            XCTFail("The File Library should finish loading within 90 seconds.")
+            return
+        }
+        guard !loadError.exists else {
+            attachScreenshot(named: "HANSplanner File Library loading error")
+            XCTFail("The File Library should load before searching.")
+            return
+        }
         attachScreenshot(named: "HANSplanner File Library before search")
 
         let searchField = app.textFields["fileLibrary.search"]
@@ -168,6 +185,58 @@ final class LoginScreenTests: XCTestCase {
         }
         XCTAssertTrue(fileDetailsButton.isHittable, "The matching media file should be openable.")
         fileDetailsButton.tap()
+
+        let videoPlayer = app.descendants(matching: .any)["fileLibrary.videoPlayer"]
+        guard videoPlayer.waitForExistence(timeout: 90) else {
+            attachScreenshot(named: "HANSplanner File Library video player timeout")
+            XCTFail("The video preview should become ready within 90 seconds.")
+            return
+        }
+        videoPlayer.tap()
+        let playButton = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "play")
+        ).firstMatch
+        guard playButton.waitForExistence(timeout: 10) else {
+            attachScreenshot(named: "HANSplanner File Library video controls")
+            XCTFail("The video player should expose a Play control.")
+            return
+        }
+        playButton.tap()
+        let pauseButton = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "pause")
+        ).firstMatch
+        guard pauseButton.waitForExistence(timeout: 3) else {
+            attachScreenshot(named: "HANSplanner File Library video playback")
+            XCTFail("The video player should expose a Pause control after playback starts.")
+            return
+        }
+        let playbackWindowElapsed = expectation(description: "Video playback window elapsed")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7) {
+            playbackWindowElapsed.fulfill()
+        }
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [playbackWindowElapsed], timeout: 8),
+            .completed,
+            "Video playback should be limited to about 10 seconds in the UI test."
+        )
+        if !pauseButton.isHittable {
+            videoPlayer.tap()
+        }
+        let pauseControlVisible = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in pauseButton.isHittable },
+            object: nil
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [pauseControlVisible], timeout: 3),
+            .completed,
+            "The Pause control should be available to stop playback."
+        )
+        guard pauseButton.isHittable else { return }
+        pauseButton.tap()
+        XCTAssertTrue(
+            playButton.waitForExistence(timeout: 5),
+            "The player should return to the Play state after pausing."
+        )
 
         let editButton = app.buttons["fileLibrary.editDetails"]
         XCTAssertTrue(editButton.waitForExistence(timeout: 30))

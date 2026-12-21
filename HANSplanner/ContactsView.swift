@@ -78,6 +78,7 @@ struct ContactsView: View {
             }
         }
         .navigationTitle("Contacts")
+        .toolbar(.visible, for: .navigationBar)
         .searchable(text: $search, prompt: "Search contacts")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
