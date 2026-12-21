@@ -1422,6 +1422,7 @@ struct FileLibraryView: View {
                             .font(.headline)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
+                            .accessibilityIdentifier("fileLibrary.fileTitle")
                         Spacer(minLength: 0)
                         if let processingLabel = file.processingLabel?
                             .trimmingCharacters(in: .whitespacesAndNewlines),
