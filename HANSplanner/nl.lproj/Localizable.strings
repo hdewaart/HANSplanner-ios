@@ -612,6 +612,12 @@
 "Add a filename, description, project relations, product, and title without changing the original file." = "Voeg een bestandsnaam, beschrijving, projectrelaties, product en titel toe zonder het originele bestand te wijzigen.";
 "Could not download file" = "Bestand kon niet worden gedownload";
 "The file could not be deleted." = "Het bestand kon niet worden verwijderd.";
+"Playback speed" = "Afspeelsnelheid";
+"Playback position" = "Afspeelpositie";
+"Play" = "Afspelen";
+"Pause" = "Pauzeren";
+"Skip back 15 seconds" = "15 seconden terug";
+"Skip forward 15 seconds" = "15 seconden vooruit";
 "Full screen" = "Volledig scherm";
 "Previous file" = "Vorig bestand";
 "Next file" = "Volgend bestand";

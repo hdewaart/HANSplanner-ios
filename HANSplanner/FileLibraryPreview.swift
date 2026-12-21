@@ -215,6 +215,10 @@ private struct FileLibraryMediaPlayer: View {
     @State private var player: AVPlayer?
     @State private var isPreparing = true
     @State private var playbackFailed = false
+    @State private var isFullscreenPresented = false
+    @State private var isSeeking = false
+    @State private var seekPosition = 0.0
+    @State private var playbackRate: Float = 1
 
     var body: some View {
         Group {
@@ -229,12 +233,16 @@ private struct FileLibraryMediaPlayer: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 140)
             } else if let player {
-                VideoPlayer(player: player)
-                    .accessibilityIdentifier("fileLibrary.videoPlayer")
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(spacing: 0) {
+                    FileLibraryPlayerSurface(player: player)
+                        .accessibilityIdentifier("fileLibrary.videoPlayer")
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                        .background(Color.black)
+                    playbackControls(player)
+                }
+                .background(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 140)
@@ -245,6 +253,151 @@ private struct FileLibraryMediaPlayer: View {
         }
         .onDisappear {
             player?.pause()
+        }
+        .fullScreenCover(isPresented: $isFullscreenPresented) {
+            if let player {
+                FileLibraryFullscreenMediaPlayer(player: player)
+            }
+        }
+    }
+
+    private func playbackControls(_ player: AVPlayer) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            let duration = playbackDuration(player)
+            let position = isSeeking ? seekPosition : playbackPosition(player)
+            VStack(spacing: 2) {
+                Slider(
+                    value: Binding(
+                        get: { isSeeking ? seekPosition : playbackPosition(player) },
+                        set: { seekPosition = $0 }
+                    ),
+                    in: 0...duration,
+                    onEditingChanged: { editing in
+                        if editing {
+                            seekPosition = position
+                            isSeeking = true
+                        } else {
+                            isSeeking = false
+                            player.seek(
+                                to: CMTime(seconds: seekPosition, preferredTimescale: 600)
+                            )
+                        }
+                    }
+                )
+                .tint(.white)
+                .accessibilityLabel(LocalizedStringKey("Playback position"))
+
+                HStack {
+                    Text(verbatim: formattedPlaybackTime(position))
+                    Spacer()
+                    Text(verbatim: formattedPlaybackTime(duration))
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.8))
+
+                HStack(spacing: 28) {
+                    Button {
+                        seek(player, by: -15)
+                    } label: {
+                        Image(systemName: "gobackward.15")
+                            .font(.system(size: 22, weight: .medium))
+                    }
+                    .accessibilityLabel(LocalizedStringKey("Skip back 15 seconds"))
+
+                    Button {
+                        if player.timeControlStatus == .playing {
+                            player.pause()
+                        } else {
+                            player.play()
+                        }
+                    } label: {
+                        Image(systemName: player.timeControlStatus == .playing ? "pause.fill" : "play.fill")
+                            .font(.system(size: 23, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(
+                        LocalizedStringKey(
+                            player.timeControlStatus == .playing ? "Pause" : "Play"
+                        )
+                    )
+
+                    Button {
+                        seek(player, by: 15)
+                    } label: {
+                        Image(systemName: "goforward.15")
+                            .font(.system(size: 22, weight: .medium))
+                    }
+                    .accessibilityLabel(LocalizedStringKey("Skip forward 15 seconds"))
+
+                    Menu {
+                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
+                            Button {
+                                setPlaybackRate(Float(rate), on: player)
+                            } label: {
+                                if playbackRate == Float(rate) {
+                                    Label(
+                                        "\(rate, specifier: "%.2g")×",
+                                        systemImage: "checkmark"
+                                    )
+                                } else {
+                                    Text("\(rate, specifier: "%.2g")×")
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 20, weight: .medium))
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(LocalizedStringKey("Playback speed"))
+
+                    Button {
+                        isFullscreenPresented = true
+                    } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 18, weight: .medium))
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(LocalizedStringKey("Full screen"))
+                }
+                .foregroundStyle(.white)
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.black)
+        }
+    }
+
+    private func playbackPosition(_ player: AVPlayer) -> Double {
+        let seconds = player.currentTime().seconds
+        return seconds.isFinite ? max(seconds, 0) : 0
+    }
+
+    private func playbackDuration(_ player: AVPlayer) -> Double {
+        let seconds = player.currentItem?.duration.seconds ?? 0
+        return seconds.isFinite && seconds > 0 ? seconds : 1
+    }
+
+    private func formattedPlaybackTime(_ seconds: Double) -> String {
+        let totalSeconds = max(Int(seconds), 0)
+        return String(format: "%d:%02d", totalSeconds / 60, totalSeconds % 60)
+    }
+
+    private func seek(_ player: AVPlayer, by offset: Double) {
+        let position = min(
+            max(playbackPosition(player) + offset, 0),
+            playbackDuration(player)
+        )
+        player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+    }
+
+    private func setPlaybackRate(_ rate: Float, on player: AVPlayer) {
+        playbackRate = rate
+        player.defaultRate = rate
+        if player.timeControlStatus == .playing {
+            player.rate = rate
         }
     }
 
@@ -259,7 +412,9 @@ private struct FileLibraryMediaPlayer: View {
             options: ["AVURLAssetHTTPHeaderFieldsKey": request.headers]
         )
         let item = AVPlayerItem(asset: asset)
-        player = AVPlayer(playerItem: item)
+        let newPlayer = AVPlayer(playerItem: item)
+        newPlayer.defaultRate = playbackRate
+        player = newPlayer
         for await status in item.publisher(for: \.status).values {
             if status == .failed {
                 playbackFailed = true
@@ -269,6 +424,53 @@ private struct FileLibraryMediaPlayer: View {
                 return
             }
         }
+    }
+}
+
+private struct FileLibraryPlayerSurface: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> FileLibraryPlayerLayerView {
+        let view = FileLibraryPlayerLayerView()
+        view.playerLayer.player = player
+        view.playerLayer.videoGravity = .resizeAspect
+        return view
+    }
+
+    func updateUIView(_ view: FileLibraryPlayerLayerView, context: Context) {
+        view.playerLayer.player = player
+    }
+}
+
+private final class FileLibraryPlayerLayerView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+
+    var playerLayer: AVPlayerLayer {
+        layer as! AVPlayerLayer
+    }
+}
+
+private struct FileLibraryFullscreenMediaPlayer: View {
+    let player: AVPlayer
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            VideoPlayer(player: player)
+                .ignoresSafeArea()
+            Button(action: { dismiss() }) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Color.black.opacity(0.55), in: Circle())
+            }
+            .padding(16)
+            .accessibilityLabel(LocalizedStringKey("Close"))
+        }
+        .preferredColorScheme(.dark)
     }
 }
 

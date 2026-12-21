@@ -563,7 +563,7 @@ final class LoginScreenTests: XCTestCase {
         clientsLink.tap()
         XCTAssertTrue(app.navigationBars["Clients"].waitForExistence(timeout: 10))
         attachScreenshot(named: "HANSplanner Clients screen")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["clients.back"].tap()
 
         let contactsLink = app.buttons["relations.contacts"]
         XCTAssertTrue(contactsLink.waitForExistence(timeout: 5))

@@ -52,6 +52,7 @@ struct ClientsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Back")
+                    .accessibilityIdentifier("clients.back")
                 }
                 PlannerInlineSearchField(
                     prompt: "Search clients",

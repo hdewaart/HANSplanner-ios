@@ -612,6 +612,12 @@
 "Add a filename, description, project relations, product, and title without changing the original file." = "Añade un nombre de archivo, una descripción, relaciones del proyecto, producto y título sin cambiar el archivo original.";
 "Could not download file" = "No se pudo descargar el archivo";
 "The file could not be deleted." = "No se pudo eliminar el archivo.";
+"Playback speed" = "Velocidad de reproducción";
+"Playback position" = "Posición de reproducción";
+"Play" = "Reproducir";
+"Pause" = "Pausar";
+"Skip back 15 seconds" = "Retroceder 15 segundos";
+"Skip forward 15 seconds" = "Avanzar 15 segundos";
 "Full screen" = "Pantalla completa";
 "Previous file" = "Archivo anterior";
 "Next file" = "Archivo siguiente";
