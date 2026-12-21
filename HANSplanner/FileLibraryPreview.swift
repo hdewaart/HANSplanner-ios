@@ -218,6 +218,7 @@ private struct FileLibraryMediaPlayer: View {
     @State private var isFullscreenPresented = false
     @State private var isSeeking = false
     @State private var seekPosition = 0.0
+    @State private var lastScrubSeekUptime = 0.0
     @State private var resumeAfterSeeking = false
     @State private var timelinePreviewTrack: [PlannerMediaLibraryTimelinePreviewCue] = []
     @State private var timelinePreviewError: String?
@@ -301,8 +302,9 @@ private struct FileLibraryMediaPlayer: View {
         guard isSeeking else { return nil }
         return timelinePreviewTrack.first {
             seekPosition >= $0.startSeconds && seekPosition < $0.endSeconds
-        } ?? timelinePreviewTrack.last {
-            seekPosition >= $0.startSeconds && seekPosition <= $0.endSeconds
+        } ?? timelinePreviewTrack.first {
+            seekPosition <= $0.endSeconds
+        } ?? timelinePreviewTrack.last
         }
     }
 
@@ -483,17 +485,22 @@ private struct FileLibraryMediaPlayer: View {
                                 set: { newValue in
                                     seekPosition = newValue
                                     guard isSeeking else { return }
-                                    player.seek(
-                                        to: CMTime(seconds: newValue, preferredTimescale: 600),
-                                        toleranceBefore: .zero,
-                                        toleranceAfter: .zero
-                                    )
+                                    let now = ProcessInfo.processInfo.systemUptime
+                                    if now - lastScrubSeekUptime >= 0.3 {
+                                        player.seek(
+                                            to: CMTime(seconds: newValue, preferredTimescale: 600),
+                                            toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600),
+                                            toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)
+                                        )
+                                        lastScrubSeekUptime = now
+                                    }
                                 }
                             ),
                             in: 0...duration,
                             onEditingChanged: { editing in
                                 if editing {
                                     seekPosition = position
+                                    lastScrubSeekUptime = 0
                                     resumeAfterSeeking = player.timeControlStatus == .playing
                                     if resumeAfterSeeking {
                                         player.pause()
@@ -509,6 +516,7 @@ private struct FileLibraryMediaPlayer: View {
                                         }
                                         self.resumeAfterSeeking = false
                                     }
+                                    lastScrubSeekUptime = 0
                                 }
                             }
                         )

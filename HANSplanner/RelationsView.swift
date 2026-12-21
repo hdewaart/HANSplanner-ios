@@ -57,7 +57,7 @@ struct RelationsView: View {
                         Button(action: onBack) {
                             Image(systemName: "arrow.left")
                                 .font(.title3)
-                                .frame(width: 40, height: 48)
+                                .frame(width: 48, height: 48)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -70,7 +70,7 @@ struct RelationsView: View {
                         } label: {
                             Image(systemName: "plus")
                                 .font(.title3.weight(.semibold))
-                                .frame(width: 40, height: 40)
+                                .frame(width: 48, height: 48)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Create client")

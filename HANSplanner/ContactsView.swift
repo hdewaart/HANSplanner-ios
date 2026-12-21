@@ -48,7 +48,7 @@ struct ContactsView: View {
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.title3.weight(.semibold))
-                            .frame(width: 40, height: 40)
+                            .frame(width: 48, height: 48)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Back")
@@ -64,7 +64,7 @@ struct ContactsView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.title3.weight(.semibold))
-                        .frame(width: 40, height: 40)
+                        .frame(width: 48, height: 48)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Create contact")
@@ -112,19 +112,22 @@ struct ContactsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle("Contacts")
-        .toolbar(.visible, for: .navigationBar)
+        .navigationTitle(embeddedInNavigationStack ? "" : "Contacts")
+        .toolbar(
+            embeddedInNavigationStack ? .hidden : .visible,
+            for: .navigationBar
+        )
         .navigationBarBackButtonHidden(embeddedInNavigationStack)
-        .toolbar {
-            if let selectedCompany {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 6) {
-                        PlannerCompanyLogo(company: selectedCompany)
-                        Text(selectedCompany.shortName.isEmpty ? selectedCompany.name : selectedCompany.shortName)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if embeddedInNavigationStack {
+                PlannerAppHeader(
+                    title: Text("Contacts"),
+                    company: selectedCompany,
+                    userName: session.user?.name ?? "HANSplanner",
+                    onSelectTab: { _ in },
+                    onBack: { dismiss() }
+                ) {
+                    EmptyView()
                 }
             }
         }

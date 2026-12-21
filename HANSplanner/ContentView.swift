@@ -537,6 +537,17 @@ private struct ProjectsView: View {
         NavigationStack(path: $projectPath) {
             VStack(spacing: 12) {
                 HStack(spacing: 10) {
+                    Button {
+                        onSelectTab("relations")
+                    } label: {
+                        Image(systemName: "arrow.left")
+                            .font(.title3)
+                            .frame(width: 48, height: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back")
+
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
                     TextField("Search projects", text: $search)
@@ -552,6 +563,16 @@ private struct ProjectsView: View {
                         }
                         .accessibilityLabel("Clear search")
                     }
+                    Button {
+                        isCreatingProject = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.title3.weight(.semibold))
+                            .frame(width: 48, height: 48)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Create project")
+                    .disabled(selectedCompanyID == nil)
                 }
                 .padding(12)
                 .background(
@@ -614,15 +635,6 @@ private struct ProjectsView: View {
                     userName: session.user?.name ?? "HANSplanner",
                     onSelectTab: onSelectTab
                 ) {
-                    Button {
-                        isCreatingProject = true
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.title3)
-                            .frame(width: 48, height: 48)
-                    }
-                    .accessibilityLabel("Create project")
-                    .disabled(selectedCompanyID == nil)
                     Button {
                         do {
                             try onSignOut()
