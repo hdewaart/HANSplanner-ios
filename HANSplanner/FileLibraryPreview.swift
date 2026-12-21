@@ -233,8 +233,6 @@ private struct FileLibraryMediaPlayer: View {
     @State private var selectedQuality: String?
     @State private var qualitySwitchTask: Task<Void, Never>?
     @State private var loopObserver: NSObjectProtocol?
-    @State private var presentationSizeObserver: AnyCancellable?
-    @State private var videoAspectRatio: CGFloat = 16 / 9
 
     var body: some View {
         Group {
@@ -252,13 +250,12 @@ private struct FileLibraryMediaPlayer: View {
                 GeometryReader { geometry in
                     let controlsHeight: CGFloat = 44
                     let availableVideoHeight = max(geometry.size.height - controlsHeight, 0)
+                    let previewAspectRatio: CGFloat = 16.0 / 9.0
                     let videoWidth = min(
                         geometry.size.width,
-                        availableVideoHeight * videoAspectRatio
+                        availableVideoHeight * previewAspectRatio
                     )
-                    let videoHeight = videoAspectRatio > 0
-                        ? videoWidth / videoAspectRatio
-                        : 0
+                    let videoHeight = videoWidth / previewAspectRatio
                     VStack(spacing: 0) {
                         FileLibraryPlayerSurface(player: player)
                             .accessibilityIdentifier("fileLibrary.videoPlayer")
@@ -267,7 +264,7 @@ private struct FileLibraryMediaPlayer: View {
                         playbackControls(player)
                             .frame(width: videoWidth)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .background(Color.black)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -290,8 +287,6 @@ private struct FileLibraryMediaPlayer: View {
                     NotificationCenter.default.removeObserver(loopObserver)
                     self.loopObserver = nil
                 }
-                presentationSizeObserver?.cancel()
-                presentationSizeObserver = nil
             }
         }
         .fullScreenCover(isPresented: $isFullscreenPresented) {
@@ -833,8 +828,6 @@ private struct FileLibraryMediaPlayer: View {
         isPreparing = true
         playbackFailed = false
         defer { isPreparing = false }
-        presentationSizeObserver?.cancel()
-        presentationSizeObserver = nil
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         selectedQuality = qualitySources.first?.quality
         let asset = AVURLAsset(
@@ -902,19 +895,6 @@ private struct FileLibraryMediaPlayer: View {
 
     @MainActor
     private func configurePlaybackItem(_ item: AVPlayerItem, on player: AVPlayer) {
-        presentationSizeObserver?.cancel()
-        presentationSizeObserver = item.publisher(
-            for: \.presentationSize,
-            options: [.initial, .new]
-        )
-            .receive(on: DispatchQueue.main)
-            .sink { size in
-                guard size.width > 0, size.height > 0 else { return }
-                let aspectRatio = size.width / size.height
-                if aspectRatio.isFinite, aspectRatio > 0 {
-                    self.videoAspectRatio = aspectRatio
-                }
-            }
         if let loopObserver {
             NotificationCenter.default.removeObserver(loopObserver)
         }
