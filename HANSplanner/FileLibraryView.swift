@@ -560,19 +560,19 @@ struct FileLibraryView: View {
                                 EmptyView()
                             }
                         }
-                        HStack(spacing: 4) {
+                        HStack {
                             Button {
-                                if let currentFolder {
-                                    folderID = currentFolder.parentID
-                                    page = 1
-                                } else {
-                                    onBack()
-                                }
+                            if let currentFolder {
+                                folderID = currentFolder.parentID
+                                page = 1
+                            } else {
+                                onBack()
+                            }
                             } label: {
-                                Image(systemName: "arrow.left")
-                                    .font(.title3)
-                                    .frame(width: 40, height: 48)
-                                    .contentShape(Rectangle())
+                            Image(systemName: "arrow.left")
+                                .font(.title3)
+                                .frame(width: 40, height: 48)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Back")
@@ -585,27 +585,27 @@ struct FileLibraryView: View {
                             .frame(maxWidth: .infinity)
 
                             PlannerHeaderIconMenu(
-                                systemName: "plus",
-                                accessibilityLabel: "Add"
+                            systemName: "plus",
+                            accessibilityLabel: "Add"
                             ) {
-                                Button("Upload files", systemImage: "doc") {
-                                    uploadPickerFoldersOnly = false
-                                    isUploadPickerPresented = true
-                                }
-                                .disabled(isUploading)
-                                Button("Upload folder", systemImage: "folder") {
-                                    uploadPickerFoldersOnly = true
-                                    isUploadPickerPresented = true
-                                }
-                                .disabled(isUploading)
-                                Button("Create folder", systemImage: "folder.badge.plus") {
-                                    newFolderName = ""
-                                    folderCreateError = nil
-                                    isCreateFolderPresented = true
-                                }
-                                Button("Recently Deleted", systemImage: "trash") {
-                                    isRecentlyDeletedPresented = true
-                                }
+                            Button("Upload files", systemImage: "doc") {
+                                uploadPickerFoldersOnly = false
+                                isUploadPickerPresented = true
+                            }
+                            .disabled(isUploading)
+                            Button("Upload folder", systemImage: "folder") {
+                                uploadPickerFoldersOnly = true
+                                isUploadPickerPresented = true
+                            }
+                            .disabled(isUploading)
+                            Button("Create folder", systemImage: "folder.badge.plus") {
+                                newFolderName = ""
+                                folderCreateError = nil
+                                isCreateFolderPresented = true
+                            }
+                            Button("Recently Deleted", systemImage: "trash") {
+                                isRecentlyDeletedPresented = true
+                            }
                             }
                         }
                         .padding(.horizontal, 8)

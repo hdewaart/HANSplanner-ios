@@ -650,7 +650,7 @@ final class LoginScreenTests: XCTestCase {
             return
         }
 
-        let moreButton = app.tabBars.buttons["More"]
+        let moreButton = app.tabBars.buttons["ellipsis"]
         XCTAssertTrue(moreButton.waitForExistence(timeout: 5))
         moreButton.tap()
 
