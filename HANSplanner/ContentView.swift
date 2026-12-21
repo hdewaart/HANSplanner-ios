@@ -27,6 +27,8 @@ struct ContentView: View {
     @State private var biometricUnlockError: String?
     @State private var selectedTab = "calendar"
     @State private var previousTab = "calendar"
+    @State private var moreDestination: String?
+    @State private var moreReturnTab = "more"
 
     init() {
         let arguments = ProcessInfo.processInfo.arguments
@@ -64,7 +66,7 @@ struct ContentView: View {
                             ),
                             hiddenResourceIDs: hiddenCalendarResourceIDs,
                             showDeletedEvents: showDeletedCalendarEvents,
-                            onSelectTab: { selectedTab = $0 },
+                            onSelectTab: selectTab,
                             isVisible: selectedTab == "calendar"
                         )
                         .tabItem {
@@ -79,7 +81,7 @@ struct ContentView: View {
                             sortByOverride: fileLibraryTableSortBy,
                             sortDirectionOverride: fileLibrarySortDirection,
                             foldersOrderOverride: fileLibraryFoldersOrder,
-                            onSelectTab: { selectedTab = $0 },
+                            onSelectTab: selectTab,
                             onBack: { selectedTab = previousTab }
                         )
                         .tabItem {
@@ -90,7 +92,7 @@ struct ContentView: View {
                         ProjectsView(
                             session: session,
                             isVisible: selectedTab == "projects",
-                            onSelectTab: { selectedTab = $0 }
+                            onSelectTab: selectTab
                         ) {
                             try signOutFromAccount()
                         }
@@ -101,7 +103,7 @@ struct ContentView: View {
 
                         RelationsView(
                             session: session,
-                            onSelectTab: { selectedTab = $0 },
+                            onSelectTab: selectTab,
                             onBack: { selectedTab = previousTab }
                         )
                             .tabItem {
@@ -109,39 +111,11 @@ struct ContentView: View {
                             }
                             .tag("relations")
 
-                        AppSettingsView(
-                            session: session,
-                            onSelectTab: { selectedTab = $0 },
-                            onBack: { selectedTab = previousTab },
-                            appearanceMode: $appearanceMode,
-                            applicationLanguage: $applicationLanguage,
-                            defaultCalendarPeriod: $defaultCalendarPeriod,
-                            defaultCalendarStartMinutes: $defaultCalendarStartMinutes,
-                            calendarWorkdayStartMinutes: workdayStartMinutesSetting,
-                            calendarWorkdayEndMinutes: workdayEndMinutesSetting,
-                            hiddenResourceIDsRaw: $hiddenCalendarResourceIDsRaw,
-                            showDeletedEvents: $showDeletedCalendarEvents,
-                            fileLibrarySort: $fileLibrarySort,
-                            fileLibraryTableSortBy: $fileLibraryTableSortBy,
-                            fileLibrarySortDirection: $fileLibrarySortDirection,
-                            fileLibraryFoldersOrder: $fileLibraryFoldersOrder
-                        )
+                        moreTab(session: session)
                         .tabItem {
-                            Label("Settings", systemImage: "gearshape")
+                            Label("More", systemImage: "ellipsis")
                         }
-                        .tag("settings")
-
-                        AccountView(
-                            session: session,
-                            onSelectTab: { selectedTab = $0 },
-                            onBack: { selectedTab = previousTab }
-                        ) {
-                            try signOutFromAccount()
-                        }
-                        .tabItem {
-                            Label("Account", systemImage: "person.crop.circle")
-                        }
-                        .tag("account")
+                        .tag("more")
                     }
                 }
             } else {
@@ -198,23 +172,78 @@ struct ContentView: View {
     }
 
     private func normalizeFileLibrarySettings() {
-            if !["newest", "oldest", "recently_updated", "id", "id_descending"]
-                .contains(fileLibrarySort) {
-                fileLibrarySort = "newest"
-            }
-            if ![
-                "none", "file", "category", "resolution", "status", "publication_status",
-                "versions", "comments", "uploaded_by", "uploaded_at", "size"
-            ].contains(fileLibraryTableSortBy) {
-                fileLibraryTableSortBy = "none"
-            }
-            if !["asc", "desc"].contains(fileLibrarySortDirection) {
-                fileLibrarySortDirection = "asc"
-            }
-            if !["separate", "together"].contains(fileLibraryFoldersOrder) {
-                fileLibraryFoldersOrder = "separate"
-            }
+        if !["newest", "oldest", "recently_updated", "id", "id_descending"]
+            .contains(fileLibrarySort) {
+            fileLibrarySort = "newest"
         }
+        if ![
+            "none", "file", "category", "resolution", "status", "publication_status",
+            "versions", "comments", "uploaded_by", "uploaded_at", "size"
+        ].contains(fileLibraryTableSortBy) {
+            fileLibraryTableSortBy = "none"
+        }
+        if !["asc", "desc"].contains(fileLibrarySortDirection) {
+            fileLibrarySortDirection = "asc"
+        }
+        if !["separate", "together"].contains(fileLibraryFoldersOrder) {
+            fileLibraryFoldersOrder = "separate"
+        }
+    }
+
+    @ViewBuilder
+    private func moreTab(session: PlannerSession) -> some View {
+        if moreDestination == "settings" {
+            AppSettingsView(
+                session: session,
+                onSelectTab: selectTab,
+                onBack: returnFromMoreDestination,
+                appearanceMode: $appearanceMode,
+                applicationLanguage: $applicationLanguage,
+                defaultCalendarPeriod: $defaultCalendarPeriod,
+                defaultCalendarStartMinutes: $defaultCalendarStartMinutes,
+                calendarWorkdayStartMinutes: workdayStartMinutesSetting,
+                calendarWorkdayEndMinutes: workdayEndMinutesSetting,
+                hiddenResourceIDsRaw: $hiddenCalendarResourceIDsRaw,
+                showDeletedEvents: $showDeletedCalendarEvents,
+                fileLibrarySort: $fileLibrarySort,
+                fileLibraryTableSortBy: $fileLibraryTableSortBy,
+                fileLibrarySortDirection: $fileLibrarySortDirection,
+                fileLibraryFoldersOrder: $fileLibraryFoldersOrder
+            )
+        } else if moreDestination == "account" {
+            AccountView(
+                session: session,
+                onSelectTab: selectTab,
+                onBack: returnFromMoreDestination
+            ) {
+                try signOutFromAccount()
+            }
+        } else {
+            MoreHomeView(
+                session: session,
+                onSelectTab: selectTab
+            )
+        }
+    }
+
+    private func selectTab(_ destination: String) {
+        switch destination {
+        case "settings", "account":
+            moreReturnTab = selectedTab
+            moreDestination = destination
+            selectedTab = "more"
+        default:
+            selectedTab = destination
+        }
+    }
+
+    private func returnFromMoreDestination() {
+        let returnTab = moreReturnTab
+        moreDestination = nil
+        if returnTab != "more" {
+            selectedTab = returnTab
+        }
+    }
 
     private var workdayStartMinutesSetting: Binding<Int?> {
         Binding(
