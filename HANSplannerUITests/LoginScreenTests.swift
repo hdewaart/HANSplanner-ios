@@ -138,7 +138,7 @@ final class LoginScreenTests: XCTestCase {
 
     func testFileLibrarySearchesAndSavesMediaDetails() throws {
         let app = try signInToDemoCalendar()
-        let fileLibraryTab = app.tabBars.buttons["File Library"]
+        let fileLibraryTab = app.tabBars.buttons["doc.text"]
         XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
         fileLibraryTab.tap()
 
@@ -185,7 +185,7 @@ final class LoginScreenTests: XCTestCase {
             keyboardReturnButton.tap()
         }
 
-        let fileDetailsButton = app.buttons["File details"].firstMatch
+        let fileDetailsButton = app.buttons["fileLibrary.fileDetails"].firstMatch
         guard fileDetailsButton.waitForExistence(timeout: 60) else {
             attachScreenshot(named: "HANSplanner File Library search result missing")
             XCTFail("Searching for \(searchTerm) should reveal the media file.")
