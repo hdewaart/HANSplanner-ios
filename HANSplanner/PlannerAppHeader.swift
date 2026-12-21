@@ -5,6 +5,7 @@ struct PlannerAppHeader<Actions: View>: View {
     let company: PlannerCompany?
     let userName: String
     let onSelectTab: (String) -> Void
+    var onBack: (() -> Void)? = nil
     @ViewBuilder let actions: () -> Actions
 
     @Environment(\.colorScheme) private var colorScheme
@@ -12,7 +13,19 @@ struct PlannerAppHeader<Actions: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                PlannerAppNavigationMenu(userName: userName, onSelectTab: onSelectTab)
+                if let onBack {
+                    Button(action: onBack) {
+                        Image(systemName: "arrow.left")
+                            .font(.system(size: 24))
+                            .frame(width: 48, height: 48)
+                            .contentShape(Rectangle())
+                            .foregroundStyle(.primary)
+                    }
+                    .accessibilityLabel("Back")
+                    .accessibilityIdentifier("appHeader.back")
+                } else {
+                    PlannerAppNavigationMenu(userName: userName, onSelectTab: onSelectTab)
+                }
                 title
                     .font(.title.weight(.semibold))
                     .lineLimit(1)

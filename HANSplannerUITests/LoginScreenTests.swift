@@ -581,6 +581,13 @@ final class LoginScreenTests: XCTestCase {
         settingsMenuItem.tap()
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 10))
         attachScreenshot(named: "HANSplanner Settings screen")
+        XCTAssertFalse(app.navigationBars.buttons["Back"].exists)
+        let settingsBackButton = app.buttons["appHeader.back"]
+        XCTAssertTrue(settingsBackButton.exists)
+        settingsBackButton.tap()
+        XCTAssertTrue(app.staticTexts["Calendar"].waitForExistence(timeout: 5))
+        tapTab(named: "Settings", in: app)
+        XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 5))
 
         let applicationLanguagePicker = app.descendants(matching: .any)
             .matching(identifier: "settings.applicationLanguage")
@@ -610,6 +617,8 @@ final class LoginScreenTests: XCTestCase {
 
         tapTab(named: "Account", in: app)
         XCTAssertTrue(app.staticTexts["Account"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars.buttons["Back"].exists)
+        XCTAssertTrue(app.buttons["appHeader.back"].exists)
         attachScreenshot(named: "HANSplanner Account screen")
     }
 

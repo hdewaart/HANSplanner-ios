@@ -3,6 +3,7 @@ import SwiftUI
 struct AppSettingsView: View {
     let session: PlannerSession
     var onSelectTab: (String) -> Void = { _ in }
+    var onBack: () -> Void = {}
     @Binding var appearanceMode: String
     @Binding var applicationLanguage: String
     @Binding var defaultCalendarPeriod: String
@@ -67,11 +68,13 @@ struct AppSettingsView: View {
                     title: Text("Settings"),
                     company: session.activeCompany ?? session.companies.first,
                     userName: session.user?.name ?? "HANSplanner",
-                    onSelectTab: onSelectTab
+                    onSelectTab: onSelectTab,
+                    onBack: onBack
                 ) {
                     EmptyView()
                 }
             }
+            .navigationBarBackButtonHidden(true)
             .toolbar(.hidden, for: .navigationBar)
             .task(id: session.activeCompany?.id ?? session.companies.first?.id) {
                 await loadResources()

@@ -3,6 +3,7 @@ import SwiftUI
 struct AccountView: View {
     let session: PlannerSession
     var onSelectTab: (String) -> Void = { _ in }
+    var onBack: () -> Void = {}
     let onSignOut: () throws -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -131,11 +132,13 @@ struct AccountView: View {
                     title: Text("Account"),
                     company: session.activeCompany ?? session.companies.first,
                     userName: session.user?.name ?? "HANSplanner",
-                    onSelectTab: onSelectTab
+                    onSelectTab: onSelectTab,
+                    onBack: onBack
                 ) {
                     EmptyView()
                 }
             }
+            .navigationBarBackButtonHidden(true)
             .toolbar(.hidden, for: .navigationBar)
             .task(id: session.token) {
                 accountUser = session.user

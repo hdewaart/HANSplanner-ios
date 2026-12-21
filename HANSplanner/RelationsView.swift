@@ -6,8 +6,6 @@ struct RelationsView: View {
     var onBack: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.locale) private var locale
-    @State private var search = ""
     @State private var isCreatingClient = false
     @State private var conflictMessage = ""
     @State private var showConflictAlert = false
@@ -17,67 +15,31 @@ struct RelationsView: View {
         session.activeCompany?.id ?? session.companies.first?.id
     }
 
-    private var normalizedSearch: String {
-        search.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var showsClients: Bool {
-        matchesSearch(
-            normalizedSearch,
-            terms: [
-                String(localized: "Clients", locale: locale),
-                String(localized: "Manage client details and relationships.", locale: locale)
-            ]
-        )
-    }
-
-    private var showsContacts: Bool {
-        matchesSearch(
-            normalizedSearch,
-            terms: [
-                String(localized: "Contacts", locale: locale),
-                String(localized: "Manage people and their client links.", locale: locale)
-            ]
-        )
-    }
-
-    private func matchesSearch(_ query: String, terms: [String]) -> Bool {
-        query.isEmpty || terms.contains { $0.localizedCaseInsensitiveContains(query) }
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    if showsClients {
-                        NavigationLink {
-                            ClientsView(session: session, embeddedInNavigationStack: true)
-                        } label: {
-                            RelationCategoryCard(
-                                title: "Clients",
-                                description: "Manage client details and relationships.",
-                                symbol: "building.2"
-                            )
-                        }
-                        .accessibilityIdentifier("relations.clients")
+                    NavigationLink {
+                        ClientsView(session: session, embeddedInNavigationStack: true)
+                    } label: {
+                        RelationCategoryCard(
+                            title: "Clients",
+                            description: "Manage client details and relationships.",
+                            symbol: "building.2"
+                        )
                     }
+                    .accessibilityIdentifier("relations.clients")
 
-                    if showsContacts {
-                        NavigationLink {
-                            ContactsView(session: session, embeddedInNavigationStack: true)
-                        } label: {
-                            RelationCategoryCard(
-                                title: "Contacts",
-                                description: "Manage people and their client links.",
-                                symbol: "person.crop.rectangle"
-                            )
-                        }
-                        .accessibilityIdentifier("relations.contacts")
+                    NavigationLink {
+                        ContactsView(session: session, embeddedInNavigationStack: true)
+                    } label: {
+                        RelationCategoryCard(
+                            title: "Contacts",
+                            description: "Manage people and their client links.",
+                            symbol: "person.crop.rectangle"
+                        )
                     }
-
-                    if !normalizedSearch.isEmpty && !showsClients && !showsContacts {
-                        ContentUnavailableView.search(text: normalizedSearch)
-                    }
+                    .accessibilityIdentifier("relations.contacts")
                 }
                 .padding(16)
             }
@@ -101,20 +63,14 @@ struct RelationsView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Back")
 
-                        PlannerInlineSearchField(
-                            prompt: "Search relations",
-                            text: $search,
-                            accessibilityIdentifier: "relations.search"
-                        )
-                        .frame(maxWidth: .infinity)
+                        Spacer()
 
                         Button {
                             isCreatingClient = true
                         } label: {
                             Image(systemName: "plus")
-                                .font(.title3)
-                                .frame(width: 48, height: 48)
-                                .contentShape(Rectangle())
+                                .font(.title3.weight(.semibold))
+                                .frame(width: 40, height: 40)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Create client")

@@ -112,6 +112,7 @@ struct ContentView: View {
                         AppSettingsView(
                             session: session,
                             onSelectTab: { selectedTab = $0 },
+                            onBack: { selectedTab = previousTab },
                             appearanceMode: $appearanceMode,
                             applicationLanguage: $applicationLanguage,
                             defaultCalendarPeriod: $defaultCalendarPeriod,
@@ -130,7 +131,11 @@ struct ContentView: View {
                         }
                         .tag("settings")
 
-                        AccountView(session: session, onSelectTab: { selectedTab = $0 }) {
+                        AccountView(
+                            session: session,
+                            onSelectTab: { selectedTab = $0 },
+                            onBack: { selectedTab = previousTab }
+                        ) {
                             try signOutFromAccount()
                         }
                         .tabItem {
