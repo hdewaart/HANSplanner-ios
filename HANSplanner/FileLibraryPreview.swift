@@ -717,7 +717,8 @@ private struct FileLibraryMediaPlayer: View {
                             proxy.scrollTo("playerTransportControls", anchor: .center)
                         }
                     }
-                .frame(height: 28)
+                    .frame(height: 28)
+            }
             }
             .padding(.vertical, 2)
             .background(Color.black)
