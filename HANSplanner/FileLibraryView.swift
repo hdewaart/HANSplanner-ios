@@ -380,8 +380,40 @@ struct FileLibraryView: View {
     @State private var uploadError: String?
     @State private var transferRequest: FileLibraryTransferRequest?
     @State private var transferMessage: String?
-    @State private var isSelectingItems = false
     @State private var selectedItemIDs: Set<Int> = []
+    @State private var selectedEmptyFolderIDs: Set<Int> = []
+
+    private var isSelectingItems: Bool { selectionCount > 0 }
+    private var selectionCount: Int { selectedItemIDs.count + activeSelectedEmptyFolderIDs.count }
+    private var activeSelectedEmptyFolderIDs: Set<Int> {
+        selectedEmptyFolderIDs.intersection((folders + folderBreadcrumbs).map(\.id))
+    }
+
+    private enum FolderSelection { case none, partial, selected }
+
+    // Like the web app, a folder is selected when all of its descendant items are selected.
+    private func folderSelection(_ folder: PlannerMediaLibraryFolder) -> FolderSelection {
+        let descendants = folder.descendantItemIDs
+        if descendants.isEmpty {
+            return selectedEmptyFolderIDs.contains(folder.id) ? .selected : .none
+        }
+        let selectedCount = descendants.filter { selectedItemIDs.contains($0) }.count
+        if selectedCount == 0 { return .none }
+        return selectedCount == descendants.count ? .selected : .partial
+    }
+
+    private var selectedFolders: [PlannerMediaLibraryFolder] {
+        var seenIDs = Set<Int>()
+        return (folderBreadcrumbs + folders).filter {
+            seenIDs.insert($0.id).inserted && folderSelection($0) == .selected
+        }
+    }
+
+    // Items of selected folders travel with their folder, so actions only send the remaining items.
+    private var selectedLooseItemIDs: [Int] {
+        let folderItemIDs = Set(selectedFolders.flatMap(\.descendantItemIDs))
+        return selectedItemIDs.filter { !folderItemIDs.contains($0) }.sorted()
+    }
     @State private var isBulkDeleteConfirmationPresented = false
     @State private var isDeletingItems = false
     @State private var bulkDeleteError: String?
@@ -741,11 +773,12 @@ struct FileLibraryView: View {
                         api: api,
                         session: session,
                         companyID: companyID,
-                        itemID: itemID,
+                        initialItemID: itemID,
+                        siblingItemIDs: siblingFileIDs,
                         realtimeRefreshID: refreshID,
                         onUpdated: { refreshID += 1 },
-                        onUploadVersion: {
-                            versionUploadTargetID = itemID
+                        onUploadVersion: { targetID in
+                            versionUploadTargetID = targetID
                             isVersionPickerPresented = true
                         }
                     )
@@ -775,7 +808,7 @@ struct FileLibraryView: View {
                     Text(verbatim: folderDeleteError ?? "")
                 }
                 .confirmationDialog(
-                    "Delete selected files",
+                    !selectedFolders.isEmpty ? "Delete selected items" : "Delete selected files",
                     isPresented: $isBulkDeleteConfirmationPresented,
                     titleVisibility: .visible
                 ) {
@@ -785,7 +818,11 @@ struct FileLibraryView: View {
                     .disabled(isDeletingItems)
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Selected files will be moved to Recently Deleted. You can restore them later.")
+                    if selectedFolders.isEmpty {
+                        Text("Selected files will be moved to Recently Deleted. You can restore them later.")
+                    } else {
+                        Text("Selected items will be moved to Recently Deleted. You can restore them later.")
+                    }
                 }
                 .alert(
                     "Could not delete files",
@@ -815,7 +852,6 @@ struct FileLibraryView: View {
             }
         }
         .onChange(of: folderID) { _, newFolderID in
-            clearItemSelection()
             guard newFolderID != nil, !search.isEmpty else { return }
             search = ""
         }
@@ -896,6 +932,33 @@ struct FileLibraryView: View {
                                     }
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(PlannerPalette.primary)
+                                    if !folderBreadcrumbs.isEmpty {
+                                        ForEach(folderBreadcrumbs) { crumb in
+                                            let isCurrent = crumb.id == folderBreadcrumbs.last?.id
+                                            Image(systemName: "chevron.right")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                            folderSelectionCheckbox(
+                                                for: crumb,
+                                                isSelected: folderSelection(crumb) == .selected,
+                                                isPartiallySelected: folderSelection(crumb) == .partial,
+                                                hitSize: 32
+                                            )
+                                            if isCurrent {
+                                                Text(verbatim: crumb.name)
+                                                    .font(.subheadline.weight(.bold))
+                                                    .lineLimit(1)
+                                            } else {
+                                                Button(crumb.name) {
+                                                    folderID = crumb.id
+                                                    page = 1
+                                                }
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(PlannerPalette.primary)
+                                                .lineLimit(1)
+                                            }
+                                        }
+                                    } else {
                                     ForEach(Array(ancestors.enumerated()), id: \.offset) { _, ancestor in
                                         Image(systemName: "chevron.right")
                                             .font(.caption)
@@ -924,6 +987,7 @@ struct FileLibraryView: View {
                                     Text(verbatim: currentFolder.name)
                                         .font(.subheadline.weight(.semibold))
                                         .lineLimit(1)
+                                    }
                                 }
                             }
                         }
@@ -1007,6 +1071,13 @@ struct FileLibraryView: View {
         return "\(folders.count) Folders · \(fileLibrarySizeText(bytes))"
     }
 
+    private var siblingFileIDs: [Int] {
+        let sortedIDs = fileLibrarySortedEntries(files: files, folders: folders, ordering: ordering)
+            .compactMap { $0.file?.id }
+        guard !selectedItemIDs.isEmpty else { return sortedIDs }
+        return sortedIDs.filter { selectedItemIDs.contains($0) }
+    }
+
     private var fileSectionSummary: String {
         let count = filesTotal > 0 ? filesTotal : files.count
         let bytes = filesTotalBytes > 0 ? filesTotalBytes : files.reduce(0) { $0 + ($1.sizeBytes ?? 0) }
@@ -1051,6 +1122,9 @@ struct FileLibraryView: View {
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
         let uploadedAt = fileLibraryDateTime(folder.uploadedAt)
+        let selection = folderSelection(folder)
+        let isSelected = selection == .selected
+        let isPartiallySelected = selection == .partial
 
         return VStack(alignment: .leading, spacing: 8) {
             Button {
@@ -1066,6 +1140,13 @@ struct FileLibraryView: View {
                         session: session,
                         companyID: companyID
                     )
+                    .overlay {
+                        if isSelected {
+                            Rectangle()
+                                .fill(PlannerPalette.mediaLibrarySelectionThumbnailOverlay)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     Text(verbatim: folder.name)
                         .font(.headline)
                         .foregroundStyle(.primary)
@@ -1074,6 +1155,13 @@ struct FileLibraryView: View {
                 }
             }
             .buttonStyle(.plain)
+            .overlay(alignment: .topLeading) {
+                folderSelectionCheckbox(
+                    for: folder,
+                    isSelected: isSelected,
+                    isPartiallySelected: isPartiallySelected
+                )
+            }
             HStack(spacing: 8) {
                 Text(verbatim: countText)
                     .font(.caption)
@@ -1174,24 +1262,87 @@ struct FileLibraryView: View {
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
+            isSelected ? PlannerPalette.mediaLibrarySelectionCardFill : Color.clear,
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .background(
             PlannerPalette.cardFill(for: colorScheme),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+            if isSelected {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(PlannerPalette.mediaLibrarySelectionAccent, lineWidth: 4)
+            } else if isPartiallySelected {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(PlannerPalette.mediaLibrarySelectionAccent.opacity(0.8), lineWidth: 2)
+            } else {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+            }
         }
         .padding(.top, 18)
         .overlay(alignment: .topLeading) {
             FileLibraryFolderTabShape()
-                .fill(PlannerPalette.primary.opacity(0.22))
+                .fill(isSelected || isPartiallySelected
+                    ? PlannerPalette.mediaLibrarySelectionAccent.opacity(0.45)
+                    : PlannerPalette.primary.opacity(0.22))
                 .overlay {
                     FileLibraryFolderTabShape()
-                        .stroke(PlannerPalette.primary.opacity(0.55), lineWidth: 1)
+                        .stroke(
+                            isSelected || isPartiallySelected
+                                ? PlannerPalette.mediaLibrarySelectionAccent
+                                : PlannerPalette.primary.opacity(0.55),
+                            lineWidth: 1
+                        )
                 }
                 .frame(width: 96, height: 18)
                 .padding(.leading, 16)
         }
+        .contextMenu {
+            Button(isSelected ? "Deselect" : "Select", systemImage: "checkmark.circle") {
+                toggleFolderSelection(folder)
+            }
+        }
+    }
+
+    private func folderSelectionCheckbox(
+        for folder: PlannerMediaLibraryFolder,
+        isSelected: Bool,
+        isPartiallySelected: Bool,
+        hitSize: CGFloat = 44
+    ) -> some View {
+        let isFilled = isSelected || isPartiallySelected
+        return Button {
+            toggleFolderSelection(folder)
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(isFilled
+                        ? PlannerPalette.mediaLibrarySelectionAccent
+                        : PlannerPalette.mediaLibrarySelectionCheckboxIdleFill)
+                Circle()
+                    .stroke(
+                        isFilled ? PlannerPalette.mediaLibrarySelectionAccent : Color.white,
+                        lineWidth: 2
+                    )
+                if isFilled {
+                    Image(systemName: isSelected ? "checkmark" : "minus")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 24, height: 24)
+            .frame(width: hitSize, height: hitSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            isSelected
+                ? Text("Deselect folder \(folder.name)")
+                : Text("Select folder \(folder.name)")
+        )
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func fileRow(_ file: PlannerMediaLibraryItem) -> some View {
@@ -1278,18 +1429,19 @@ struct FileLibraryView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if !isSelectingItems {
+                Group {
                     HStack(spacing: 8) {
                         NavigationLink {
                             FileLibraryDetailsView(
                                 api: api,
                                 session: session,
                                 companyID: companyID,
-                                itemID: file.id,
+                                initialItemID: file.id,
+                                siblingItemIDs: siblingFileIDs,
                                 realtimeRefreshID: refreshID,
                                 onUpdated: { refreshID += 1 },
-                                onUploadVersion: {
-                                    versionUploadTargetID = file.id
+                                onUploadVersion: { targetID in
+                                    versionUploadTargetID = targetID
                                     isVersionPickerPresented = true
                                 }
                             )
@@ -1693,45 +1845,76 @@ struct FileLibraryView: View {
         @ViewBuilder label: () -> Label,
         @ViewBuilder footer: () -> Footer
     ) -> some View {
-        if isSelectingItems {
-            let isSelected = selectedItemIDs.contains(file.id)
-            Button {
-                toggleItemSelection(file.id)
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(isSelected ? PlannerPalette.primary : .secondary)
-                    VStack(spacing: 0) {
-                        label()
-                        footer()
+        let isSelected = selectedItemIDs.contains(file.id)
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(spacing: 0) {
+            NavigationLink(value: file.id) {
+                label()
+                    .overlay {
+                        if isSelected {
+                            Rectangle()
+                                .fill(PlannerPalette.mediaLibrarySelectionThumbnailOverlay)
+                                .allowsHitTesting(false)
+                        }
                     }
-                }
             }
             .buttonStyle(.plain)
-            .background(
-                PlannerPalette.cardFill(for: colorScheme),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-        } else {
-            VStack(spacing: 0) {
-                NavigationLink(value: file.id) {
-                    label()
-                }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                footer()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) {
+                fileSelectionCheckbox(for: file, isSelected: isSelected)
+                    .padding(4)
             }
-            .background(
-                PlannerPalette.cardFill(for: colorScheme),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .contextMenu {
-                Button("Select", systemImage: "checkmark.circle") {
-                    startItemSelection(with: file.id)
-                }
+            footer()
+        }
+        .background(
+            isSelected ? PlannerPalette.mediaLibrarySelectionCardFill : Color.clear,
+            in: cardShape
+        )
+        .background(PlannerPalette.cardFill(for: colorScheme), in: cardShape)
+        .overlay {
+            if isSelected {
+                cardShape.strokeBorder(PlannerPalette.mediaLibrarySelectionAccent, lineWidth: 4)
             }
         }
+        .clipShape(cardShape)
+        .contextMenu {
+            Button(isSelected ? "Deselect" : "Select", systemImage: "checkmark.circle") {
+                toggleItemSelection(file.id)
+            }
+        }
+    }
+
+    private func fileSelectionCheckbox(for file: PlannerMediaLibraryItem, isSelected: Bool) -> some View {
+        Button {
+            toggleItemSelection(file.id)
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(isSelected
+                        ? PlannerPalette.mediaLibrarySelectionAccent
+                        : PlannerPalette.mediaLibrarySelectionCheckboxIdleFill)
+                Circle()
+                    .stroke(
+                        isSelected ? PlannerPalette.mediaLibrarySelectionAccent : Color.white,
+                        lineWidth: 2
+                    )
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 24, height: 24)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            isSelected
+                ? Text("Deselect \(file.title)")
+                : Text("Select \(file.title)")
+        )
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var fileSelectionBar: some View {
@@ -1747,7 +1930,7 @@ struct FileLibraryView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Clear selection")
             Text(verbatim: String(
-                localized: "\(selectedItemIDs.count) selected",
+                localized: "\(selectionCount) selected",
                 locale: PlannerApplicationLanguage.currentLocale
             ))
             .font(.subheadline.weight(.semibold))
@@ -1756,25 +1939,20 @@ struct FileLibraryView: View {
             Button("Move") {
                 presentBulkTransfer(isCopy: false)
             }
-            .disabled(selectedItemIDs.isEmpty || isDeletingItems)
+            .disabled(!isSelectingItems || isDeletingItems)
             Button("Copy") {
                 presentBulkTransfer(isCopy: true)
             }
-            .disabled(selectedItemIDs.isEmpty || isDeletingItems)
+            .disabled(!isSelectingItems || isDeletingItems)
             Button("Delete", role: .destructive) {
                 isBulkDeleteConfirmationPresented = true
             }
-            .disabled(selectedItemIDs.isEmpty || isDeletingItems)
+            .disabled(!isSelectingItems || isDeletingItems)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .background(PlannerPalette.cardFill(for: colorScheme))
-    }
-
-    private func startItemSelection(with itemID: Int) {
-        selectedItemIDs = [itemID]
-        isSelectingItems = true
     }
 
     private func toggleItemSelection(_ itemID: Int) {
@@ -1785,20 +1963,36 @@ struct FileLibraryView: View {
         }
     }
 
+    private func toggleFolderSelection(_ folder: PlannerMediaLibraryFolder) {
+        let select = folderSelection(folder) != .selected
+        if folder.descendantItemIDs.isEmpty {
+            if select {
+                selectedEmptyFolderIDs.insert(folder.id)
+            } else {
+                selectedEmptyFolderIDs.remove(folder.id)
+            }
+        } else if select {
+            selectedItemIDs.formUnion(folder.descendantItemIDs)
+        } else {
+            selectedItemIDs.subtract(folder.descendantItemIDs)
+        }
+    }
+
     private func clearItemSelection() {
         selectedItemIDs = []
-        isSelectingItems = false
+        selectedEmptyFolderIDs = []
     }
 
     private func presentBulkTransfer(isCopy: Bool) {
-        let itemIDs = selectedItemIDs.sorted()
-        guard !itemIDs.isEmpty else { return }
+        let itemIDs = selectedLooseItemIDs
+        let folderIDs = selectedFolders.map(\.id).sorted()
+        guard !itemIDs.isEmpty || !folderIDs.isEmpty else { return }
         transferRequest = FileLibraryTransferRequest(
             name: String(
-                localized: "\(itemIDs.count) selected files",
+                localized: "\(selectionCount) selected items",
                 locale: PlannerApplicationLanguage.currentLocale
             ),
-            subject: .items(itemIDs),
+            subject: .selection(folderIDs: folderIDs, itemIDs: itemIDs),
             isCopy: isCopy
         )
     }
@@ -1812,19 +2006,31 @@ struct FileLibraryView: View {
             )
             return
         }
-        let itemIDs = selectedItemIDs.sorted()
-        guard !itemIDs.isEmpty else { return }
+        let itemIDs = selectedLooseItemIDs
+        let folderIDs = selectedFolders.map(\.id).sorted()
+        guard !itemIDs.isEmpty || !folderIDs.isEmpty else { return }
         isDeletingItems = true
         bulkDeleteError = nil
         defer { isDeletingItems = false }
         do {
-            try await api.deleteMediaLibraryItemsBulk(
-                session: session,
-                companyID: companyID,
-                itemIDs: itemIDs
-            )
+            for folderID in folderIDs {
+                try await api.deleteMediaLibraryFolder(
+                    session: session,
+                    companyID: companyID,
+                    folderID: folderID
+                )
+            }
+            if !itemIDs.isEmpty {
+                try await api.deleteMediaLibraryItemsBulk(
+                    session: session,
+                    companyID: companyID,
+                    itemIDs: itemIDs
+                )
+            }
             guard !Task.isCancelled else { return }
+            let deletedCurrentFolder = folderBreadcrumbs.contains { folderIDs.contains($0.id) }
             clearItemSelection()
+            if deletedCurrentFolder { folderID = nil }
             page = 1
             refreshID += 1
         } catch is CancellationError {
@@ -2413,6 +2619,7 @@ private struct FileLibraryTransferRequest: Identifiable {
     enum Subject {
         case item(Int)
         case items([Int])
+        case selection(folderIDs: [Int], itemIDs: [Int])
         case folder(Int)
     }
 
@@ -2446,8 +2653,13 @@ private struct FileLibraryDestinationPicker: View {
     @State private var submitError: String?
 
     private var excludedFolderIDs: Set<Int> {
-        guard case let .folder(rootID) = request.subject else { return [] }
-        var excluded: Set<Int> = [rootID]
+        let rootIDs: [Int]
+        switch request.subject {
+        case let .folder(rootID): rootIDs = [rootID]
+        case let .selection(folderIDs, _): rootIDs = folderIDs
+        default: return []
+        }
+        var excluded = Set(rootIDs)
         var changed = true
         while changed {
             changed = false
@@ -2610,6 +2822,42 @@ private struct FileLibraryDestinationPicker: View {
                     destinationFolderID: destinationID,
                     copyComments: copyComments
                 )
+            case let (.selection(folderIDs, itemIDs), false):
+                for folderID in folderIDs {
+                    try await api.moveMediaLibraryFolder(
+                        session: session,
+                        companyID: companyID,
+                        folderID: folderID,
+                        destinationFolderID: destinationID
+                    )
+                }
+                if !itemIDs.isEmpty {
+                    try await api.moveMediaLibraryItems(
+                        session: session,
+                        companyID: companyID,
+                        itemIDs: itemIDs,
+                        destinationFolderID: destinationID
+                    )
+                }
+            case let (.selection(folderIDs, itemIDs), true):
+                for folderID in folderIDs {
+                    try await api.copyMediaLibraryFolder(
+                        session: session,
+                        companyID: companyID,
+                        folderID: folderID,
+                        destinationFolderID: destinationID,
+                        copyComments: copyComments
+                    )
+                }
+                if !itemIDs.isEmpty {
+                    try await api.copyMediaLibraryItems(
+                        session: session,
+                        companyID: companyID,
+                        itemIDs: itemIDs,
+                        destinationFolderID: destinationID,
+                        copyComments: copyComments
+                    )
+                }
             case let (.item(itemID), false):
                 try await api.moveMediaLibraryItems(
                     session: session,
@@ -3005,17 +3253,25 @@ private struct FileLibraryDetailsView: View {
     let api: PlannerAPI
     let session: PlannerSession
     let companyID: Int?
-    let itemID: Int
+    let initialItemID: Int
+    let siblingItemIDs: [Int]
     let realtimeRefreshID: Int
     let onUpdated: () -> Void
-    let onUploadVersion: () -> Void
+    let onUploadVersion: (Int) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
+    @State private var currentItemID: Int?
+    @State private var isVersionsPresented = false
+    @State private var isCommentsPresented = false
+    @State private var isFullscreenImagePresented = false
     @State private var file: PlannerMediaLibraryItem?
     @State private var previewImage: UIImage?
     @State private var isLoading = true
+    @State private var documentPreview: PlannerMediaLibraryDocumentPreview?
+    @State private var mediaPreviewRequest: PlannerMediaLibraryPreviewRequest?
     @State private var versions: [PlannerMediaLibraryVersion] = []
     @State private var isLoadingVersions = true
     @State private var versionsError: String?
@@ -3045,77 +3301,69 @@ private struct FileLibraryDetailsView: View {
     @State private var transferRequest: FileLibraryTransferRequest?
     @State private var transferMessage: String?
 
+    private var itemID: Int { currentItemID ?? initialItemID }
+
+    private var currentSiblingIndex: Int? {
+        siblingItemIDs.firstIndex(of: itemID)
+    }
+
+    private var previousItemID: Int? {
+        guard !siblingItemIDs.isEmpty else { return nil }
+        guard let index = currentSiblingIndex else { return siblingItemIDs.last }
+        return index > 0 ? siblingItemIDs[index - 1] : nil
+    }
+
+    private var nextItemID: Int? {
+        guard !siblingItemIDs.isEmpty else { return nil }
+        guard let index = currentSiblingIndex else { return siblingItemIDs.first }
+        return index + 1 < siblingItemIDs.count ? siblingItemIDs[index + 1] : nil
+    }
+
+    private func open(_ id: Int?) {
+        guard let id else { return }
+        file = nil
+        isLoading = true
+        currentItemID = id
+    }
+
     var body: some View {
-        Group {
-            if isLoading && file == nil {
-                ProgressView("Loading file details…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let errorMessage, file == nil {
-                ContentUnavailableView {
-                    Label("Couldn’t load file", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(verbatim: errorMessage)
-                } actions: {
-                    Button("Try again") {
-                        Task { await loadFile() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-            } else if let file {
-                fileDetails(file)
-            }
-        }
-        .navigationTitle(
-            Text(verbatim: file?.title ?? String(
-                localized: "File details",
-                locale: locale
-            ))
-        )
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let file {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        beginEditing(file)
-                    } label: {
-                        Image(systemName: "pencil")
-                            .font(.title3)
-                    }
-                    .accessibilityLabel("Edit file details")
-                    .accessibilityIdentifier("fileLibrary.editDetails")
-                    .disabled(isSavingDetails || isDeletingEditedFile)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Move to…", systemImage: "arrow.right.doc.on.clipboard") {
-                            transferRequest = FileLibraryTransferRequest(
-                                name: file.title,
-                                subject: .item(file.id),
-                                isCopy: false
-                            )
+        VStack(spacing: 0) {
+            previewHeader
+            Group {
+                if isLoading && file == nil {
+                    ProgressView("Loading file details…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorMessage, file == nil {
+                    ContentUnavailableView {
+                        Label("Couldn’t load file", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(verbatim: errorMessage)
+                    } actions: {
+                        Button("Try again") {
+                            Task { await loadFile() }
                         }
-                        Button("Copy to…", systemImage: "doc.on.doc") {
-                            transferRequest = FileLibraryTransferRequest(
-                                name: file.title,
-                                subject: .item(file.id),
-                                isCopy: true
-                            )
-                        }
-                        Button("Upload new version", systemImage: "arrow.up.doc") {
-                            onUploadVersion()
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.vertical")
-                            .font(.title3)
+                        .buttonStyle(.borderedProminent)
                     }
-                    .accessibilityLabel("More actions")
-                    .disabled(isSavingDetails)
+                } else if let file {
+                    fileDetails(file)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .sheet(item: $sharedFile) { sharedFile in
-            FileLibraryShareSheet(url: sharedFile.url)
-                .presentationDetents([.medium, .large])
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(verticalSizeClass == .compact ? .hidden : .automatic, for: .tabBar)
+        .sheet(isPresented: $isVersionsPresented) {
+            versionsDrawer
+        }
+        .sheet(isPresented: $isCommentsPresented) {
+            commentsDrawer
+        }
+        .fullScreenCover(isPresented: $isFullscreenImagePresented) {
+            if let previewImage {
+                FileLibraryFullscreenImage(image: previewImage) {
+                    isFullscreenImagePresented = false
+                }
+            }
         }
         .sheet(item: $transferRequest) { request in
             NavigationStack {
@@ -3198,89 +3446,161 @@ private struct FileLibraryDetailsView: View {
     }
 
     private func fileDetails(_ file: PlannerMediaLibraryItem) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if file.mimeType?.lowercased().hasPrefix("image/") == true {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Preview")
-                            .font(.headline)
-                            .foregroundStyle(PlannerPalette.primary)
-                        if let previewImage {
-                            Image(uiImage: previewImage)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxWidth: .infinity)
-                                .frame(maxHeight: 360)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        } else if isPreviewLoading {
-                            ProgressView()
-                                .frame(maxWidth: .infinity, minHeight: 140)
-                        } else {
-                            Text(verbatim: previewError ?? String(
-                                localized: "No image preview is available.",
-                                locale: locale
-                            ))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        PlannerPalette.cardFill(for: colorScheme),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
-                }
+        FileLibraryPreviewCard(
+            kind: FileLibraryPreviewKind.resolve(for: file),
+            title: file.title,
+            fileName: file.downloadFilename,
+            image: previewImage,
+            document: documentPreview,
+            mediaRequest: mediaPreviewRequest,
+            isLoading: isPreviewLoading,
+            error: previewError,
+            onImageTap: { isFullscreenImagePresented = true }
+        )
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+    }
 
-                if let downloadError {
-                    Text(verbatim: downloadError)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
+    private var previewHeader: some View {
+        let kind: FileLibraryPreviewKind = file.map { FileLibraryPreviewKind.resolve(for: $0) } ?? FileLibraryPreviewKind.none
+        let versionCount = versions.isEmpty ? nil : versions.count
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                previewTitle
+                previewButtons(kind: kind, versionCount: versionCount)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                previewTitle
+                previewButtons(kind: kind, versionCount: versionCount)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("File details")
-                        .font(.headline)
-                        .foregroundStyle(PlannerPalette.primary)
-                    metadataRow("Filename", value: file.downloadFilename)
-                    if let fileExtension = file.fileExtension, !fileExtension.isEmpty {
-                        metadataRow("Type", value: fileExtension.uppercased())
-                    } else if let mimeType = file.mimeType, !mimeType.isEmpty {
-                        metadataRow("Type", value: mimeType)
+    private var previewTitle: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: file?.title ?? String(localized: "File details", locale: locale))
+                .font(.headline)
+                .lineLimit(1)
+            Text("Preview")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func previewButtons(kind: FileLibraryPreviewKind, versionCount: Int?) -> some View {
+        HStack(spacing: 8) {
+            if kind == .image, previewImage != nil {
+                FileLibraryPreviewIconButton(
+                    systemName: "arrow.up.left.and.arrow.down.right",
+                    label: "Full screen"
+                ) {
+                    isFullscreenImagePresented = true
+                }
+            }
+            FileLibraryPreviewIconButton(
+                systemName: "chevron.left",
+                label: "Previous file",
+                isEnabled: previousItemID != nil
+            ) {
+                open(previousItemID)
+            }
+            FileLibraryPreviewIconButton(
+                systemName: "chevron.right",
+                label: "Next file",
+                isEnabled: nextItemID != nil
+            ) {
+                open(nextItemID)
+            }
+            FileLibraryPreviewIconButton(
+                systemName: "square.stack.3d.up",
+                label: "Versions",
+                badge: versionCount
+            ) {
+                isVersionsPresented = true
+            }
+            FileLibraryPreviewIconButton(
+                systemName: "bubble.left",
+                label: "Comments",
+                badge: comments.isEmpty ? nil : comments.count
+            ) {
+                isCommentsPresented = true
+            }
+            if let file {
+                FileLibraryPreviewIconButton(
+                    systemName: "pencil",
+                    label: "Edit file details",
+                    isEnabled: !isSavingDetails && !isDeletingEditedFile
+                ) {
+                    beginEditing(file)
+                }
+                .accessibilityIdentifier("fileLibrary.editDetails")
+            }
+            FileLibraryPreviewIconButton(systemName: "xmark", label: "Close") {
+                dismiss()
+            }
+        }
+    }
+
+    private var versionsDrawer: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Button {
+                        isVersionsPresented = false
+                        onUploadVersion(itemID)
+                    } label: {
+                        Label("Upload new version", systemImage: "arrow.up.doc")
+                            .frame(maxWidth: .infinity)
                     }
-                    if let size = file.sizeHuman, !size.isEmpty {
-                        metadataRow("Size", value: size)
-                    } else if let bytes = file.sizeBytes {
-                        metadataRow("Size", value: ByteCountFormatter.string(
-                            fromByteCount: Int64(bytes),
-                            countStyle: .file
-                        ))
+                    .buttonStyle(.borderedProminent)
+
+                    if let downloadError {
+                        Text(verbatim: downloadError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
                     }
-                    if let fileDescription = file.fileDescription, !fileDescription.isEmpty {
-                        metadataRow("Description", value: fileDescription)
-                    }
-                    if let folderPath = file.folderPath, !folderPath.isEmpty {
-                        metadataRow("Folder path", value: folderPath)
-                    }
-                    if let projectNumber = file.projectNumber, !projectNumber.isEmpty {
-                        metadataRow("Project number", value: projectNumber)
-                    }
-                    if let uploadedBy = file.uploadedBy, !uploadedBy.isEmpty {
-                        metadataRow("Uploaded by", value: uploadedBy)
-                    }
-                    if let uploadedAt = PlannerDateFormatting.displayDate(file.uploadedAt, locale: locale) {
-                        metadataRow("Uploaded at", value: uploadedAt)
-                    }
+                    versionsCard
                 }
                 .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    PlannerPalette.cardFill(for: colorScheme),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
+            }
+            .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+            .navigationTitle("Versions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close") { isVersionsPresented = false }
+                }
+            }
+        }
+        .sheet(item: $sharedFile) { sharedFile in
+            FileLibraryShareSheet(url: sharedFile.url)
+                .presentationDetents([.medium, .large])
+        }
+        .presentationDetents([.medium, .large])
+    }
 
+    private var commentsDrawer: some View {
+        NavigationStack {
+            ScrollView {
                 commentsSection
+                    .padding(16)
+            }
+            .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+            .navigationTitle("Comments")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close") { isCommentsPresented = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
 
+    private var versionsCard: some View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Version history")
                         .font(.headline)
@@ -3352,9 +3672,6 @@ private struct FileLibraryDetailsView: View {
                     PlannerPalette.cardFill(for: colorScheme),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
-            }
-            .padding(16)
-        }
     }
 
     private var commentsSection: some View {
@@ -3760,19 +4077,6 @@ private struct FileLibraryDetailsView: View {
         }
     }
 
-    private func metadataRow(_ label: LocalizedStringKey, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(verbatim: value)
-                .font(.body)
-                .foregroundStyle(.primary)
-                .textSelection(.enabled)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private func beginEditing(_ file: PlannerMediaLibraryItem) {
         editDraft = PlannerMediaLibraryEditData(file: file)
         editError = nil
@@ -3852,6 +4156,8 @@ private struct FileLibraryDetailsView: View {
         errorMessage = nil
         previewError = nil
         previewImage = nil
+        documentPreview = nil
+        mediaPreviewRequest = nil
         do {
             let loadedFile = try await api.getMediaLibraryDetails(
                 session: session,
@@ -3861,11 +4167,34 @@ private struct FileLibraryDetailsView: View {
             guard !Task.isCancelled else { return }
             file = loadedFile
             isLoading = false
-            guard loadedFile.mimeType?.lowercased().hasPrefix("image/") == true else { return }
+
+            switch FileLibraryPreviewKind.resolve(for: loadedFile) {
+            case .none:
+                return
+            case .media:
+                mediaPreviewRequest = try api.mediaLibraryPreviewRequest(
+                    session: session,
+                    companyID: companyID,
+                    itemID: itemID
+                )
+                return
+            case .image, .document:
+                break
+            }
 
             isPreviewLoading = true
             defer { isPreviewLoading = false }
             do {
+                if FileLibraryPreviewKind.resolve(for: loadedFile) == .document {
+                    let document = try await api.getMediaLibraryDocumentPreview(
+                        session: session,
+                        companyID: companyID,
+                        itemID: itemID
+                    )
+                    guard !Task.isCancelled else { return }
+                    documentPreview = document
+                    return
+                }
                 let data = try await api.getMediaLibraryPreview(
                     session: session,
                     companyID: companyID,

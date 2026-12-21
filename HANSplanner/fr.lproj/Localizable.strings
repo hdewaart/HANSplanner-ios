@@ -562,7 +562,7 @@
 "The file could not be downloaded." = "Le fichier n'a pas pu être téléchargé.";
 "Folder zip is ready." = "L’archive ZIP du dossier est prête.";
 "Preview" = "Aperçu";
-"No image preview is available." = "Aucun aperçu d’image n’est disponible pour ce fichier.";
+"This file does not have an available preview." = "Aucun aperçu n’est disponible pour ce fichier.";
 "The image preview could not be decoded." = "Impossible de décoder l’aperçu de l’image.";
 "Filename" = "Nom du fichier";
 "Size" = "Taille";
@@ -611,3 +611,14 @@
 "Add a filename, description, project relations, product, and title without changing the original file." = "Ajoutez un nom de fichier, une description, les relations du projet, un produit et un titre sans modifier le fichier original.";
 "Could not download file" = "Impossible de télécharger le fichier";
 "The file could not be deleted." = "Impossible de supprimer le fichier.";
+"Full screen" = "Plein écran";
+"Previous file" = "Fichier précédent";
+"Next file" = "Fichier suivant";
+"Deselect" = "Désélectionner";
+"Select %@" = "Sélectionner %@";
+"Deselect %@" = "Désélectionner %@";
+"Select folder %@" = "Sélectionner le dossier %@";
+"Deselect folder %@" = "Désélectionner le dossier %@";
+"%lld selected items" = "%lld éléments sélectionnés";
+"Delete selected items" = "Supprimer les éléments sélectionnés";
+"Selected items will be moved to Recently Deleted. You can restore them later." = "Les éléments sélectionnés seront déplacés vers Supprimés récemment. Vous pourrez les restaurer plus tard.";

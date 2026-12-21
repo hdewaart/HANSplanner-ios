@@ -94,6 +94,7 @@ struct PlannerMediaLibraryFolder: Decodable, Identifiable {
     let previewImages: [PlannerMediaLibraryPreview]
     let sizeBytes: Int?
     let sizeHuman: String?
+    let descendantItemIDs: [Int]
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -107,6 +108,7 @@ struct PlannerMediaLibraryFolder: Decodable, Identifiable {
         case previewImages = "preview_images"
         case sizeBytes = "size"
         case sizeHuman = "size_human"
+        case descendantItemIDs = "descendant_item_ids"
     }
 
     init(from decoder: Decoder) throws {
@@ -125,6 +127,7 @@ struct PlannerMediaLibraryFolder: Decodable, Identifiable {
         ) ?? []).prefix(3))
         sizeBytes = try container.decodeFlexibleIntIfPresent(forKey: .sizeBytes)
         sizeHuman = try container.decodeIfPresent(String.self, forKey: .sizeHuman)
+        descendantItemIDs = try container.decodeIfPresent([Int].self, forKey: .descendantItemIDs) ?? []
     }
 }
 
@@ -456,6 +459,16 @@ private struct PlannerDynamicCodingKey: CodingKey, Hashable {
         stringValue = String(intValue)
         self.intValue = intValue
     }
+}
+
+struct PlannerMediaLibraryPreviewRequest {
+    let url: URL
+    let headers: [String: String]
+}
+
+enum PlannerMediaLibraryDocumentPreview {
+    case pdf(Data)
+    case html(String)
 }
 
 struct PlannerMediaLibraryItem: Decodable, Identifiable {
@@ -2680,6 +2693,19 @@ struct PlannerAPI {
         return response.status
     }
 
+    func logout(for session: PlannerSession) async throws {
+        var request = URLRequest(url: try makeURL(path: "api/v1/auth/logout"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(session.token)", forHTTPHeaderField: "Authorization")
+        let (_, response) = try await self.session.data(for: request)
+        guard let response = response as? HTTPURLResponse,
+              (200..<300).contains(response.statusCode) else {
+            throw PlannerAPIError.requestFailed("The server could not revoke the session.")
+        }
+    }
+
     func getCurrentUser(for session: PlannerSession) async throws -> PlannerUser {
         var request = URLRequest(url: try makeURL(path: "api/v1/auth/user"))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -4210,6 +4236,54 @@ struct PlannerAPI {
             throw mediaLibraryRequestFailure(statusCode: httpResponse.statusCode, data: data)
         }
         return data
+    }
+
+    func mediaLibraryPreviewRequest(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int
+    ) throws -> PlannerMediaLibraryPreviewRequest {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/preview",
+            accept: "*/*",
+            session: session,
+            companyID: companyID
+        )
+        guard let url = request.url else {
+            throw PlannerAPIError.invalidResponse("The file preview URL was invalid.")
+        }
+        return PlannerMediaLibraryPreviewRequest(
+            url: url,
+            headers: request.allHTTPHeaderFields ?? [:]
+        )
+    }
+
+    func getMediaLibraryDocumentPreview(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int
+    ) async throws -> PlannerMediaLibraryDocumentPreview {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/preview",
+            accept: "application/pdf, text/html",
+            session: session,
+            companyID: companyID
+        )
+        let (data, response) = try await self.session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw PlannerAPIError.invalidResponse("The file preview response was not HTTP.")
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            throw mediaLibraryRequestFailure(statusCode: httpResponse.statusCode, data: data)
+        }
+        let contentType = httpResponse.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+        if contentType.contains("application/pdf") {
+            return .pdf(data)
+        }
+        if contentType.contains("text/html"), let html = String(data: data, encoding: .utf8) {
+            return .html(html)
+        }
+        throw PlannerAPIError.invalidResponse("The file preview format is not supported.")
     }
 
     func getMediaLibraryThumbnail(

@@ -562,7 +562,7 @@
 "The file could not be downloaded." = "Het bestand kon niet worden gedownload.";
 "Folder zip is ready." = "Zip van de map is klaar.";
 "Preview" = "Voorbeeld";
-"No image preview is available." = "Er is geen afbeeldingsvoorbeeld beschikbaar voor dit bestand.";
+"This file does not have an available preview." = "Dit bestand heeft geen beschikbaar voorbeeld.";
 "The image preview could not be decoded." = "Het afbeeldingsvoorbeeld kon niet worden gedecodeerd.";
 "Filename" = "Bestandsnaam";
 "Size" = "Grootte";
@@ -611,3 +611,14 @@
 "Add a filename, description, project relations, product, and title without changing the original file." = "Voeg een bestandsnaam, beschrijving, projectrelaties, product en titel toe zonder het originele bestand te wijzigen.";
 "Could not download file" = "Bestand kon niet worden gedownload";
 "The file could not be deleted." = "Het bestand kon niet worden verwijderd.";
+"Full screen" = "Volledig scherm";
+"Previous file" = "Vorig bestand";
+"Next file" = "Volgend bestand";
+"Deselect" = "Deselecteren";
+"Select %@" = "Selecteer %@";
+"Deselect %@" = "Deselecteer %@";
+"Select folder %@" = "Selecteer map %@";
+"Deselect folder %@" = "Deselecteer map %@";
+"%lld selected items" = "%lld geselecteerde items";
+"Delete selected items" = "Geselecteerde items verwijderen";
+"Selected items will be moved to Recently Deleted. You can restore them later." = "De geselecteerde items worden naar Onlangs verwijderd verplaatst. Je kunt ze later herstellen.";

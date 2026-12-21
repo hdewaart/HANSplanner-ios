@@ -55,9 +55,14 @@ final class AuthStore: ObservableObject {
     }
 
     func signOut() throws {
+        let revokedSession = session
         try secureStore.delete()
         session = nil
         loadError = nil
+        // Revoke the server token best-effort; local sign-out never depends on the network.
+        if let revokedSession {
+            Task { try? await PlannerAPI().logout(for: revokedSession) }
+        }
     }
 
     private static func activeCompanyKey(userID: Int) -> String {

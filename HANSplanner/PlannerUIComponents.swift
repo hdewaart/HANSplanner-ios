@@ -76,6 +76,11 @@ enum PlannerPalette {
     static let mediaLibraryCountPillFill = color(hex: 0xF59E0B).opacity(0.8)
     static let mediaLibraryDurationPillFill = Color.black.opacity(0.55)
 
+    static let mediaLibrarySelectionAccent = color(hex: 0xF59E0B)
+    static let mediaLibrarySelectionCardFill = color(hex: 0xFCD34D).opacity(0.24)
+    static let mediaLibrarySelectionThumbnailOverlay = color(hex: 0x2563EB).opacity(0.1)
+    static let mediaLibrarySelectionCheckboxIdleFill = Color.white.opacity(0.1)
+
     static func mediaLibraryPublicationBadgeColors(for status: String?) -> MediaLibraryCategoryBadgeColors? {
         switch status {
         case "published":
