@@ -160,12 +160,23 @@ final class LoginScreenTests: XCTestCase {
         }
         attachScreenshot(named: "HANSplanner File Library before search")
 
+        let firstFileTitle = app.staticTexts["fileLibrary.fileTitle"].firstMatch
+        for _ in 0..<20 where !firstFileTitle.exists {
+            app.swipeUp()
+        }
+        guard firstFileTitle.waitForExistence(timeout: 5) else {
+            attachScreenshot(named: "HANSplanner File Library without searchable files")
+            XCTFail("The File Library should contain a media file to search.")
+            return
+        }
+        let searchTerm = firstFileTitle.label
+
         let searchField = app.textFields["fileLibrary.search"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 10))
         searchField.tap()
-        searchField.typeText("deze")
-        XCTAssertEqual(searchField.value as? String, "deze")
-        attachScreenshot(named: "HANSplanner File Library search deze entered")
+        searchField.typeText(searchTerm)
+        XCTAssertEqual(searchField.value as? String, searchTerm)
+        attachScreenshot(named: "HANSplanner File Library search entered")
 
         let keyboardReturnButton = app.keyboards.buttons.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "return")
@@ -176,8 +187,8 @@ final class LoginScreenTests: XCTestCase {
 
         let fileDetailsButton = app.buttons["File details"].firstMatch
         guard fileDetailsButton.waitForExistence(timeout: 60) else {
-            attachScreenshot(named: "HANSplanner File Library search deze")
-            XCTFail("Searching for deze should reveal a media file.")
+            attachScreenshot(named: "HANSplanner File Library search result missing")
+            XCTFail("Searching for \(searchTerm) should reveal the media file.")
             return
         }
         for _ in 0..<4 where !fileDetailsButton.isHittable {
@@ -328,6 +339,16 @@ final class LoginScreenTests: XCTestCase {
             }
             let code = try generateTOTPCode(secret: secret)
             verificationCodeField.tap()
+            if !waitForKeyboardFocus(verificationCodeField, timeout: 2) {
+                verificationCodeField.tap()
+            }
+            guard waitForKeyboardFocus(verificationCodeField, timeout: 5) else {
+                attachScreenshot(named: "HANSplanner demo verification code focus failed")
+                return try XCTUnwrap(
+                    nil,
+                    "The verification code field should have keyboard focus before entering the code."
+                )
+            }
             verificationCodeField.typeText(code)
             signInButton.tap()
         }
