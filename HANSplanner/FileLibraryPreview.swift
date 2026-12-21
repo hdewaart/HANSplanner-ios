@@ -719,7 +719,6 @@ private struct FileLibraryMediaPlayer: View {
                     }
                     .frame(height: 28)
             }
-            }
             .padding(.vertical, 2)
             .background(Color.black)
         }
