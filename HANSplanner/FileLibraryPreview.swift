@@ -242,7 +242,7 @@ private struct FileLibraryMediaPlayer: View {
                     .frame(maxWidth: .infinity, minHeight: 140)
             } else if let player {
                 GeometryReader { geometry in
-                    let controlsHeight: CGFloat = 88
+                    let controlsHeight: CGFloat = 64
                     let availableVideoHeight = max(geometry.size.height - controlsHeight, 0)
                     let videoWidth = min(
                         geometry.size.width,
@@ -257,7 +257,7 @@ private struct FileLibraryMediaPlayer: View {
                             .frame(width: videoWidth, height: videoHeight)
                             .background(Color.black)
                         playbackControls(player)
-                            .frame(width: videoWidth)
+                            .frame(width: geometry.size.width)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black)
@@ -295,71 +295,121 @@ private struct FileLibraryMediaPlayer: View {
             let position = isSeeking ? seekPosition : playbackPosition(player)
             let isAtEnd = duration > 1 && position >= duration - 0.05
             VStack(spacing: 0) {
-                HStack(spacing: 6) {
-                    Slider(
-                        value: Binding(
-                            get: { isSeeking ? seekPosition : playbackPosition(player) },
-                            set: { seekPosition = $0 }
-                        ),
-                        in: 0...duration,
-                        onEditingChanged: { editing in
-                            if editing {
-                                seekPosition = position
-                                resumeAfterSeeking = player.timeControlStatus == .playing
-                                if resumeAfterSeeking {
-                                    player.pause()
+                Slider(
+                    value: Binding(
+                        get: { isSeeking ? seekPosition : playbackPosition(player) },
+                        set: { seekPosition = $0 }
+                    ),
+                    in: 0...duration,
+                    onEditingChanged: { editing in
+                        if editing {
+                            seekPosition = position
+                            resumeAfterSeeking = player.timeControlStatus == .playing
+                            if resumeAfterSeeking {
+                                player.pause()
+                            }
+                            isSeeking = true
+                        } else {
+                            isSeeking = false
+                            player.seek(
+                                to: CMTime(seconds: seekPosition, preferredTimescale: 600)
+                            ) { _ in
+                                if self.resumeAfterSeeking {
+                                    player.play()
                                 }
-                                isSeeking = true
-                            } else {
-                                isSeeking = false
-                                player.seek(
-                                    to: CMTime(seconds: seekPosition, preferredTimescale: 600)
-                                ) { _ in
-                                    if self.resumeAfterSeeking {
-                                        player.play()
-                                    }
-                                    self.resumeAfterSeeking = false
-                                }
+                                self.resumeAfterSeeking = false
                             }
                         }
-                    )
-                    .tint(.white)
-                    .accessibilityLabel(LocalizedStringKey("Playback position"))
-
-                    Menu {
-                        Button("Standard") { timeFormat = "standard" }
-                        Button("Frames") { timeFormat = "frames" }
-                        Button("Timecode") { timeFormat = "timecode" }
-                    } label: {
-                        Text(
-                            "\(formattedPlaybackTime(position, format: timeFormat)) / \(formattedPlaybackTime(duration, format: timeFormat))"
-                        )
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.85))
-                        .fixedSize()
                     }
-                    .accessibilityLabel(LocalizedStringKey("Time format"))
-                }
+                )
+                .tint(.white)
+                .accessibilityLabel(LocalizedStringKey("Playback position"))
+                .frame(height: 16)
+                .scaleEffect(x: 1, y: 0.45, anchor: .center)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    HStack(spacing: 2) {
                         Button {
                             isLooping.toggle()
                         } label: {
                             Image(systemName: "repeat")
-                                .font(.system(size: 16, weight: .medium))
+                                .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(isLooping ? Color.accentColor : .white)
-                                .frame(width: 34, height: 34)
+                                .frame(width: 30, height: 30)
                         }
                         .accessibilityLabel(LocalizedStringKey("Loop playback"))
 
+                        Menu {
+                            ForEach([0.25, 0.5, 1.0, 1.5, 2.0, 4.0], id: \.self) { rate in
+                                Button {
+                                    setPlaybackRate(Float(rate), on: player)
+                                } label: {
+                                    if playbackRate == Float(rate) {
+                                        Label(
+                                            "\(rate, specifier: "%.2g")×",
+                                            systemImage: "checkmark"
+                                        )
+                                    } else {
+                                        Text("\(rate, specifier: "%.2g")×")
+                                    }
+                                }
+                            }
+                        } label: {
+                            Text("\(playbackRate.formatted())×")
+                                .font(.caption)
+                                .foregroundStyle(.white)
+                                .frame(width: 38, height: 30)
+                        }
+                        .accessibilityLabel(LocalizedStringKey("Playback speed"))
+
+                        Button {
+                            if player.isMuted {
+                                player.isMuted = false
+                                if player.volume == 0 {
+                                    player.volume = max(volume, 0.5)
+                                }
+                            } else {
+                                volume = player.volume
+                                player.volume = 0
+                                player.isMuted = true
+                            }
+                            isMuted = player.isMuted
+                        } label: {
+                            Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .font(.system(size: 14, weight: .medium))
+                                .frame(width: 28, height: 30)
+                        }
+                        .accessibilityLabel(
+                            LocalizedStringKey(isMuted ? "Unmute" : "Mute")
+                        )
+
+                        Slider(
+                            value: Binding(
+                                get: { Double(player.isMuted ? 0 : player.volume) },
+                                set: { newValue in
+                                    volume = Float(newValue)
+                                    player.volume = Float(newValue)
+                                    player.isMuted = newValue == 0
+                                    isMuted = player.isMuted
+                                }
+                            ),
+                            in: 0...1
+                        )
+                        .frame(width: 40, height: 20)
+                        .scaleEffect(x: 1, y: 0.45, anchor: .center)
+                        .accessibilityLabel(LocalizedStringKey("Volume"))
+                    }
+
+                    Spacer(minLength: 0)
+
+                    HStack(spacing: 0) {
                         Button {
                             player.pause()
                             player.currentItem?.step(byCount: -1)
                         } label: {
                             Image(systemName: "backward.frame")
-                                .font(.system(size: 16, weight: .medium))
-                                .frame(width: 34, height: 34)
+                                .font(.system(size: 15, weight: .medium))
+                                .frame(width: 30, height: 30)
                         }
                         .accessibilityLabel(LocalizedStringKey("Previous frame"))
 
@@ -378,7 +428,7 @@ private struct FileLibraryMediaPlayer: View {
                                     : (isAtEnd ? "arrow.counterclockwise" : "play.fill")
                             )
                                 .font(.system(size: 18, weight: .semibold))
-                                .frame(width: 34, height: 34)
+                                .frame(width: 30, height: 30)
                         }
                         .accessibilityLabel(
                             LocalizedStringKey(
@@ -393,84 +443,46 @@ private struct FileLibraryMediaPlayer: View {
                             player.currentItem?.step(byCount: 1)
                         } label: {
                             Image(systemName: "forward.frame")
-                                .font(.system(size: 16, weight: .medium))
-                                .frame(width: 34, height: 34)
+                                .font(.system(size: 15, weight: .medium))
+                                .frame(width: 30, height: 30)
                         }
                         .accessibilityLabel(LocalizedStringKey("Next frame"))
+                    }
 
-                        Button {
-                            if player.isMuted {
-                                player.isMuted = false
-                                if player.volume == 0 {
-                                    player.volume = max(volume, 0.5)
-                                }
-                            } else {
-                                volume = player.volume
-                                player.volume = 0
-                                player.isMuted = true
-                            }
-                            isMuted = player.isMuted
-                        } label: {
-                            Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                .font(.system(size: 15, weight: .medium))
-                                .frame(width: 30, height: 34)
-                        }
-                        .accessibilityLabel(
-                            LocalizedStringKey(isMuted ? "Unmute" : "Mute")
-                        )
+                    Spacer(minLength: 0)
 
-                        Slider(
-                            value: Binding(
-                                get: { Double(player.isMuted ? 0 : player.volume) },
-                                set: { newValue in
-                                    volume = Float(newValue)
-                                    player.volume = Float(newValue)
-                                    player.isMuted = newValue == 0
-                                    isMuted = player.isMuted
-                                }
-                            ),
-                            in: 0...1
-                        )
-                        .frame(width: 56)
-                        .accessibilityLabel(LocalizedStringKey("Volume"))
-
-                        Menu {
-                            ForEach([0.25, 0.5, 1.0, 1.5, 2.0, 4.0], id: \.self) { rate in
-                                Button {
-                                    setPlaybackRate(Float(rate), on: player)
-                                } label: {
-                                    if playbackRate == Float(rate) {
-                                        Label(
-                                            "\(rate, specifier: "%.2g")×",
-                                            systemImage: "checkmark"
-                                        )
-                                    } else {
-                                        Text("\(rate, specifier: "%.2g")×")
-                                    }
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "gearshape.fill")
-                                .font(.system(size: 16, weight: .medium))
-                                .frame(width: 34, height: 34)
-                        }
-                        .accessibilityLabel(LocalizedStringKey("Playback speed"))
-
+                    HStack(spacing: 0) {
                         Button {
                             isFullscreenPresented = true
                         } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 15, weight: .medium))
-                                .frame(width: 34, height: 34)
+                                .font(.system(size: 14, weight: .medium))
+                                .frame(width: 30, height: 30)
                         }
                         .accessibilityLabel(LocalizedStringKey("Full screen"))
+
+                        Menu {
+                            Button("Standard") { timeFormat = "standard" }
+                            Button("Frames") { timeFormat = "frames" }
+                            Button("Timecode") { timeFormat = "timecode" }
+                        } label: {
+                            Text(
+                                "\(formattedPlaybackTime(position, format: timeFormat)) / \(formattedPlaybackTime(duration, format: timeFormat))"
+                            )
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .frame(minWidth: 76)
+                        }
+                        .accessibilityLabel(LocalizedStringKey("Time format"))
                     }
-                    .foregroundStyle(.white)
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
                 }
+                .foregroundStyle(.white)
+                .buttonStyle(.plain)
+                .frame(height: 36)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 4)
             .padding(.vertical, 4)
             .background(Color.black)
         }

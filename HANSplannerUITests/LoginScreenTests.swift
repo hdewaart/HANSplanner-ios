@@ -185,7 +185,9 @@ final class LoginScreenTests: XCTestCase {
             keyboardReturnButton.tap()
         }
 
-        let fileDetailsButton = app.buttons["fileLibrary.fileDetails"].firstMatch
+        let fileDetailsButton = app.descendants(matching: .any)
+            .matching(identifier: "fileLibrary.fileDetails")
+            .firstMatch
         guard fileDetailsButton.waitForExistence(timeout: 60) else {
             attachScreenshot(named: "HANSplanner File Library search result missing")
             XCTFail("Searching for \(searchTerm) should reveal the media file.")
@@ -628,11 +630,11 @@ final class LoginScreenTests: XCTestCase {
         tapTab(named: "Instellingen", in: app)
 
         applicationLanguagePicker.tap()
-        let systemLanguage = app.descendants(matching: .any)
-            .matching(identifier: "settings.applicationLanguage.system")
+        let englishLanguage = app.descendants(matching: .any)
+            .matching(identifier: "settings.applicationLanguage.en")
             .firstMatch
-        XCTAssertTrue(systemLanguage.waitForExistence(timeout: 5))
-        systemLanguage.tap()
+        XCTAssertTrue(englishLanguage.waitForExistence(timeout: 5))
+        englishLanguage.tap()
         XCTAssertTrue(tabBar.buttons["Calendar"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 5))
 
