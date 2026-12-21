@@ -3,17 +3,8 @@ import SwiftUI
 struct RelationsView: View {
     let session: PlannerSession
     var onSelectTab: (String) -> Void = { _ in }
-    var onBack: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var isCreatingClient = false
-    @State private var conflictMessage = ""
-    @State private var showConflictAlert = false
-    private let api = PlannerAPI()
-
-    private var companyID: Int? {
-        session.activeCompany?.id ?? session.companies.first?.id
-    }
 
     var body: some View {
         NavigationStack {
@@ -44,66 +35,18 @@ struct RelationsView: View {
                 .padding(16)
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    PlannerAppHeader(
-                        title: Text("Relations"),
-                        company: session.activeCompany,
-                        userName: session.user?.name ?? "HANSplanner",
-                        onSelectTab: onSelectTab
-                    ) {
-                        EmptyView()
-                    }
-                    HStack(spacing: 4) {
-                        Button(action: onBack) {
-                            Image(systemName: "arrow.left")
-                                .font(.title3)
-                                .frame(width: 48, height: 48)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Back")
-
-                        Spacer()
-
-                        Button {
-                            isCreatingClient = true
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.title3.weight(.semibold))
-                                .frame(width: 48, height: 48)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Create client")
-                        .accessibilityIdentifier("relations.createClient")
-                        .disabled(companyID == nil)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                PlannerAppHeader(
+                    title: Text("Relations"),
+                    company: session.activeCompany,
+                    userName: session.user?.name ?? "HANSplanner",
+                    onSelectTab: onSelectTab
+                ) {
+                    EmptyView()
                 }
                 .background(PlannerPalette.background(for: colorScheme))
             }
             .toolbar(.hidden, for: .navigationBar)
             .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
-            .sheet(isPresented: $isCreatingClient) {
-                NavigationStack {
-                    ClientEditorView(
-                        api: api,
-                        session: session,
-                        companyID: companyID,
-                        client: nil,
-                        onSaved: {},
-                        onConflict: { message in
-                            conflictMessage = message
-                            showConflictAlert = true
-                        }
-                    )
-                }
-            }
-            .alert("Client changed", isPresented: $showConflictAlert) {
-                Button("OK") {}
-            } message: {
-                Text(LocalizedStringKey(conflictMessage))
-            }
         }
     }
 }

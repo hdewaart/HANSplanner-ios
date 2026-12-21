@@ -1,0 +1,1046 @@
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+import WebKit
+
+struct FileLibraryDetailsView: View {
+    let api: PlannerAPI
+    let session: PlannerSession
+    let companyID: Int?
+    let initialItemID: Int
+    let siblingItemIDs: [Int]
+    let realtimeRefreshID: Int
+    let onUpdated: () -> Void
+    let onUploadVersion: (Int) -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.locale) private var locale
+    @Environment(\.dismiss) private var dismiss
+    @State private var currentItemID: Int?
+    @State private var isVersionsPresented = false
+    @State private var isCommentsPresented = false
+    @State private var isFullscreenImagePresented = false
+    @State private var file: PlannerMediaLibraryItem?
+    @State private var previewImage: UIImage?
+    @State private var isLoading = true
+    @State private var documentPreview: PlannerMediaLibraryDocumentPreview?
+    @State private var mediaPreviewRequest: PlannerMediaLibraryPreviewRequest?
+    @State private var versions: [PlannerMediaLibraryVersion] = []
+    @State private var isLoadingVersions = true
+    @State private var versionsError: String?
+    @State private var isPreviewLoading = false
+    @State private var isDownloading = false
+    @State private var errorMessage: String?
+    @State private var previewError: String?
+    @State private var downloadError: String?
+    @State private var sharedFile: SharedFile?
+    @State private var isEditPresented = false
+    @State private var editDraft = PlannerMediaLibraryEditData()
+    @State private var editError: String?
+    @State private var isSavingDetails = false
+    @State private var isDeletingEditedFile = false
+    @State private var comments: [PlannerMediaLibraryComment] = []
+    @State private var isLoadingComments = true
+    @State private var commentsError: String?
+    @State private var commentDraft = ""
+    @State private var commentVisibility = "public"
+    @State private var replyToComment: PlannerMediaLibraryComment?
+    @State private var editingComment: PlannerMediaLibraryComment?
+    @State private var editCommentDraft = ""
+    @State private var editCommentVisibility = "public"
+    @State private var commentPendingDeletion: PlannerMediaLibraryComment?
+    @State private var commentActionError: String?
+    @State private var isSavingComment = false
+    @State private var transferRequest: FileLibraryTransferRequest?
+    @State private var transferMessage: String?
+
+    private var itemID: Int { currentItemID ?? initialItemID }
+
+    private var currentSiblingIndex: Int? {
+        siblingItemIDs.firstIndex(of: itemID)
+    }
+
+    private var previousItemID: Int? {
+        guard !siblingItemIDs.isEmpty else { return nil }
+        guard let index = currentSiblingIndex else { return siblingItemIDs.last }
+        return index > 0 ? siblingItemIDs[index - 1] : nil
+    }
+
+    private var nextItemID: Int? {
+        guard !siblingItemIDs.isEmpty else { return nil }
+        guard let index = currentSiblingIndex else { return siblingItemIDs.first }
+        return index + 1 < siblingItemIDs.count ? siblingItemIDs[index + 1] : nil
+    }
+
+    private func open(_ id: Int?) {
+        guard let id else { return }
+        file = nil
+        isLoading = true
+        currentItemID = id
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            previewHeader
+            Group {
+                if isLoading && file == nil {
+                    ProgressView("Loading file details…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorMessage, file == nil {
+                    ContentUnavailableView {
+                        Label("Couldn’t load file", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(verbatim: errorMessage)
+                    } actions: {
+                        Button("Try again") {
+                            Task { await loadFile() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                } else if let file {
+                    fileDetails(file)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(
+            UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
+                ? .hidden
+                : .automatic,
+            for: .tabBar
+        )
+        .sheet(isPresented: $isVersionsPresented) {
+            versionsDrawer
+        }
+        .sheet(isPresented: $isCommentsPresented) {
+            commentsDrawer
+        }
+        .fullScreenCover(isPresented: $isFullscreenImagePresented) {
+            if let previewImage {
+                FileLibraryFullscreenImage(image: previewImage) {
+                    isFullscreenImagePresented = false
+                }
+            }
+        }
+        .sheet(item: $transferRequest) { request in
+            NavigationStack {
+                FileLibraryDestinationPicker(
+                    api: api,
+                    session: session,
+                    companyID: companyID,
+                    request: request,
+                    onFinished: { copyMessage in
+                        if let copyMessage {
+                            transferMessage = copyMessage
+                        } else {
+                            Task { await loadFile() }
+                        }
+                        onUpdated()
+                    }
+                )
+            }
+            .presentationDetents([.large])
+        }
+        .alert(
+            "Copy queued",
+            isPresented: Binding(
+                get: { transferMessage != nil },
+                set: { if !$0 { transferMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: transferMessage ?? "")
+        }
+        .sheet(isPresented: $isEditPresented) {
+            NavigationStack {
+                if let file {
+                    FileLibraryEditDetailsSheet(
+                        api: api,
+                        session: session,
+                        companyID: companyID,
+                        file: file,
+                        draft: $editDraft,
+                        error: $editError,
+                        isSaving: $isSavingDetails,
+                        isDeleting: $isDeletingEditedFile,
+                        onSave: saveDetails,
+                        onDelete: deleteEditedFile
+                    )
+                } else {
+                    ProgressView("Loading file details…")
+                }
+            }
+            .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
+        }
+        .confirmationDialog(
+            "Delete this comment?",
+            isPresented: Binding(
+                get: { commentPendingDeletion != nil },
+                set: { if !$0 { commentPendingDeletion = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                guard let comment = commentPendingDeletion else { return }
+                commentPendingDeletion = nil
+                Task { await deleteComment(comment) }
+            }
+            Button("Cancel", role: .cancel) {
+                commentPendingDeletion = nil
+            }
+        }
+        .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+        .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
+            await loadFile()
+        }
+        .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
+            await loadVersions()
+        }
+        .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
+            await loadComments()
+        }
+    }
+
+    private func fileDetails(_ file: PlannerMediaLibraryItem) -> some View {
+        FileLibraryPreviewCard(
+            kind: FileLibraryPreviewKind.resolve(for: file),
+            title: file.title,
+            fileName: file.downloadFilename,
+            image: previewImage,
+            document: documentPreview,
+            mediaRequest: mediaPreviewRequest,
+            isLoading: isPreviewLoading,
+            error: previewError,
+            onImageTap: { isFullscreenImagePresented = true }
+        )
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+    }
+
+    private var previewHeader: some View {
+        let kind: FileLibraryPreviewKind = file.map { FileLibraryPreviewKind.resolve(for: $0) } ?? FileLibraryPreviewKind.none
+        let versionCount = versions.isEmpty ? nil : versions.count
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                previewTitle
+                previewButtons(kind: kind, versionCount: versionCount)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                previewTitle
+                previewButtons(kind: kind, versionCount: versionCount)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private var previewTitle: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: file?.title ?? String(localized: "File details", locale: locale))
+                .font(.headline)
+                .lineLimit(1)
+            Text("Preview")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func previewButtons(kind: FileLibraryPreviewKind, versionCount: Int?) -> some View {
+        HStack(spacing: 8) {
+            if kind == .image, previewImage != nil {
+                FileLibraryPreviewIconButton(
+                    systemName: "arrow.up.left.and.arrow.down.right",
+                    label: "Full screen"
+                ) {
+                    isFullscreenImagePresented = true
+                }
+            }
+            FileLibraryPreviewIconButton(
+                systemName: "chevron.left",
+                label: "Previous file",
+                isEnabled: previousItemID != nil
+            ) {
+                open(previousItemID)
+            }
+            FileLibraryPreviewIconButton(
+                systemName: "chevron.right",
+                label: "Next file",
+                isEnabled: nextItemID != nil
+            ) {
+                open(nextItemID)
+            }
+            FileLibraryPreviewIconButton(
+                systemName: "square.stack.3d.up",
+                label: "Versions",
+                badge: versionCount
+            ) {
+                isVersionsPresented = true
+            }
+            FileLibraryPreviewIconButton(
+                systemName: "bubble.left",
+                label: "Comments",
+                badge: comments.isEmpty ? nil : comments.count
+            ) {
+                isCommentsPresented = true
+            }
+            if let file {
+                FileLibraryPreviewIconButton(
+                    systemName: "pencil",
+                    label: "Edit file details",
+                    isEnabled: !isSavingDetails && !isDeletingEditedFile
+                ) {
+                    beginEditing(file)
+                }
+                .accessibilityIdentifier("fileLibrary.editDetails")
+            }
+            FileLibraryPreviewIconButton(systemName: "xmark", label: "Close") {
+                dismiss()
+            }
+        }
+    }
+
+    private var versionsDrawer: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Button {
+                        isVersionsPresented = false
+                        onUploadVersion(itemID)
+                    } label: {
+                        Label("Upload new version", systemImage: "arrow.up.doc")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    if let downloadError {
+                        Text(verbatim: downloadError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                    versionsCard
+                }
+                .padding(16)
+            }
+            .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+            .navigationTitle("Versions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close") { isVersionsPresented = false }
+                }
+            }
+        }
+        .sheet(item: $sharedFile) { sharedFile in
+            FileLibraryShareSheet(url: sharedFile.url)
+                .presentationDetents([.medium, .large])
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var commentsDrawer: some View {
+        NavigationStack {
+            ScrollView {
+                commentsSection
+                    .padding(16)
+            }
+            .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+            .navigationTitle("Comments")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Close") { isCommentsPresented = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var versionsCard: some View {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Version history")
+                        .font(.headline)
+                        .foregroundStyle(PlannerPalette.primary)
+                    if isLoadingVersions {
+                        ProgressView()
+                    } else if let versionsError {
+                        Text(verbatim: versionsError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                        Button("Try again") {
+                            Task { await loadVersions() }
+                        }
+                        .buttonStyle(.bordered)
+                    } else if versions.isEmpty {
+                        Text("No versions are available.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(versions) { version in
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 8) {
+                                        Text("Version \(version.version)")
+                                            .font(.body.weight(.semibold))
+                                        if version.isLatest {
+                                            Text("Latest")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(PlannerPalette.primary)
+                                        }
+                                    }
+                                    Text(verbatim: version.item.downloadFilename)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                    if let uploadedBy = version.item.uploadedBy, !uploadedBy.isEmpty {
+                                        Text(verbatim: uploadedBy)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if let uploadedAt = PlannerDateFormatting.displayDate(
+                                        version.item.uploadedAt,
+                                        locale: locale
+                                    ) {
+                                        Text(verbatim: uploadedAt)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                Button {
+                                    Task { await download(version.item) }
+                                } label: {
+                                    if isDownloading {
+                                        ProgressView()
+                                    } else {
+                                        Label("Download version", systemImage: "arrow.down.to.line")
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(isDownloading)
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    PlannerPalette.cardFill(for: colorScheme),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+    }
+
+    private var commentsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Comments")
+                    .font(.headline)
+                    .foregroundStyle(PlannerPalette.primary)
+                Spacer()
+                Text(verbatim: String(comments.count))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        PlannerPalette.surface(for: colorScheme),
+                        in: Capsule()
+                    )
+            }
+            if isLoadingComments {
+                ProgressView()
+            } else if let commentsError {
+                Text(verbatim: commentsError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                Button("Try again") {
+                    Task { await loadComments() }
+                }
+                .buttonStyle(.bordered)
+            } else if comments.isEmpty {
+                Text("No comments yet.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(comments) { comment in
+                    commentRow(comment)
+                }
+            }
+
+            TextField("Write a comment…", text: $commentDraft, axis: .vertical)
+                .lineLimit(2...5)
+                .disabled(isSavingComment)
+                .onChange(of: commentDraft) { _, value in
+                    if value.unicodeScalars.count > 2000 {
+                        commentDraft = String(value.unicodeScalars.prefix(2000))
+                    }
+                }
+            if let commentActionError {
+                Text(verbatim: commentActionError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            HStack(spacing: 10) {
+                if replyToComment != nil {
+                    HStack(spacing: 6) {
+                        Text("Replying")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Button("Cancel") {
+                            replyToComment = nil
+                        }
+                        .disabled(isSavingComment)
+                    }
+                } else {
+                    Picker("Visibility", selection: $commentVisibility) {
+                        Text("Public").tag("public")
+                        Text("Internal").tag("internal")
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(isSavingComment)
+                }
+                Spacer(minLength: 4)
+                Button {
+                    Task { await submitComment() }
+                } label: {
+                    if isSavingComment {
+                        ProgressView()
+                    } else {
+                        Label("Add comment", systemImage: "paperplane.fill")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(
+                    isSavingComment
+                        || commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                )
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            PlannerPalette.cardFill(for: colorScheme),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+    }
+
+    private func commentRow(_ comment: PlannerMediaLibraryComment) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let displayName = comment.displayName, !displayName.isEmpty {
+                    Text(verbatim: displayName)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+                if let createdAt = commentCreatedAtLabel(comment.createdAt) {
+                    Text(verbatim: "· \(createdAt)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if comment.isEdited {
+                    Text("·")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("Edited")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Label(
+                    LocalizedStringKey(
+                        comment.visibility == "internal" ? "Internal" : "Public"
+                    ),
+                    systemImage: comment.visibility == "internal" ? "lock.fill" : "globe"
+                )
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    PlannerPalette.surface(for: colorScheme),
+                    in: Capsule()
+                )
+            }
+
+            if editingComment?.id == comment.id {
+                TextField("Write a comment…", text: $editCommentDraft, axis: .vertical)
+                    .lineLimit(2...5)
+                    .disabled(isSavingComment)
+                    .onChange(of: editCommentDraft) { _, value in
+                        if value.unicodeScalars.count > 2000 {
+                            editCommentDraft = String(value.unicodeScalars.prefix(2000))
+                        }
+                    }
+                if comment.parentID == nil {
+                    Picker("Visibility", selection: $editCommentVisibility) {
+                        Text("Public").tag("public")
+                        Text("Internal").tag("internal")
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(isSavingComment)
+                }
+                HStack {
+                    Button("Save") {
+                        Task { await saveCommentEdit(comment) }
+                    }
+                    .disabled(
+                        isSavingComment
+                            || editCommentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+                    Button("Cancel") {
+                        editingComment = nil
+                    }
+                    .disabled(isSavingComment)
+                }
+            } else {
+                HStack(alignment: .top, spacing: 8) {
+                    if let marker = commentMarker(comment) {
+                        Text(verbatim: marker)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PlannerPalette.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                PlannerPalette.primary.opacity(0.12),
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            )
+                    }
+                    Text(verbatim: comment.body)
+                        .font(.body)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                HStack(spacing: 14) {
+                    Button {
+                        replyToComment = comment
+                        commentActionError = nil
+                    } label: {
+                        Label("Reply", systemImage: "arrowshape.turn.up.left")
+                    }
+                    .disabled(isSavingComment)
+                    if comment.canEdit {
+                        Button {
+                            editingComment = comment
+                            editCommentDraft = comment.body
+                            editCommentVisibility = comment.visibility
+                            commentActionError = nil
+                        } label: {
+                            Label("Edit", systemImage: "pencil")
+                        }
+                        .disabled(isSavingComment)
+                        Button {
+                            Task { await toggleCommentCompletion(comment) }
+                        } label: {
+                            Label(
+                                comment.isCompleted ? "Reopen" : "Complete",
+                                systemImage: comment.isCompleted
+                                    ? "arrow.uturn.backward"
+                                    : "checkmark.circle"
+                            )
+                        }
+                        .disabled(isSavingComment)
+                    }
+                    if comment.canDelete {
+                        Button(role: .destructive) {
+                            commentPendingDeletion = comment
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                        .disabled(isSavingComment)
+                    }
+                }
+                .font(.caption2)
+                .buttonStyle(.borderless)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            PlannerPalette.cardFill(for: colorScheme),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(
+                    comment.parentID == nil
+                        ? PlannerPalette.outline(for: colorScheme)
+                        : PlannerPalette.primary.opacity(0.6),
+                    lineWidth: 1
+                )
+        }
+        .padding(.leading, comment.parentID == nil ? 0 : 14)
+    }
+
+    private func commentCreatedAtLabel(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let isoFormatter = ISO8601DateFormatter()
+        isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = isoFormatter.date(from: value)
+                ?? ISO8601DateFormatter().date(from: value) else {
+            return nil
+        }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    private func commentMarker(_ comment: PlannerMediaLibraryComment) -> String? {
+        if let timeSeconds = comment.timeSeconds,
+           timeSeconds.isFinite,
+           timeSeconds >= 0,
+           timeSeconds < Double(Int.max) {
+            let seconds = Int(timeSeconds)
+            return "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+        }
+        return comment.pageNumber.map { "#\($0)" }
+    }
+
+    @MainActor
+    private func loadComments() async {
+        guard let companyID else {
+            commentsError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            isLoadingComments = false
+            return
+        }
+        isLoadingComments = true
+        commentsError = nil
+        defer { isLoadingComments = false }
+        do {
+            let loadedComments = try await api.getMediaLibraryComments(
+                session: session,
+                companyID: companyID,
+                itemID: itemID
+            )
+            guard !Task.isCancelled else { return }
+            comments = loadedComments
+        } catch is CancellationError {
+            return
+        } catch {
+            commentsError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func submitComment() async {
+        guard let companyID else {
+            commentActionError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        let body = commentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, !isSavingComment else { return }
+        isSavingComment = true
+        commentActionError = nil
+        defer { isSavingComment = false }
+        do {
+            _ = try await api.createMediaLibraryComment(
+                session: session,
+                companyID: companyID,
+                itemID: itemID,
+                body: body,
+                visibility: replyToComment?.visibility ?? commentVisibility,
+                parentID: replyToComment?.id
+            )
+            commentDraft = ""
+            replyToComment = nil
+            onUpdated()
+            await loadComments()
+        } catch is CancellationError {
+            return
+        } catch {
+            commentActionError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func saveCommentEdit(_ comment: PlannerMediaLibraryComment) async {
+        guard let companyID else { return }
+        let body = editCommentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, !isSavingComment else { return }
+        isSavingComment = true
+        commentActionError = nil
+        defer { isSavingComment = false }
+        do {
+            _ = try await api.updateMediaLibraryComment(
+                session: session,
+                companyID: companyID,
+                itemID: itemID,
+                commentID: comment.id,
+                body: body,
+                visibility: comment.parentID == nil ? editCommentVisibility : nil
+            )
+            editingComment = nil
+            onUpdated()
+            await loadComments()
+        } catch is CancellationError {
+            return
+        } catch {
+            commentActionError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func toggleCommentCompletion(_ comment: PlannerMediaLibraryComment) async {
+        guard let companyID, !isSavingComment else { return }
+        isSavingComment = true
+        commentActionError = nil
+        defer { isSavingComment = false }
+        do {
+            _ = try await api.updateMediaLibraryComment(
+                session: session,
+                companyID: companyID,
+                itemID: itemID,
+                commentID: comment.id,
+                isCompleted: !comment.isCompleted
+            )
+            onUpdated()
+            await loadComments()
+        } catch is CancellationError {
+            return
+        } catch {
+            commentActionError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func deleteComment(_ comment: PlannerMediaLibraryComment) async {
+        guard let companyID else { return }
+        isSavingComment = true
+        commentActionError = nil
+        defer { isSavingComment = false }
+        do {
+            try await api.deleteMediaLibraryComment(
+                session: session,
+                companyID: companyID,
+                itemID: itemID,
+                commentID: comment.id
+            )
+            onUpdated()
+            await loadComments()
+        } catch is CancellationError {
+            return
+        } catch {
+            commentActionError = error.localizedDescription
+        }
+    }
+
+    private func beginEditing(_ file: PlannerMediaLibraryItem) {
+        editDraft = PlannerMediaLibraryEditData(file: file)
+        editError = nil
+        isEditPresented = true
+    }
+
+    @MainActor
+    private func saveDetails() async {
+        guard let companyID, let file else {
+            editError = String(
+                localized: "The file details could not be saved.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        isSavingDetails = true
+        editError = nil
+        defer { isSavingDetails = false }
+        do {
+            let updatedFile = try await api.updateMediaLibraryDetails(
+                session: session,
+                companyID: companyID,
+                itemID: itemID,
+                edit: editDraft
+            )
+            guard !Task.isCancelled else { return }
+            self.file = updatedFile
+            isEditPresented = false
+            onUpdated()
+        } catch is CancellationError {
+            return
+        } catch {
+            editError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func deleteEditedFile() async {
+        guard let companyID else {
+            editError = String(
+                localized: "The file could not be deleted.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        isDeletingEditedFile = true
+        editError = nil
+        defer { isDeletingEditedFile = false }
+        do {
+            try await api.deleteMediaLibraryItemsBulk(
+                session: session,
+                companyID: companyID,
+                itemIDs: [itemID]
+            )
+            guard !Task.isCancelled else { return }
+            isEditPresented = false
+            onUpdated()
+            dismiss()
+        } catch is CancellationError {
+            return
+        } catch {
+            editError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func loadFile() async {
+        guard let companyID else {
+            errorMessage = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            isLoading = false
+            return
+        }
+        isLoading = true
+        errorMessage = nil
+        previewError = nil
+        previewImage = nil
+        documentPreview = nil
+        mediaPreviewRequest = nil
+        do {
+            let loadedFile = try await api.getMediaLibraryDetails(
+                session: session,
+                companyID: companyID,
+                itemID: itemID
+            )
+            guard !Task.isCancelled else { return }
+            file = loadedFile
+            isLoading = false
+
+            switch FileLibraryPreviewKind.resolve(for: loadedFile) {
+            case .none:
+                return
+            case .media:
+                let previewSources = (
+                    loadedFile.mediaType?.lowercased() == "video"
+                        || loadedFile.mimeType?.lowercased().hasPrefix("video/") == true
+                ) ? loadedFile.previewSources : []
+                mediaPreviewRequest = try api.mediaLibraryPreviewRequest(
+                    session: session,
+                    companyID: companyID,
+                    itemID: itemID,
+                    previewSources: previewSources
+                )
+                return
+            case .image, .document:
+                break
+            }
+
+            isPreviewLoading = true
+            defer { isPreviewLoading = false }
+            do {
+                if FileLibraryPreviewKind.resolve(for: loadedFile) == .document {
+                    let document = try await api.getMediaLibraryDocumentPreview(
+                        session: session,
+                        companyID: companyID,
+                        itemID: itemID
+                    )
+                    guard !Task.isCancelled else { return }
+                    documentPreview = document
+                    return
+                }
+                let data = try await api.getMediaLibraryPreview(
+                    session: session,
+                    companyID: companyID,
+                    itemID: itemID
+                )
+                guard !Task.isCancelled else { return }
+                guard let image = UIImage(data: data) else {
+                    previewError = String(
+                        localized: "The image preview could not be decoded.",
+                        locale: PlannerApplicationLanguage.currentLocale
+                    )
+                    return
+                }
+                previewImage = image
+            } catch is CancellationError {
+                return
+            } catch {
+                previewError = error.localizedDescription
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isLoading = false
+    }
+
+    @MainActor
+    private func loadVersions() async {
+        guard let companyID else {
+            versionsError = String(
+                localized: "Version history could not be loaded.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            isLoadingVersions = false
+            return
+        }
+        isLoadingVersions = true
+        versionsError = nil
+        versions = []
+        defer { isLoadingVersions = false }
+        do {
+            let loadedVersions = try await api.getMediaLibraryVersions(
+                session: session,
+                companyID: companyID,
+                itemID: itemID
+            )
+            guard !Task.isCancelled else { return }
+            versions = loadedVersions
+        } catch is CancellationError {
+            return
+        } catch {
+            versionsError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func download(_ file: PlannerMediaLibraryItem) async {
+        guard let companyID else {
+            downloadError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        isDownloading = true
+        downloadError = nil
+        defer { isDownloading = false }
+        do {
+            let url = try await api.downloadMediaLibraryFile(
+                session: session,
+                companyID: companyID,
+                itemID: file.id,
+                filename: file.downloadFilename
+            )
+            guard !Task.isCancelled else { return }
+            sharedFile = SharedFile(url: url)
+        } catch is CancellationError {
+            return
+        } catch {
+            downloadError = error.localizedDescription
+        }
+    }
+}
+

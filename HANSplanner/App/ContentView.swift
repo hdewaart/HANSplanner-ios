@@ -81,8 +81,7 @@ struct ContentView: View {
                             sortByOverride: fileLibraryTableSortBy,
                             sortDirectionOverride: fileLibrarySortDirection,
                             foldersOrderOverride: fileLibraryFoldersOrder,
-                            onSelectTab: selectTab,
-                            onBack: { selectedTab = previousTab }
+                            onSelectTab: selectTab
                         )
                         .tabItem {
                             Label("File Library", systemImage: "doc.text")
@@ -103,8 +102,7 @@ struct ContentView: View {
 
                         RelationsView(
                             session: session,
-                            onSelectTab: selectTab,
-                            onBack: { selectedTab = previousTab }
+                            onSelectTab: selectTab
                         )
                             .tabItem {
                                 Label("Relations", systemImage: "person.2")
