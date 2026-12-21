@@ -305,7 +305,6 @@ private struct FileLibraryMediaPlayer: View {
         } ?? timelinePreviewTrack.first {
             seekPosition <= $0.endSeconds
         } ?? timelinePreviewTrack.last
-        }
     }
 
     private func loadTimelinePreviewTrack() async {
@@ -721,6 +720,7 @@ private struct FileLibraryMediaPlayer: View {
             }
             .padding(.vertical, 2)
             .background(Color.black)
+            }
         }
     }
 
