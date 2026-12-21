@@ -554,7 +554,7 @@ private struct FileLibraryMediaPlayer: View {
                 }
 
                 ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
+                        ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 0) {
                     HStack(spacing: 2) {
                         Button {
@@ -627,6 +627,7 @@ private struct FileLibraryMediaPlayer: View {
                         .scaleEffect(x: 1, y: 0.25, anchor: .center)
                         .accessibilityLabel(LocalizedStringKey("Volume"))
                     }
+                    .frame(width: 142, alignment: .leading)
 
                     Spacer(minLength: 0)
 
@@ -706,15 +707,17 @@ private struct FileLibraryMediaPlayer: View {
                         }
                         .accessibilityLabel(LocalizedStringKey("Time format"))
                     }
+                    .frame(width: 142, alignment: .trailing)
                         }
+                        .frame(minWidth: 368)
                         .foregroundStyle(.white)
                         .buttonStyle(.plain)
+                        .frame(height: 28)
+                        .onAppear {
+                            proxy.scrollTo("playerTransportControls", anchor: .center)
+                        }
                     }
-                    .frame(height: 28)
-                    .onAppear {
-                        proxy.scrollTo("playerTransportControls", anchor: .center)
-                    }
-                }
+                .frame(height: 28)
             }
             .padding(.vertical, 2)
             .background(Color.black)
