@@ -323,6 +323,14 @@ private func fileLibraryDateTime(_ value: String?) -> String? {
     return formatter.string(from: date)
 }
 
+private struct FileLibraryWidthPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 struct FileLibraryView: View {
     let session: PlannerSession
     let isVisible: Bool
@@ -334,7 +342,9 @@ struct FileLibraryView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var search = ""
+    @State private var libraryWidth: CGFloat = 0
     @State private var submittedSearch = ""
     @State private var folderID: Int?
     @State private var currentFolder: PlannerMediaLibraryFolder?
@@ -428,6 +438,14 @@ struct FileLibraryView: View {
 
     private var companyID: Int? {
         session.activeCompany?.id ?? session.companies.first?.id
+    }
+
+    private var libraryGridColumnCount: Int {
+        if libraryWidth >= 1536 { return 5 }
+        if libraryWidth >= 1280 { return 4 }
+        if libraryWidth >= 768 { return 3 }
+        if libraryWidth >= 640 { return 2 }
+        return 1
     }
 
     private var pageTaskID: String {
@@ -838,6 +856,13 @@ struct FileLibraryView: View {
     var body: some View {
         libraryRoot
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+        .background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: FileLibraryWidthPreferenceKey.self, value: geometry.size.width)
+            }
+        }
+        .onPreferenceChange(FileLibraryWidthPreferenceKey.self) { libraryWidth = $0 }
+        .toolbar(verticalSizeClass == .compact ? .hidden : .automatic, for: .tabBar)
         .task(id: search) {
             do {
                 try await Task.sleep(for: .milliseconds(300))
@@ -1009,9 +1034,18 @@ struct FileLibraryView: View {
                             expanded: $foldersExpanded
                         )
                         if foldersExpanded {
-                            ForEach(sortedEntries.filter { $0.folder != nil }) { entry in
-                                if let folder = entry.folder {
-                                    folderRow(folder)
+                            LazyVGrid(
+                                columns: Array(
+                                    repeating: GridItem(.flexible()),
+                                    count: libraryGridColumnCount
+                                ),
+                                alignment: .leading,
+                                spacing: 10
+                            ) {
+                                ForEach(sortedEntries.filter { $0.folder != nil }) { entry in
+                                    if let folder = entry.folder {
+                                        folderRow(folder)
+                                    }
                                 }
                             }
                         }
@@ -1023,9 +1057,18 @@ struct FileLibraryView: View {
                             expanded: $filesExpanded
                         )
                         if filesExpanded {
-                            ForEach(sortedEntries.filter { $0.file != nil }) { entry in
-                                if let file = entry.file {
-                                    fileRow(file)
+                            LazyVGrid(
+                                columns: Array(
+                                    repeating: GridItem(.flexible()),
+                                    count: libraryGridColumnCount
+                                ),
+                                alignment: .leading,
+                                spacing: 10
+                            ) {
+                                ForEach(sortedEntries.filter { $0.file != nil }) { entry in
+                                    if let file = entry.file {
+                                        fileRow(file)
+                                    }
                                 }
                             }
                         }
