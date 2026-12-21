@@ -242,7 +242,7 @@ private struct FileLibraryMediaPlayer: View {
                     .frame(maxWidth: .infinity, minHeight: 140)
             } else if let player {
                 GeometryReader { geometry in
-                    let controlsHeight: CGFloat = 64
+                    let controlsHeight: CGFloat = 44
                     let availableVideoHeight = max(geometry.size.height - controlsHeight, 0)
                     let videoWidth = min(
                         geometry.size.width,
@@ -257,7 +257,7 @@ private struct FileLibraryMediaPlayer: View {
                             .frame(width: videoWidth, height: videoHeight)
                             .background(Color.black)
                         playbackControls(player)
-                            .frame(width: geometry.size.width)
+                            .frame(width: videoWidth)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black)
@@ -322,20 +322,22 @@ private struct FileLibraryMediaPlayer: View {
                         }
                     }
                 )
-                .tint(.white)
+                .tint(Color.accentColor)
                 .accessibilityLabel(LocalizedStringKey("Playback position"))
-                .frame(height: 16)
-                .scaleEffect(x: 1, y: 0.45, anchor: .center)
+                .frame(height: 12)
+                .scaleEffect(x: 1, y: 0.25, anchor: .center)
 
-                HStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 0) {
                     HStack(spacing: 2) {
                         Button {
                             isLooping.toggle()
                         } label: {
                             Image(systemName: "repeat")
-                                .font(.system(size: 15, weight: .medium))
+                                .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(isLooping ? Color.accentColor : .white)
-                                .frame(width: 30, height: 30)
+                                .frame(width: 28, height: 28)
                         }
                         .accessibilityLabel(LocalizedStringKey("Loop playback"))
 
@@ -358,7 +360,7 @@ private struct FileLibraryMediaPlayer: View {
                             Text("\(playbackRate.formatted())×")
                                 .font(.caption)
                                 .foregroundStyle(.white)
-                                .frame(width: 38, height: 30)
+                                .frame(width: 38, height: 28)
                         }
                         .accessibilityLabel(LocalizedStringKey("Playback speed"))
 
@@ -376,8 +378,8 @@ private struct FileLibraryMediaPlayer: View {
                             isMuted = player.isMuted
                         } label: {
                             Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                .font(.system(size: 14, weight: .medium))
-                                .frame(width: 28, height: 30)
+                                .font(.system(size: 13, weight: .medium))
+                                .frame(width: 28, height: 28)
                         }
                         .accessibilityLabel(
                             LocalizedStringKey(isMuted ? "Unmute" : "Mute")
@@ -395,8 +397,8 @@ private struct FileLibraryMediaPlayer: View {
                             ),
                             in: 0...1
                         )
-                        .frame(width: 40, height: 20)
-                        .scaleEffect(x: 1, y: 0.45, anchor: .center)
+                        .frame(width: 42, height: 18)
+                        .scaleEffect(x: 1, y: 0.25, anchor: .center)
                         .accessibilityLabel(LocalizedStringKey("Volume"))
                     }
 
@@ -408,8 +410,8 @@ private struct FileLibraryMediaPlayer: View {
                             player.currentItem?.step(byCount: -1)
                         } label: {
                             Image(systemName: "backward.frame")
-                                .font(.system(size: 15, weight: .medium))
-                                .frame(width: 30, height: 30)
+                                .font(.system(size: 14, weight: .medium))
+                                .frame(width: 28, height: 28)
                         }
                         .accessibilityLabel(LocalizedStringKey("Previous frame"))
 
@@ -428,7 +430,7 @@ private struct FileLibraryMediaPlayer: View {
                                     : (isAtEnd ? "arrow.counterclockwise" : "play.fill")
                             )
                                 .font(.system(size: 18, weight: .semibold))
-                                .frame(width: 30, height: 30)
+                                .frame(width: 28, height: 28)
                         }
                         .accessibilityLabel(
                             LocalizedStringKey(
@@ -443,11 +445,12 @@ private struct FileLibraryMediaPlayer: View {
                             player.currentItem?.step(byCount: 1)
                         } label: {
                             Image(systemName: "forward.frame")
-                                .font(.system(size: 15, weight: .medium))
-                                .frame(width: 30, height: 30)
+                                .font(.system(size: 14, weight: .medium))
+                                .frame(width: 28, height: 28)
                         }
                         .accessibilityLabel(LocalizedStringKey("Next frame"))
                     }
+                    .id("playerTransportControls")
 
                     Spacer(minLength: 0)
 
@@ -456,8 +459,8 @@ private struct FileLibraryMediaPlayer: View {
                             isFullscreenPresented = true
                         } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 14, weight: .medium))
-                                .frame(width: 30, height: 30)
+                                .font(.system(size: 13, weight: .medium))
+                                .frame(width: 28, height: 28)
                         }
                         .accessibilityLabel(LocalizedStringKey("Full screen"))
 
@@ -477,13 +480,18 @@ private struct FileLibraryMediaPlayer: View {
                         }
                         .accessibilityLabel(LocalizedStringKey("Time format"))
                     }
+                        }
+                        .foregroundStyle(.white)
+                        .buttonStyle(.plain)
+                    }
+                    .frame(height: 28)
+                    .onAppear {
+                        proxy.scrollTo("playerTransportControls", anchor: .center)
+                    }
                 }
-                .foregroundStyle(.white)
-                .buttonStyle(.plain)
-                .frame(height: 36)
             }
             .padding(.horizontal, 4)
-            .padding(.vertical, 4)
+            .padding(.vertical, 2)
             .background(Color.black)
         }
     }

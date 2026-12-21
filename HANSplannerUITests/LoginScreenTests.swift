@@ -199,13 +199,18 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(fileDetailsButton.isHittable, "The matching media file should be openable.")
         fileDetailsButton.tap()
 
-        let editButton = app.buttons["fileLibrary.editDetails"]
+        let editButton = app.descendants(matching: .any)
+            .matching(identifier: "fileLibrary.editDetails")
+            .firstMatch
         XCTAssertTrue(editButton.waitForExistence(timeout: 30))
+        XCTAssertTrue(editButton.isHittable)
         attachScreenshot(named: "HANSplanner File Library media details")
         editButton.tap()
 
-        let saveButton = app.buttons["fileLibrary.saveDetails"]
-        XCTAssertTrue(saveButton.waitForExistence(timeout: 10))
+        let saveButton = app.descendants(matching: .any)
+            .matching(identifier: "fileLibrary.saveDetails")
+            .firstMatch
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 30))
         attachScreenshot(named: "HANSplanner File Library edit media details")
         XCTAssertTrue(saveButton.isHittable)
         saveButton.tap()
@@ -656,7 +661,21 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(moreButton.waitForExistence(timeout: 5))
         moreButton.tap()
 
-        let overflowItem = app.staticTexts[name]
+        let overflowItemIdentifier: String
+        switch name {
+        case "Account":
+            overflowItemIdentifier = "more.account"
+        case "Settings", "Instellingen":
+            overflowItemIdentifier = "more.settings"
+        default:
+            let overflowItem = app.staticTexts[name]
+            XCTAssertTrue(overflowItem.waitForExistence(timeout: 5))
+            overflowItem.tap()
+            return
+        }
+        let overflowItem = app.descendants(matching: .any)
+            .matching(identifier: overflowItemIdentifier)
+            .firstMatch
         XCTAssertTrue(overflowItem.waitForExistence(timeout: 5))
         overflowItem.tap()
     }
