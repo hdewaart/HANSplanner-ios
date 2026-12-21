@@ -537,6 +537,10 @@ struct FileLibraryView: View {
         "\(companyID ?? 0):\(isVisible):\(scenePhase == .active)"
     }
 
+    private var hidesAppChromeForCompactLandscape: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
+    }
+
     private var libraryScreen: some View {
             libraryContent
                 .safeAreaInset(edge: .bottom) {
@@ -546,13 +550,15 @@ struct FileLibraryView: View {
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     VStack(spacing: 0) {
-                        PlannerAppHeader(
-                            title: Text("File Library"),
-                            company: session.activeCompany,
-                            userName: session.user?.name ?? "HANSplanner",
-                            onSelectTab: onSelectTab
-                        ) {
-                            EmptyView()
+                        if !hidesAppChromeForCompactLandscape {
+                            PlannerAppHeader(
+                                title: Text("File Library"),
+                                company: session.activeCompany,
+                                userName: session.user?.name ?? "HANSplanner",
+                                onSelectTab: onSelectTab
+                            ) {
+                                EmptyView()
+                            }
                         }
                         HStack(spacing: 4) {
                             Button {
@@ -872,9 +878,7 @@ struct FileLibraryView: View {
         }
         .onPreferenceChange(FileLibraryWidthPreferenceKey.self) { libraryWidth = $0 }
         .toolbar(
-            UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
-                ? .hidden
-                : .automatic,
+            hidesAppChromeForCompactLandscape ? .hidden : .automatic,
             for: .tabBar
         )
         .task(id: search) {

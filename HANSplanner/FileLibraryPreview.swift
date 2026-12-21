@@ -218,7 +218,15 @@ private struct FileLibraryMediaPlayer: View {
     @State private var isFullscreenPresented = false
     @State private var isSeeking = false
     @State private var seekPosition = 0.0
+    @State private var resumeAfterSeeking = false
     @State private var playbackRate: Float = 1
+    @State private var isLooping = false
+    @State private var isMuted = false
+    @State private var volume: Float = 1
+    @State private var timeFormat = "standard"
+    @State private var loopObserver: NSObjectProtocol?
+    @State private var presentationSizeObserver: AnyCancellable?
+    @State private var videoAspectRatio: CGFloat = 16 / 9
 
     var body: some View {
         Group {
@@ -233,15 +241,27 @@ private struct FileLibraryMediaPlayer: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 140)
             } else if let player {
-                VStack(spacing: 0) {
-                    FileLibraryPlayerSurface(player: player)
-                        .accessibilityIdentifier("fileLibrary.videoPlayer")
-                        .aspectRatio(16 / 9, contentMode: .fit)
-                        .frame(maxWidth: .infinity)
-                        .background(Color.black)
-                    playbackControls(player)
+                GeometryReader { geometry in
+                    let controlsHeight: CGFloat = 88
+                    let availableVideoHeight = max(geometry.size.height - controlsHeight, 0)
+                    let videoWidth = min(
+                        geometry.size.width,
+                        availableVideoHeight * videoAspectRatio
+                    )
+                    let videoHeight = videoAspectRatio > 0
+                        ? videoWidth / videoAspectRatio
+                        : 0
+                    VStack(spacing: 0) {
+                        FileLibraryPlayerSurface(player: player)
+                            .accessibilityIdentifier("fileLibrary.videoPlayer")
+                            .frame(width: videoWidth, height: videoHeight)
+                            .background(Color.black)
+                        playbackControls(player)
+                            .frame(width: videoWidth)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
                 }
-                .background(Color.black)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
                 ProgressView()
@@ -252,7 +272,15 @@ private struct FileLibraryMediaPlayer: View {
             await preparePlayer()
         }
         .onDisappear {
-            player?.pause()
+            if !isFullscreenPresented {
+                player?.pause()
+                if let loopObserver {
+                    NotificationCenter.default.removeObserver(loopObserver)
+                    self.loopObserver = nil
+                }
+                presentationSizeObserver?.cancel()
+                presentationSizeObserver = nil
+            }
         }
         .fullScreenCover(isPresented: $isFullscreenPresented) {
             if let player {
@@ -265,107 +293,185 @@ private struct FileLibraryMediaPlayer: View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             let duration = playbackDuration(player)
             let position = isSeeking ? seekPosition : playbackPosition(player)
-            VStack(spacing: 2) {
-                Slider(
-                    value: Binding(
-                        get: { isSeeking ? seekPosition : playbackPosition(player) },
-                        set: { seekPosition = $0 }
-                    ),
-                    in: 0...duration,
-                    onEditingChanged: { editing in
-                        if editing {
-                            seekPosition = position
-                            isSeeking = true
-                        } else {
-                            isSeeking = false
-                            player.seek(
-                                to: CMTime(seconds: seekPosition, preferredTimescale: 600)
-                            )
-                        }
-                    }
-                )
-                .tint(.white)
-                .accessibilityLabel(LocalizedStringKey("Playback position"))
-
-                HStack {
-                    Text(verbatim: formattedPlaybackTime(position))
-                    Spacer()
-                    Text(verbatim: formattedPlaybackTime(duration))
-                }
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.8))
-
-                HStack(spacing: 28) {
-                    Button {
-                        seek(player, by: -15)
-                    } label: {
-                        Image(systemName: "gobackward.15")
-                            .font(.system(size: 22, weight: .medium))
-                    }
-                    .accessibilityLabel(LocalizedStringKey("Skip back 15 seconds"))
-
-                    Button {
-                        if player.timeControlStatus == .playing {
-                            player.pause()
-                        } else {
-                            player.play()
-                        }
-                    } label: {
-                        Image(systemName: player.timeControlStatus == .playing ? "pause.fill" : "play.fill")
-                            .font(.system(size: 23, weight: .semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel(
-                        LocalizedStringKey(
-                            player.timeControlStatus == .playing ? "Pause" : "Play"
-                        )
-                    )
-
-                    Button {
-                        seek(player, by: 15)
-                    } label: {
-                        Image(systemName: "goforward.15")
-                            .font(.system(size: 22, weight: .medium))
-                    }
-                    .accessibilityLabel(LocalizedStringKey("Skip forward 15 seconds"))
-
-                    Menu {
-                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { rate in
-                            Button {
-                                setPlaybackRate(Float(rate), on: player)
-                            } label: {
-                                if playbackRate == Float(rate) {
-                                    Label(
-                                        "\(rate, specifier: "%.2g")×",
-                                        systemImage: "checkmark"
-                                    )
-                                } else {
-                                    Text("\(rate, specifier: "%.2g")×")
+            let isAtEnd = duration > 1 && position >= duration - 0.05
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Slider(
+                        value: Binding(
+                            get: { isSeeking ? seekPosition : playbackPosition(player) },
+                            set: { seekPosition = $0 }
+                        ),
+                        in: 0...duration,
+                        onEditingChanged: { editing in
+                            if editing {
+                                seekPosition = position
+                                resumeAfterSeeking = player.timeControlStatus == .playing
+                                if resumeAfterSeeking {
+                                    player.pause()
+                                }
+                                isSeeking = true
+                            } else {
+                                isSeeking = false
+                                player.seek(
+                                    to: CMTime(seconds: seekPosition, preferredTimescale: 600)
+                                ) { _ in
+                                    if self.resumeAfterSeeking {
+                                        player.play()
+                                    }
+                                    self.resumeAfterSeeking = false
                                 }
                             }
                         }
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 20, weight: .medium))
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel(LocalizedStringKey("Playback speed"))
+                    )
+                    .tint(.white)
+                    .accessibilityLabel(LocalizedStringKey("Playback position"))
 
-                    Button {
-                        isFullscreenPresented = true
+                    Menu {
+                        Button("Standard") { timeFormat = "standard" }
+                        Button("Frames") { timeFormat = "frames" }
+                        Button("Timecode") { timeFormat = "timecode" }
                     } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 18, weight: .medium))
-                            .frame(width: 44, height: 44)
+                        Text(
+                            "\(formattedPlaybackTime(position, format: timeFormat)) / \(formattedPlaybackTime(duration, format: timeFormat))"
+                        )
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.85))
+                        .fixedSize()
                     }
-                    .accessibilityLabel(LocalizedStringKey("Full screen"))
+                    .accessibilityLabel(LocalizedStringKey("Time format"))
                 }
-                .foregroundStyle(.white)
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        Button {
+                            isLooping.toggle()
+                        } label: {
+                            Image(systemName: "repeat")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(isLooping ? Color.accentColor : .white)
+                                .frame(width: 34, height: 34)
+                        }
+                        .accessibilityLabel(LocalizedStringKey("Loop playback"))
+
+                        Button {
+                            player.pause()
+                            player.currentItem?.step(byCount: -1)
+                        } label: {
+                            Image(systemName: "backward.frame")
+                                .font(.system(size: 16, weight: .medium))
+                                .frame(width: 34, height: 34)
+                        }
+                        .accessibilityLabel(LocalizedStringKey("Previous frame"))
+
+                        Button {
+                            if player.timeControlStatus == .playing {
+                                player.pause()
+                            } else if isAtEnd {
+                                player.seek(to: .zero) { _ in player.play() }
+                            } else {
+                                player.play()
+                            }
+                        } label: {
+                            Image(
+                                systemName: player.timeControlStatus == .playing
+                                    ? "pause.fill"
+                                    : (isAtEnd ? "arrow.counterclockwise" : "play.fill")
+                            )
+                                .font(.system(size: 18, weight: .semibold))
+                                .frame(width: 34, height: 34)
+                        }
+                        .accessibilityLabel(
+                            LocalizedStringKey(
+                                player.timeControlStatus == .playing
+                                    ? "Pause"
+                                    : (isAtEnd ? "Replay" : "Play")
+                            )
+                        )
+
+                        Button {
+                            player.pause()
+                            player.currentItem?.step(byCount: 1)
+                        } label: {
+                            Image(systemName: "forward.frame")
+                                .font(.system(size: 16, weight: .medium))
+                                .frame(width: 34, height: 34)
+                        }
+                        .accessibilityLabel(LocalizedStringKey("Next frame"))
+
+                        Button {
+                            if player.isMuted {
+                                player.isMuted = false
+                                if player.volume == 0 {
+                                    player.volume = max(volume, 0.5)
+                                }
+                            } else {
+                                volume = player.volume
+                                player.volume = 0
+                                player.isMuted = true
+                            }
+                            isMuted = player.isMuted
+                        } label: {
+                            Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .font(.system(size: 15, weight: .medium))
+                                .frame(width: 30, height: 34)
+                        }
+                        .accessibilityLabel(
+                            LocalizedStringKey(isMuted ? "Unmute" : "Mute")
+                        )
+
+                        Slider(
+                            value: Binding(
+                                get: { Double(player.isMuted ? 0 : player.volume) },
+                                set: { newValue in
+                                    volume = Float(newValue)
+                                    player.volume = Float(newValue)
+                                    player.isMuted = newValue == 0
+                                    isMuted = player.isMuted
+                                }
+                            ),
+                            in: 0...1
+                        )
+                        .frame(width: 56)
+                        .accessibilityLabel(LocalizedStringKey("Volume"))
+
+                        Menu {
+                            ForEach([0.25, 0.5, 1.0, 1.5, 2.0, 4.0], id: \.self) { rate in
+                                Button {
+                                    setPlaybackRate(Float(rate), on: player)
+                                } label: {
+                                    if playbackRate == Float(rate) {
+                                        Label(
+                                            "\(rate, specifier: "%.2g")×",
+                                            systemImage: "checkmark"
+                                        )
+                                    } else {
+                                        Text("\(rate, specifier: "%.2g")×")
+                                    }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "gearshape.fill")
+                                .font(.system(size: 16, weight: .medium))
+                                .frame(width: 34, height: 34)
+                        }
+                        .accessibilityLabel(LocalizedStringKey("Playback speed"))
+
+                        Button {
+                            isFullscreenPresented = true
+                        } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 15, weight: .medium))
+                                .frame(width: 34, height: 34)
+                        }
+                        .accessibilityLabel(LocalizedStringKey("Full screen"))
+                    }
+                    .foregroundStyle(.white)
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(Color.black)
         }
     }
@@ -380,17 +486,37 @@ private struct FileLibraryMediaPlayer: View {
         return seconds.isFinite && seconds > 0 ? seconds : 1
     }
 
-    private func formattedPlaybackTime(_ seconds: Double) -> String {
-        let totalSeconds = max(Int(seconds), 0)
-        return String(format: "%d:%02d", totalSeconds / 60, totalSeconds % 60)
+    private func formattedPlaybackTime(_ seconds: Double, format: String) -> String {
+        let boundedSeconds = max(seconds.isFinite ? seconds : 0, 0)
+        let totalFrames = Int((boundedSeconds * 25).rounded())
+        if format == "frames" {
+            return leftPadded(totalFrames, to: 5)
+        }
+        if format == "timecode" {
+            let frame = totalFrames % 25
+            let totalSeconds = totalFrames / 25
+            let hours = totalSeconds / 3600
+            let minutes = (totalSeconds % 3600) / 60
+            let remainingSeconds = totalSeconds % 60
+            return [hours, minutes, remainingSeconds, frame]
+                .map { leftPadded($0, to: 2) }
+                .joined(separator: ":")
+        }
+
+        let totalSeconds = Int(boundedSeconds)
+        let hours = totalSeconds / 3600
+        let minutes = (totalSeconds % 3600) / 60
+        let remainingSeconds = totalSeconds % 60
+        let minuteSegment = hours > 0 ? leftPadded(minutes, to: 2) : String(minutes)
+        let secondSegment = leftPadded(remainingSeconds, to: 2)
+        return hours > 0
+            ? "\(hours):\(minuteSegment):\(secondSegment)"
+            : "\(minuteSegment):\(secondSegment)"
     }
 
-    private func seek(_ player: AVPlayer, by offset: Double) {
-        let position = min(
-            max(playbackPosition(player) + offset, 0),
-            playbackDuration(player)
-        )
-        player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+    private func leftPadded(_ value: Int, to length: Int) -> String {
+        let string = String(value)
+        return String(repeating: "0", count: max(0, length - string.count)) + string
     }
 
     private func setPlaybackRate(_ rate: Float, on player: AVPlayer) {
@@ -406,6 +532,8 @@ private struct FileLibraryMediaPlayer: View {
         isPreparing = true
         playbackFailed = false
         defer { isPreparing = false }
+        presentationSizeObserver?.cancel()
+        presentationSizeObserver = nil
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         let asset = AVURLAsset(
             url: request.url,
@@ -414,7 +542,36 @@ private struct FileLibraryMediaPlayer: View {
         let item = AVPlayerItem(asset: asset)
         let newPlayer = AVPlayer(playerItem: item)
         newPlayer.defaultRate = playbackRate
+        newPlayer.volume = volume
+        newPlayer.isMuted = isMuted
         player = newPlayer
+        presentationSizeObserver = item.publisher(
+            for: \.presentationSize,
+            options: [.initial, .new]
+        )
+            .receive(on: DispatchQueue.main)
+            .sink { size in
+                guard size.width > 0, size.height > 0 else { return }
+                let aspectRatio = size.width / size.height
+                if aspectRatio.isFinite, aspectRatio > 0 {
+                    self.videoAspectRatio = aspectRatio
+                }
+            }
+        if let loopObserver {
+            NotificationCenter.default.removeObserver(loopObserver)
+        }
+        loopObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak newPlayer] _ in
+            guard self.isLooping, let newPlayer else { return }
+            newPlayer.seek(to: .zero) { _ in
+                if self.isLooping {
+                    newPlayer.play()
+                }
+            }
+        }
         for await status in item.publisher(for: \.status).values {
             if status == .failed {
                 playbackFailed = true

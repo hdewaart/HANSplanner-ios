@@ -619,6 +619,17 @@
 "Skip back 15 seconds" = "15 seconden terug";
 "Skip forward 15 seconds" = "15 seconden vooruit";
 "Full screen" = "Volledig scherm";
+"Loop playback" = "Afspelen herhalen";
+"Previous frame" = "Vorig frame";
+"Next frame" = "Volgend frame";
+"Volume" = "Volume";
+"Mute" = "Dempen";
+"Unmute" = "Geluid aanzetten";
+"Time format" = "Tijdnotatie";
+"Standard" = "Standaard";
+"Frames" = "Frames";
+"Timecode" = "Tijdcode";
+"Replay" = "Opnieuw afspelen";
 "Previous file" = "Vorig bestand";
 "Next file" = "Volgend bestand";
 "Deselect" = "Deselecteren";

@@ -619,6 +619,17 @@
 "Skip back 15 seconds" = "15 Sekunden zurück";
 "Skip forward 15 seconds" = "15 Sekunden vor";
 "Full screen" = "Vollbild";
+"Loop playback" = "Wiedergabe wiederholen";
+"Previous frame" = "Vorheriges Einzelbild";
+"Next frame" = "Nächstes Einzelbild";
+"Volume" = "Lautstärke";
+"Mute" = "Stummschalten";
+"Unmute" = "Ton einschalten";
+"Time format" = "Zeitformat";
+"Standard" = "Standard";
+"Frames" = "Einzelbilder";
+"Timecode" = "Timecode";
+"Replay" = "Erneut abspielen";
 "Previous file" = "Vorherige Datei";
 "Next file" = "Nächste Datei";
 "Deselect" = "Auswahl aufheben";
