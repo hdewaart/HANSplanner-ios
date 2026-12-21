@@ -5,6 +5,7 @@ struct ClientsView: View {
     private let embeddedInNavigationStack: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var clients: [PlannerClient] = []
     @State private var isLoading = false
@@ -39,57 +40,81 @@ struct ClientsView: View {
     }
 
     private var screen: some View {
-        Group {
-            if isLoading && clients.isEmpty {
-                ProgressView("Loading clients…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let errorMessage, clients.isEmpty {
-                ContentUnavailableView {
-                    Label("Couldn’t load clients", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(LocalizedStringKey(errorMessage))
-                } actions: {
-                    Button("Try again") {
-                        Task { await loadClients() }
+        VStack(spacing: 8) {
+            HStack(spacing: 4) {
+                if embeddedInNavigationStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.title3.weight(.semibold))
+                            .frame(width: 40, height: 40)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back")
                 }
-            } else if clients.isEmpty && !isLoading {
-                ContentUnavailableView.search(text: search)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(clients) { client in
-                            NavigationLink(value: client.id) {
-                                ClientRow(client: client)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        if let errorMessage {
-                            Text(LocalizedStringKey(errorMessage))
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-                .refreshable { await loadClients() }
-            }
-        }
-        .navigationTitle("Clients")
-        .toolbar(.visible, for: .navigationBar)
-        .searchable(text: $search, prompt: "Search clients")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+                PlannerInlineSearchField(
+                    prompt: "Search clients",
+                    text: $search,
+                    accessibilityIdentifier: "clients.search"
+                )
                 Button {
                     isCreatingClient = true
                 } label: {
                     Image(systemName: "plus")
+                        .font(.title3.weight(.semibold))
+                        .frame(width: 40, height: 40)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Create client")
                 .disabled(selectedCompanyID == nil)
             }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
+
+            Group {
+                if isLoading && clients.isEmpty {
+                    ProgressView("Loading clients…")
+                } else if let errorMessage, clients.isEmpty {
+                    ContentUnavailableView {
+                        Label("Couldn’t load clients", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(LocalizedStringKey(errorMessage))
+                    } actions: {
+                        Button("Try again") {
+                            Task { await loadClients() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                } else if clients.isEmpty && !isLoading {
+                    ContentUnavailableView.search(text: search)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(clients) { client in
+                                NavigationLink(value: client.id) {
+                                    ClientRow(client: client)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if let errorMessage {
+                                Text(LocalizedStringKey(errorMessage))
+                                    .font(.footnote)
+                                    .foregroundStyle(.red)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    .refreshable { await loadClients() }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .navigationTitle("Clients")
+        .toolbar(.visible, for: .navigationBar)
+        .navigationBarBackButtonHidden(embeddedInNavigationStack)
+        .toolbar {
             if let selectedCompany {
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 6) {

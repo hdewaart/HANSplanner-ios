@@ -5,6 +5,7 @@ struct ContactsView: View {
     private let embeddedInNavigationStack: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var contacts: [PlannerContactSummary] = []
     @State private var isLoading = false
@@ -39,57 +40,81 @@ struct ContactsView: View {
     }
 
     private var screen: some View {
-        Group {
-            if isLoading && contacts.isEmpty {
-                ProgressView("Loading contacts…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let errorMessage, contacts.isEmpty {
-                ContentUnavailableView {
-                    Label("Couldn’t load contacts", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(LocalizedStringKey(errorMessage))
-                } actions: {
-                    Button("Try again") {
-                        Task { await loadContacts() }
+        VStack(spacing: 8) {
+            HStack(spacing: 4) {
+                if embeddedInNavigationStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.title3.weight(.semibold))
+                            .frame(width: 40, height: 40)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back")
                 }
-            } else if contacts.isEmpty && !isLoading {
-                ContentUnavailableView.search(text: search)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(contacts) { contact in
-                            NavigationLink(value: contact.id) {
-                                ContactRow(contact: contact)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        if let errorMessage {
-                            Text(LocalizedStringKey(errorMessage))
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-                .refreshable { await loadContacts() }
-            }
-        }
-        .navigationTitle("Contacts")
-        .toolbar(.visible, for: .navigationBar)
-        .searchable(text: $search, prompt: "Search contacts")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+                PlannerInlineSearchField(
+                    prompt: "Search contacts",
+                    text: $search,
+                    accessibilityIdentifier: "contacts.search"
+                )
                 Button {
                     isCreatingContact = true
                 } label: {
                     Image(systemName: "plus")
+                        .font(.title3.weight(.semibold))
+                        .frame(width: 40, height: 40)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Create contact")
                 .disabled(selectedCompanyID == nil)
             }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
+
+            Group {
+                if isLoading && contacts.isEmpty {
+                    ProgressView("Loading contacts…")
+                } else if let errorMessage, contacts.isEmpty {
+                    ContentUnavailableView {
+                        Label("Couldn’t load contacts", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(LocalizedStringKey(errorMessage))
+                    } actions: {
+                        Button("Try again") {
+                            Task { await loadContacts() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                } else if contacts.isEmpty && !isLoading {
+                    ContentUnavailableView.search(text: search)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(contacts) { contact in
+                                NavigationLink(value: contact.id) {
+                                    ContactRow(contact: contact)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if let errorMessage {
+                                Text(LocalizedStringKey(errorMessage))
+                                    .font(.footnote)
+                                    .foregroundStyle(.red)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    .refreshable { await loadContacts() }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .navigationTitle("Contacts")
+        .toolbar(.visible, for: .navigationBar)
+        .navigationBarBackButtonHidden(embeddedInNavigationStack)
+        .toolbar {
             if let selectedCompany {
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 6) {
