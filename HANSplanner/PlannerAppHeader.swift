@@ -143,6 +143,17 @@ struct PlannerHeaderIconMenu<Content: View>: View {
 struct PlannerInlineSearchField: View {
     let prompt: LocalizedStringKey
     @Binding var text: String
+    let accessibilityIdentifier: String
+
+    init(
+        prompt: LocalizedStringKey,
+        text: Binding<String>,
+        accessibilityIdentifier: String = "fileLibrary.search"
+    ) {
+        self.prompt = prompt
+        self._text = text
+        self.accessibilityIdentifier = accessibilityIdentifier
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -151,7 +162,7 @@ struct PlannerInlineSearchField: View {
             TextField(prompt, text: $text)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .accessibilityIdentifier("fileLibrary.search")
+                .accessibilityIdentifier(accessibilityIdentifier)
             if !text.isEmpty {
                 Button {
                     text = ""

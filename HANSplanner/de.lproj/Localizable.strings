@@ -542,6 +542,7 @@
 "Upload canceled." = "Upload abgebrochen.";
 "Temporary upload data could not be removed from the server." = "Temporäre Upload-Daten konnten nicht vom Server entfernt werden.";
 "Search files and folders" = "Dateien und Ordner suchen";
+"Search relations" = "Beziehungen suchen";
 "Refresh files" = "Dateien aktualisieren";
 "Loading files…" = "Dateien werden geladen…";
 "Couldn’t load files" = "Dateien konnten nicht geladen werden";

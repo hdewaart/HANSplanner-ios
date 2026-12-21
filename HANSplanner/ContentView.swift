@@ -26,6 +26,7 @@ struct ContentView: View {
     @State private var isAuthenticatingBiometric = false
     @State private var biometricUnlockError: String?
     @State private var selectedTab = "calendar"
+    @State private var previousTab = "calendar"
 
     init() {
         let arguments = ProcessInfo.processInfo.arguments
@@ -78,7 +79,8 @@ struct ContentView: View {
                             sortByOverride: fileLibraryTableSortBy,
                             sortDirectionOverride: fileLibrarySortDirection,
                             foldersOrderOverride: fileLibraryFoldersOrder,
-                            onSelectTab: { selectedTab = $0 }
+                            onSelectTab: { selectedTab = $0 },
+                            onBack: { selectedTab = previousTab }
                         )
                         .tabItem {
                             Label("File Library", systemImage: "doc.text")
@@ -97,7 +99,11 @@ struct ContentView: View {
                         }
                         .tag("projects")
 
-                        RelationsView(session: session, onSelectTab: { selectedTab = $0 })
+                        RelationsView(
+                            session: session,
+                            onSelectTab: { selectedTab = $0 },
+                            onBack: { selectedTab = previousTab }
+                        )
                             .tabItem {
                                 Label("Relations", systemImage: "person.2")
                             }
@@ -143,6 +149,9 @@ struct ContentView: View {
                     biometricUnlocked = true
                 }
             }
+        }
+        .onChange(of: selectedTab) { oldValue, _ in
+            previousTab = oldValue
         }
         .environment(\.locale, PlannerApplicationLanguage.locale(forPreference: applicationLanguage))
         .environment(

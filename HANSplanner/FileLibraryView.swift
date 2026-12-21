@@ -339,6 +339,7 @@ struct FileLibraryView: View {
     let sortDirectionOverride: String
     let foldersOrderOverride: String
     var onSelectTab: (String) -> Void = { _ in }
+    var onBack: () -> Void = {}
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
@@ -528,17 +529,6 @@ struct FileLibraryView: View {
         .interactiveDismissDisabled(isRenamingFolder)
     }
 
-    private var fileLibraryMoreMenu: some View {
-        PlannerHeaderIconMenu(
-            systemName: "ellipsis.vertical",
-            accessibilityLabel: "More actions"
-        ) {
-            Button("Recently Deleted", systemImage: "trash") {
-                isRecentlyDeletedPresented = true
-            }
-        }
-    }
-
     private var sortingPreferencesID: String {
         "\(sortOverride):\(sortByOverride):\(sortDirectionOverride):\(foldersOrderOverride)"
     }
@@ -562,6 +552,32 @@ struct FileLibraryView: View {
                             userName: session.user?.name ?? "HANSplanner",
                             onSelectTab: onSelectTab
                         ) {
+                            EmptyView()
+                        }
+                        HStack(spacing: 4) {
+                            Button {
+                                if let currentFolder {
+                                    folderID = currentFolder.parentID
+                                    page = 1
+                                } else {
+                                    onBack()
+                                }
+                            } label: {
+                                Image(systemName: "arrow.left")
+                                    .font(.title3)
+                                    .frame(width: 40, height: 48)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Back")
+                            .disabled(folderID != nil && currentFolder == nil)
+
+                            PlannerInlineSearchField(
+                                prompt: "Search files and folders",
+                                text: $search
+                            )
+                            .frame(maxWidth: .infinity)
+
                             PlannerHeaderIconMenu(
                                 systemName: "plus",
                                 accessibilityLabel: "Add"
@@ -581,20 +597,13 @@ struct FileLibraryView: View {
                                     folderCreateError = nil
                                     isCreateFolderPresented = true
                                 }
-                            }
-                            if folderID != nil {
-                                fileLibraryMoreMenu
+                                Button("Recently Deleted", systemImage: "trash") {
+                                    isRecentlyDeletedPresented = true
+                                }
                             }
                         }
-                        if folderID == nil {
-                            HStack(spacing: 4) {
-                                PlannerInlineSearchField(prompt: "Search files and folders", text: $search)
-                                    .frame(maxWidth: .infinity)
-                                fileLibraryMoreMenu
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
                     }
                     .background(PlannerPalette.background(for: colorScheme))
                 }
@@ -945,17 +954,6 @@ struct FileLibraryView: View {
                                 .map { (id: nil, name: $0) }
                             : folderBreadcrumbs.dropLast().map { (id: $0.id, name: $0.name) }
                         HStack(spacing: 8) {
-                            Button {
-                                folderID = currentFolder.parentID
-                                page = 1
-                            } label: {
-                                Image(systemName: "chevron.left")
-                                    .font(.headline)
-                                    .frame(width: 36, height: 36)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Back")
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 4) {
                                     Button("All files") {

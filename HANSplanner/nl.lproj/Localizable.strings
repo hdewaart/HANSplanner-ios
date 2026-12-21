@@ -542,6 +542,7 @@
 "Upload canceled." = "Upload geannuleerd.";
 "Temporary upload data could not be removed from the server." = "Tijdelijke uploaddata kon niet van de server worden verwijderd.";
 "Search files and folders" = "Bestanden en mappen zoeken";
+"Search relations" = "Relaties zoeken";
 "Refresh files" = "Bestanden vernieuwen";
 "Loading files…" = "Bestanden laden…";
 "Couldn’t load files" = "Bestanden konden niet worden geladen";

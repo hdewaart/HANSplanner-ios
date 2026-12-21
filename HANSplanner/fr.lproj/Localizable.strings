@@ -542,6 +542,7 @@
 "Upload canceled." = "Téléversement annulé.";
 "Temporary upload data could not be removed from the server." = "Impossible de supprimer les données temporaires du téléversement sur le serveur.";
 "Search files and folders" = "Rechercher des fichiers et des dossiers";
+"Search relations" = "Rechercher des relations";
 "Refresh files" = "Actualiser les fichiers";
 "Loading files…" = "Chargement des fichiers…";
 "Couldn’t load files" = "Impossible de charger les fichiers";

@@ -542,6 +542,7 @@
 "Upload canceled." = "Subida cancelada.";
 "Temporary upload data could not be removed from the server." = "No se pudieron eliminar del servidor los datos temporales de la subida.";
 "Search files and folders" = "Buscar archivos y carpetas";
+"Search relations" = "Buscar relaciones";
 "Refresh files" = "Actualizar archivos";
 "Loading files…" = "Cargando archivos…";
 "Couldn’t load files" = "No se pudieron cargar los archivos";
