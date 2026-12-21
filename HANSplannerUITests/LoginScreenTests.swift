@@ -589,14 +589,16 @@ final class LoginScreenTests: XCTestCase {
         let clientsLink = app.buttons["relations.clients"]
         XCTAssertTrue(clientsLink.waitForExistence(timeout: 5))
         clientsLink.tap()
-        XCTAssertTrue(app.navigationBars["Clients"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Clients"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["appHeader.back"].exists)
         attachScreenshot(named: "HANSplanner Clients screen")
         app.buttons["clients.back"].tap()
 
         let contactsLink = app.buttons["relations.contacts"]
         XCTAssertTrue(contactsLink.waitForExistence(timeout: 5))
         contactsLink.tap()
-        XCTAssertTrue(app.navigationBars["Contacts"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Contacts"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["appHeader.back"].exists)
         attachScreenshot(named: "HANSplanner Contacts screen")
 
         calendarTab.tap()

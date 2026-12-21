@@ -230,6 +230,8 @@ private struct FileLibraryMediaPlayer: View {
     @State private var isMuted = false
     @State private var volume: Float = 1
     @State private var timeFormat = "standard"
+    @State private var selectedQuality: String?
+    @State private var qualitySwitchTask: Task<Void, Never>?
     @State private var loopObserver: NSObjectProtocol?
     @State private var presentationSizeObserver: AnyCancellable?
     @State private var videoAspectRatio: CGFloat = 16 / 9
@@ -282,6 +284,7 @@ private struct FileLibraryMediaPlayer: View {
         }
         .onDisappear {
             if !isFullscreenPresented {
+                qualitySwitchTask?.cancel()
                 player?.pause()
                 if let loopObserver {
                     NotificationCenter.default.removeObserver(loopObserver)
@@ -305,6 +308,25 @@ private struct FileLibraryMediaPlayer: View {
         } ?? timelinePreviewTrack.first {
             seekPosition <= $0.endSeconds
         } ?? timelinePreviewTrack.last
+    }
+
+    private var qualitySources: [PlannerMediaLibraryPreviewSource] {
+        request.previewSources.filter {
+            !$0.quality.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    private func qualityPreviewURL(_ quality: String?) -> URL {
+        guard let quality,
+              var components = URLComponents(url: request.url, resolvingAgainstBaseURL: false)
+        else {
+            return request.url
+        }
+        var queryItems = components.queryItems ?? []
+        queryItems.removeAll { $0.name == "quality" }
+        queryItems.append(URLQueryItem(name: "quality", value: quality))
+        components.queryItems = queryItems
+        return components.url ?? request.url
     }
 
     private func loadTimelinePreviewTrack() async {
@@ -681,12 +703,43 @@ private struct FileLibraryMediaPlayer: View {
                     Spacer(minLength: 0)
 
                     HStack(spacing: 0) {
+                        if qualitySources.count > 1 {
+                            Menu {
+                                ForEach(qualitySources) { source in
+                                    Button {
+                                        qualitySwitchTask?.cancel()
+                                        qualitySwitchTask = Task {
+                                            await switchQuality(source, on: player)
+                                        }
+                                    } label: {
+                                        if source.quality == selectedQuality {
+                                            Label(source.menuLabel, systemImage: "checkmark")
+                                        } else {
+                                            Text(source.menuLabel)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                Text(
+                                    qualitySources.first {
+                                        $0.quality == selectedQuality
+                                    }?.controlLabel ?? qualitySources[0].controlLabel
+                                )
+                                .font(.caption2)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                                .frame(width: 44, height: 28)
+                            }
+                            .accessibilityLabel(LocalizedStringKey("Video quality"))
+                        }
+
                         Button {
                             isFullscreenPresented = true
                         } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                                 .font(.system(size: 13, weight: .medium))
-                                .frame(width: 28, height: 28)
+                                .frame(width: 24, height: 28)
                         }
                         .accessibilityLabel(LocalizedStringKey("Full screen"))
 
@@ -702,7 +755,7 @@ private struct FileLibraryMediaPlayer: View {
                             .foregroundStyle(.white.opacity(0.85))
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
-                            .frame(minWidth: 76)
+                            .frame(minWidth: 74)
                         }
                         .accessibilityLabel(LocalizedStringKey("Time format"))
                     }
@@ -783,8 +836,9 @@ private struct FileLibraryMediaPlayer: View {
         presentationSizeObserver?.cancel()
         presentationSizeObserver = nil
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        selectedQuality = qualitySources.first?.quality
         let asset = AVURLAsset(
-            url: request.url,
+            url: qualityPreviewURL(selectedQuality),
             options: ["AVURLAssetHTTPHeaderFieldsKey": request.headers]
         )
         let item = AVPlayerItem(asset: asset)
@@ -793,6 +847,62 @@ private struct FileLibraryMediaPlayer: View {
         newPlayer.volume = volume
         newPlayer.isMuted = isMuted
         player = newPlayer
+        configurePlaybackItem(item, on: newPlayer)
+        for await status in item.publisher(for: \.status).values {
+            if status == .failed {
+                playbackFailed = true
+                return
+            }
+            if status == .readyToPlay {
+                return
+            }
+        }
+    }
+
+    @MainActor
+    private func switchQuality(
+        _ source: PlannerMediaLibraryPreviewSource,
+        on player: AVPlayer
+    ) async {
+        guard source.quality != selectedQuality else { return }
+        let currentSeconds = player.currentTime().seconds
+        let resumePlayback = player.rate != 0
+        let resumeTime = CMTime(
+            seconds: currentSeconds.isFinite ? max(currentSeconds, 0) : 0,
+            preferredTimescale: 600
+        )
+        let asset = AVURLAsset(
+            url: qualityPreviewURL(source.quality),
+            options: ["AVURLAssetHTTPHeaderFieldsKey": request.headers]
+        )
+        let item = AVPlayerItem(asset: asset)
+        player.pause()
+        player.replaceCurrentItem(with: item)
+        player.defaultRate = playbackRate
+        selectedQuality = source.quality
+        playbackFailed = false
+        configurePlaybackItem(item, on: player)
+        for await status in item.publisher(for: \.status).values {
+            guard !Task.isCancelled else { return }
+            if status == .failed {
+                playbackFailed = true
+                return
+            }
+            if status == .readyToPlay {
+                let rate = playbackRate
+                player.seek(to: resumeTime, toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+                    if finished && resumePlayback {
+                        player.playImmediately(atRate: rate)
+                    }
+                }
+                return
+            }
+        }
+    }
+
+    @MainActor
+    private func configurePlaybackItem(_ item: AVPlayerItem, on player: AVPlayer) {
+        presentationSizeObserver?.cancel()
         presentationSizeObserver = item.publisher(
             for: \.presentationSize,
             options: [.initial, .new]
@@ -812,21 +922,12 @@ private struct FileLibraryMediaPlayer: View {
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
-        ) { [weak newPlayer] _ in
-            guard self.isLooping, let newPlayer else { return }
-            newPlayer.seek(to: .zero) { _ in
+        ) { [weak player] _ in
+            guard self.isLooping, let player else { return }
+            player.seek(to: .zero) { _ in
                 if self.isLooping {
-                    newPlayer.play()
+                    player.play()
                 }
-            }
-        }
-        for await status in item.publisher(for: \.status).values {
-            if status == .failed {
-                playbackFailed = true
-                return
-            }
-            if status == .readyToPlay {
-                return
             }
         }
     }

@@ -614,6 +614,7 @@
 "Could not download file" = "Datei konnte nicht heruntergeladen werden";
 "The file could not be deleted." = "Die Datei konnte nicht gelöscht werden.";
 "Playback speed" = "Wiedergabegeschwindigkeit";
+"Video quality" = "Videoqualität";
 "Playback position" = "Wiedergabeposition";
 "Play" = "Wiedergabe";
 "Pause" = "Pause";

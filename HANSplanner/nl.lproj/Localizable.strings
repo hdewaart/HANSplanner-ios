@@ -614,6 +614,7 @@
 "Could not download file" = "Bestand kon niet worden gedownload";
 "The file could not be deleted." = "Het bestand kon niet worden verwijderd.";
 "Playback speed" = "Afspeelsnelheid";
+"Video quality" = "Videokwaliteit";
 "Playback position" = "Afspeelpositie";
 "Play" = "Afspelen";
 "Pause" = "Pauzeren";

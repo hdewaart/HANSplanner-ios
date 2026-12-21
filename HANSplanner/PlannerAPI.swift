@@ -465,6 +465,36 @@ struct PlannerMediaLibraryPreviewRequest {
     let url: URL
     let headers: [String: String]
     let timelinePreviewURL: URL
+    let previewSources: [PlannerMediaLibraryPreviewSource]
+}
+
+struct PlannerMediaLibraryPreviewSource: Decodable, Equatable, Identifiable {
+    let quality: String
+    let label: String?
+    let height: Int?
+    let mimeType: String?
+
+    var id: String { quality }
+
+    var menuLabel: String {
+        guard let label else { return quality }
+        let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedLabel.isEmpty ? quality : trimmedLabel
+    }
+
+    var controlLabel: String {
+        if let height, height > 0 {
+            return "\(height)p"
+        }
+        return menuLabel
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case quality
+        case label
+        case height
+        case mimeType = "mime_type"
+    }
 }
 
 struct PlannerMediaLibraryTimelinePreviewCue: Equatable {
@@ -586,6 +616,7 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
     let tags: [String]
     let fileInformation: [PlannerMediaLibraryInfoRow]
     let derivatives: [PlannerMediaLibraryDerivative]
+    let previewSources: [PlannerMediaLibraryPreviewSource]
 
     var title: String {
         [displayTitle, filename, originalFilename]
@@ -642,6 +673,7 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
         case comment
         case tags
         case fileInformation = "file_information"
+        case previewSources = "preview_sources"
     }
 
     init(from decoder: Decoder) throws {
@@ -707,6 +739,10 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
         )
         fileInformation = information?.rows ?? []
         derivatives = information?.derivatives ?? []
+        previewSources = try container.decodeIfPresent(
+            [PlannerMediaLibraryPreviewSource].self,
+            forKey: .previewSources
+        ) ?? []
     }
 }
 
@@ -4311,7 +4347,8 @@ struct PlannerAPI {
     func mediaLibraryPreviewRequest(
         session: PlannerSession,
         companyID: Int,
-        itemID: Int
+        itemID: Int,
+        previewSources: [PlannerMediaLibraryPreviewSource] = []
     ) throws -> PlannerMediaLibraryPreviewRequest {
         let request = try authenticatedMediaLibraryRequest(
             path: "api/v1/media-library/\(itemID)/preview",
@@ -4334,7 +4371,8 @@ struct PlannerAPI {
         return PlannerMediaLibraryPreviewRequest(
             url: url,
             headers: request.allHTTPHeaderFields ?? [:],
-            timelinePreviewURL: timelinePreviewURL
+            timelinePreviewURL: timelinePreviewURL,
+            previewSources: previewSources
         )
     }
 

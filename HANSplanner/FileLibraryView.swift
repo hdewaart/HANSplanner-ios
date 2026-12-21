@@ -4231,10 +4231,15 @@ private struct FileLibraryDetailsView: View {
             case .none:
                 return
             case .media:
+                let previewSources = (
+                    loadedFile.mediaType?.lowercased() == "video"
+                        || loadedFile.mimeType?.lowercased().hasPrefix("video/") == true
+                ) ? loadedFile.previewSources : []
                 mediaPreviewRequest = try api.mediaLibraryPreviewRequest(
                     session: session,
                     companyID: companyID,
-                    itemID: itemID
+                    itemID: itemID,
+                    previewSources: previewSources
                 )
                 return
             case .image, .document:
