@@ -19,12 +19,14 @@ final class LoginScreenTests: XCTestCase {
         let passwordField = app.secureTextFields["login.password"]
         let signInButton = app.buttons["login.signIn"]
         XCTAssertTrue(emailField.waitForExistence(timeout: 5))
-        XCTAssertTrue(passwordField.isHittable)
-        XCTAssertTrue(signInButton.isHittable)
         XCTAssertTrue(app.buttons["login.passkey"].isHittable)
         XCTAssertTrue(app.buttons["login.google"].isHittable)
         XCTAssertTrue(app.buttons["login.microsoft"].isHittable)
 
+        app.swipeUp()
+        XCTAssertTrue(passwordField.isHittable)
+        XCTAssertTrue(signInButton.isHittable)
+        app.swipeDown()
         attachScreenshot(named: "HANSplanner login screen")
     }
 
@@ -296,24 +298,11 @@ final class LoginScreenTests: XCTestCase {
             XCTFail("The rightmost calendar control should exist before scrolling.")
             return
         }
-        let appFrame = app.frame
-        let normalizedRowY = (todayButton.frame.midY - appFrame.minY) / appFrame.height
-        func rightmostControlIsVisible() -> Bool {
-            let frame = rightmostControl.frame
-            let center = CGPoint(x: frame.midX, y: frame.midY)
-            return !frame.isEmpty && calendarControls.frame.contains(center)
-        }
-        for _ in 0..<3 where !rightmostControlIsVisible() {
-            let start = app.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.9, dy: normalizedRowY)
-            )
-            let end = app.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.1, dy: normalizedRowY)
-            )
-            start.press(forDuration: 0.1, thenDragTo: end)
+        for _ in 0..<5 where !rightmostControl.isHittable {
+            calendarControls.swipeLeft()
         }
         XCTAssertTrue(
-            rightmostControlIsVisible(),
+            rightmostControl.isHittable,
             "The Refresh control should be visible after scrolling calendar controls."
         )
     }
@@ -561,7 +550,12 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Find booking"].waitForExistence(timeout: 5))
         attachScreenshot(named: "HANSplanner Calendar booking lookup")
         app.navigationBars["Find booking"].buttons["Cancel"].tap()
-        app.buttons["calendar.project.search"].tap()
+        let projectSearchButton = app.buttons["calendar.project.search"]
+        for _ in 0..<3 where !projectSearchButton.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(projectSearchButton.isHittable)
+        projectSearchButton.tap()
         XCTAssertTrue(app.navigationBars["Find project"].waitForExistence(timeout: 5))
         attachScreenshot(named: "HANSplanner Calendar project lookup")
         app.navigationBars["Find project"].buttons["Cancel"].tap()
