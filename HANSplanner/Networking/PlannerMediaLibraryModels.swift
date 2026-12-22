@@ -781,15 +781,15 @@ struct PlannerMediaLibraryComment: Decodable, Identifiable {
     }
 }
 
-private struct PlannerMediaLibraryCommentsEnvelope: Decodable {
+struct PlannerMediaLibraryCommentsEnvelope: Decodable {
     let comments: [PlannerMediaLibraryComment]
 }
 
-private struct PlannerMediaLibraryCommentEnvelope: Decodable {
+struct PlannerMediaLibraryCommentEnvelope: Decodable {
     let comment: PlannerMediaLibraryComment
 }
 
-private struct PlannerMediaLibraryVersionsEnvelope: Decodable {
+struct PlannerMediaLibraryVersionsEnvelope: Decodable {
     let versions: [PlannerMediaLibraryVersion]
 }
 
