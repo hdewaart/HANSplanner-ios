@@ -541,14 +541,28 @@ struct FileLibraryView: View {
     }
 
     private var libraryScreen: some View {
-            libraryContent
+            Group {
+                if isRecentlyDeletedPresented {
+                    FileLibraryRecentlyDeletedView(
+                        session: session,
+                        companyID: companyID,
+                        onBack: { isRecentlyDeletedPresented = false },
+                        onRestored: {
+                            page = 1
+                            refreshID += 1
+                        }
+                    )
+                } else {
+                    libraryContent
+                }
+            }
                 .safeAreaInset(edge: .bottom) {
-                    if isSelectingItems {
+                    if isSelectingItems && !isRecentlyDeletedPresented {
                         fileSelectionBar
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if !isSelectingItems {
+                    if !isSelectingItems && !isRecentlyDeletedPresented {
                         Menu {
                             Button("Upload files", systemImage: "doc") {
                                 uploadPickerFoldersOnly = false
@@ -593,43 +607,45 @@ struct FileLibraryView: View {
                                 EmptyView()
                             }
                         }
-                        HStack {
-                            if folderID != nil {
-                                Button {
-                                    if let currentFolder {
-                                        folderID = currentFolder.parentID
-                                        page = 1
+                        if !isRecentlyDeletedPresented {
+                            HStack {
+                                if folderID != nil {
+                                    Button {
+                                        if let currentFolder {
+                                            folderID = currentFolder.parentID
+                                            page = 1
+                                        }
+                                    } label: {
+                                        Image(systemName: "arrow.left")
+                                            .font(.title3)
+                                            .frame(width: 40, height: 48)
+                                            .contentShape(Rectangle())
                                     }
-                                } label: {
-                                    Image(systemName: "arrow.left")
-                                        .font(.title3)
-                                        .frame(width: 40, height: 48)
-                                        .contentShape(Rectangle())
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Back")
+                                    .disabled(currentFolder == nil)
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Back")
-                                .disabled(currentFolder == nil)
-                            }
 
-                            PlannerInlineSearchField(
-                                prompt: "Search files and folders",
-                                text: $search
-                            )
-                            .frame(minWidth: 0, maxWidth: .infinity)
+                                PlannerInlineSearchField(
+                                    prompt: "Search files and folders",
+                                    text: $search
+                                )
+                                .frame(minWidth: 0, maxWidth: .infinity)
 
-                            PlannerHeaderIconMenu(
-                                systemName: "ellipsis.vertical",
-                                accessibilityLabel: "More actions"
-                            ) {
-                                Button("Recently Deleted", systemImage: "trash") {
-                                    isRecentlyDeletedPresented = true
+                                PlannerHeaderIconMenu(
+                                    systemName: "ellipsis.vertical",
+                                    accessibilityLabel: "More actions"
+                                ) {
+                                    Button("Recently Deleted", systemImage: "trash") {
+                                        isRecentlyDeletedPresented = true
+                                    }
                                 }
+                                .layoutPriority(1)
+                                .accessibilityIdentifier("fileLibrary.moreActions")
                             }
-                            .layoutPriority(1)
-                            .accessibilityIdentifier("fileLibrary.moreActions")
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
                     }
                     .background(PlannerPalette.background(for: colorScheme))
                 }
@@ -715,19 +731,6 @@ struct FileLibraryView: View {
                     folderExportToastView
                 }
                 .animation(.easeInOut(duration: 0.2), value: folderExportToast)
-                .sheet(isPresented: $isRecentlyDeletedPresented) {
-                    NavigationStack {
-                        FileLibraryRecentlyDeletedView(
-                            session: session,
-                            companyID: companyID,
-                            onRestored: {
-                                page = 1
-                                refreshID += 1
-                            }
-                        )
-                    }
-                    .presentationDetents([.large])
-                }
                 .sheet(isPresented: $isUploadProgressPresented) {
                     NavigationStack {
                         VStack(alignment: .leading, spacing: 16) {

@@ -168,10 +168,18 @@ final class LoginScreenTests: XCTestCase {
         let recentlyDeletedAction = app.buttons["Recently Deleted"]
         XCTAssertTrue(recentlyDeletedAction.waitForExistence(timeout: 5))
         recentlyDeletedAction.tap()
-        XCTAssertTrue(app.navigationBars["Recently Deleted"].waitForExistence(timeout: 5))
-        let doneButton = app.buttons["Done"]
-        XCTAssertTrue(doneButton.exists)
-        doneButton.tap()
+        XCTAssertTrue(app.staticTexts["fileLibrary.recentlyDeleted.title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["fileLibrary.recentlyDeleted.refresh"].isHittable)
+        let recentlyDeletedLoaded = app.staticTexts["fileLibrary.recentlyDeleted.loaded"]
+        XCTAssertTrue(recentlyDeletedLoaded.waitForExistence(timeout: 90))
+        XCTAssertFalse(
+            app.staticTexts["fileLibrary.recentlyDeleted.loadError"].exists,
+            "Recently Deleted should load successfully before capturing its screenshot."
+        )
+        attachScreenshot(named: "HANSplanner File Library Recently Deleted")
+        let backButton = app.buttons["fileLibrary.recentlyDeleted.back"]
+        XCTAssertTrue(backButton.isHittable)
+        backButton.tap()
         attachScreenshot(named: "HANSplanner File Library before search")
 
         let firstFileTitle = app.staticTexts["fileLibrary.fileTitle"].firstMatch

@@ -3,14 +3,16 @@ import SwiftUI
 struct FileLibraryRecentlyDeletedView: View {
     let session: PlannerSession
     let companyID: Int?
+    let onBack: () -> Void
     let onRestored: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var folders: [PlannerMediaLibraryDeletedFolder] = []
     @State private var files: [PlannerMediaLibraryDeletedItem] = []
     @State private var nextPageURL: String?
     @State private var currentPage = 1
     @State private var isLoading = false
+    @State private var hasLoaded = false
     @State private var loadError: String?
     @State private var actionError: String?
     @State private var restoringFolderID: Int?
@@ -21,15 +23,53 @@ struct FileLibraryRecentlyDeletedView: View {
     private let api = PlannerAPI()
 
     var body: some View {
-        List {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button(action: onBack) {
+                    Image(systemName: "arrow.left")
+                        .font(.title3)
+                        .frame(width: 40, height: 48)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier("fileLibrary.recentlyDeleted.back")
+
+                Text("Recently Deleted")
+                    .font(.title3.weight(.semibold))
+                    .lineLimit(1)
+                    .accessibilityIdentifier("fileLibrary.recentlyDeleted.title")
+
+                Spacer(minLength: 8)
+
+                Button {
+                    Task { await loadPage(1) }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.title3)
+                        .frame(width: 40, height: 48)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Refresh recently deleted")
+                .accessibilityIdentifier("fileLibrary.recentlyDeleted.refresh")
+            }
+            .padding(.horizontal, 8)
+
+            List {
             Section {
                 Text("Deleted files are kept for 30 days, then permanently deleted.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .accessibilityIdentifier(
+                        hasLoaded
+                            ? "fileLibrary.recentlyDeleted.loaded"
+                            : "fileLibrary.recentlyDeleted.loading"
+                    )
             }
 
-            Section("Folders") {
-                if folders.isEmpty && !isLoading && loadError == nil {
+            Section {
+                if folders.isEmpty && hasLoaded && loadError == nil {
                     ContentUnavailableView("No deleted folders", systemImage: "folder")
                 }
                 ForEach(folders) { folder in
@@ -56,6 +96,8 @@ struct FileLibraryRecentlyDeletedView: View {
                             Button(restoringFolderID == folder.id ? "Restoring…" : "Restore") {
                                 Task { await restore(folder) }
                             }
+                            .buttonStyle(.borderedProminent)
+                            .tint(PlannerPalette.primary)
                             .disabled(isActionInProgress)
                             Button("Delete permanently", role: .destructive) {
                                 pendingPermanentDelete = FileLibraryPermanentDeleteTarget(
@@ -65,15 +107,20 @@ struct FileLibraryRecentlyDeletedView: View {
                                 )
                                 actionError = nil
                             }
+                            .buttonStyle(.plain)
                             .disabled(isActionInProgress)
                         }
                     }
                     .padding(.vertical, 4)
+                    .listRowBackground(PlannerPalette.surface(for: colorScheme))
                 }
+            } header: {
+                Text("Folders")
+                    .foregroundStyle(PlannerPalette.primary)
             }
 
-            Section("Files") {
-                if files.isEmpty && !isLoading && loadError == nil {
+            Section {
+                if files.isEmpty && hasLoaded && loadError == nil {
                     ContentUnavailableView("No deleted files", systemImage: "doc")
                 }
                 ForEach(files) { file in
@@ -96,6 +143,8 @@ struct FileLibraryRecentlyDeletedView: View {
                             Button(restoringFileID == file.id ? "Restoring…" : "Restore") {
                                 Task { await restore(file) }
                             }
+                            .buttonStyle(.borderedProminent)
+                            .tint(PlannerPalette.primary)
                             .disabled(isActionInProgress || file.isProtected)
                             if !file.isProtected {
                                 Button("Delete permanently", role: .destructive) {
@@ -106,12 +155,17 @@ struct FileLibraryRecentlyDeletedView: View {
                                     )
                                     actionError = nil
                                 }
+                                .buttonStyle(.plain)
                                 .disabled(isActionInProgress)
                             }
                         }
                     }
                     .padding(.vertical, 4)
+                    .listRowBackground(PlannerPalette.surface(for: colorScheme))
                 }
+            } header: {
+                Text("Files")
+                    .foregroundStyle(PlannerPalette.primary)
             }
 
             if let actionError {
@@ -124,6 +178,7 @@ struct FileLibraryRecentlyDeletedView: View {
                 Section {
                     Text(verbatim: loadError)
                         .foregroundStyle(.red)
+                        .accessibilityIdentifier("fileLibrary.recentlyDeleted.loadError")
                     Button("Try again") {
                         Task { await loadPage(1) }
                     }
@@ -142,20 +197,16 @@ struct FileLibraryRecentlyDeletedView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-        }
-        .navigationTitle("Recently Deleted")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Done") { dismiss() }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(PlannerPalette.background(for: colorScheme))
+            .refreshable {
+                await loadPage(1)
             }
         }
-        .task {
-            await loadPage(1)
-        }
-        .refreshable {
-            await loadPage(1)
-        }
+        .background(PlannerPalette.background(for: colorScheme))
+        .task { await loadPage(1) }
         .confirmationDialog(
             "Delete permanently?",
             isPresented: Binding(
@@ -199,6 +250,7 @@ struct FileLibraryRecentlyDeletedView: View {
                 localized: "The recently deleted items could not be loaded.",
                 locale: PlannerApplicationLanguage.currentLocale
             )
+            hasLoaded = true
             return
         }
 
@@ -209,7 +261,10 @@ struct FileLibraryRecentlyDeletedView: View {
             loadError = nil
         }
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            hasLoaded = true
+        }
         do {
             let response = try await api.getRecentlyDeletedMediaLibraryPage(
                 session: session,

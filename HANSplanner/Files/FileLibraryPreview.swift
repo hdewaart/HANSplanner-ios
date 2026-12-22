@@ -291,7 +291,9 @@ private struct FileLibraryMediaPlayer: View {
         }
         .fullScreenCover(isPresented: $isFullscreenPresented) {
             if let player {
-                FileLibraryFullscreenMediaPlayer(player: player)
+                FileLibraryFullscreenMediaPlayer(player: player) {
+                    playbackControls(player, isFullscreen: true)
+                }
             }
         }
     }
@@ -487,7 +489,7 @@ private struct FileLibraryMediaPlayer: View {
         return CGFloat(min(max(position / duration, 0), 1))
     }
 
-    private func playbackControls(_ player: AVPlayer) -> some View {
+    private func playbackControls(_ player: AVPlayer, isFullscreen: Bool = false) -> some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             let duration = playbackDuration(player)
             let position = isSeeking ? seekPosition : playbackPosition(player)
@@ -730,13 +732,19 @@ private struct FileLibraryMediaPlayer: View {
                         }
 
                         Button {
-                            isFullscreenPresented = true
+                            isFullscreenPresented = !isFullscreen
                         } label: {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            Image(
+                                systemName: isFullscreen
+                                    ? "xmark"
+                                    : "arrow.up.left.and.arrow.down.right"
+                            )
                                 .font(.system(size: 13, weight: .medium))
                                 .frame(width: 24, height: 28)
                         }
-                        .accessibilityLabel(LocalizedStringKey("Full screen"))
+                        .accessibilityLabel(
+                            LocalizedStringKey(isFullscreen ? "Close" : "Full screen")
+                        )
 
                         Menu {
                             Button("Standard") { timeFormat = "standard" }
@@ -767,7 +775,7 @@ private struct FileLibraryMediaPlayer: View {
                     .frame(height: 28)
             }
             .padding(.vertical, 2)
-            .background(Color.black)
+            .background(isFullscreen ? Color.clear : Color.black)
             }
         }
     }
@@ -936,25 +944,29 @@ private final class FileLibraryPlayerLayerView: UIView {
     }
 }
 
-private struct FileLibraryFullscreenMediaPlayer: View {
+private struct FileLibraryFullscreenMediaPlayer<Controls: View>: View {
     let player: AVPlayer
-
-    @Environment(\.dismiss) private var dismiss
+    @ViewBuilder let controls: () -> Controls
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        ZStack {
             Color.black.ignoresSafeArea()
-            VideoPlayer(player: player)
+            FileLibraryPlayerSurface(player: player)
                 .ignoresSafeArea()
-            Button(action: { dismiss() }) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(Color.black.opacity(0.55), in: Circle())
+            VStack(spacing: 0) {
+                Spacer()
+                controls()
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background {
+                        LinearGradient(
+                            colors: [.clear, .black.opacity(0.72)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
             }
-            .padding(16)
-            .accessibilityLabel(LocalizedStringKey("Close"))
         }
         .preferredColorScheme(.dark)
     }
