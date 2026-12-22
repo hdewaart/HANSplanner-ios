@@ -164,6 +164,14 @@ final class LoginScreenTests: XCTestCase {
         let moreActionsMenu = app.descendants(matching: .any)["fileLibrary.moreActions"]
         XCTAssertTrue(moreActionsMenu.waitForExistence(timeout: 5))
         XCTAssertTrue(moreActionsMenu.isHittable)
+        moreActionsMenu.tap()
+        let recentlyDeletedAction = app.buttons["Recently Deleted"]
+        XCTAssertTrue(recentlyDeletedAction.waitForExistence(timeout: 5))
+        recentlyDeletedAction.tap()
+        XCTAssertTrue(app.navigationBars["Recently Deleted"].waitForExistence(timeout: 5))
+        let doneButton = app.buttons["Done"]
+        XCTAssertTrue(doneButton.exists)
+        doneButton.tap()
         attachScreenshot(named: "HANSplanner File Library before search")
 
         let firstFileTitle = app.staticTexts["fileLibrary.fileTitle"].firstMatch

@@ -144,12 +144,15 @@ struct PlannerHeaderIconMenu<Content: View>: View {
         Menu {
             content()
         } label: {
-            Image(systemName: systemName)
-                .font(.title3)
-                .foregroundStyle(.primary)
+            VStack(spacing: 3) {
+                ForEach(0..<3) { _ in
+                    Circle()
+                        .fill(.primary)
+                        .frame(width: 3, height: 3)
+                }
+            }
                 .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
-                .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
         .fixedSize()
