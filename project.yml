@@ -17,12 +17,35 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hansplanner.ios
+        CODE_SIGN_ENTITLEMENTS: HANSplanner/HANSplanner.entitlements
+        # Set these in Xcode and add the client ID to Laravel's GOOGLE_MOBILE_CLIENT_IDS.
+        GOOGLE_IOS_CLIENT_ID: ""
+        GOOGLE_IOS_REVERSED_CLIENT_ID: ""
         INFOPLIST_KEY_CFBundleDisplayName: HANSplanner
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSFaceIDUsageDescription: HANSplanner uses Face ID to unlock your account.
-        GENERATE_INFOPLIST_FILE: YES
+        GENERATE_INFOPLIST_FILE: NO
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: HANSplanner/Info.plist
+      properties:
+        GOOGLE_IOS_CLIENT_ID: "$(GOOGLE_IOS_CLIENT_ID)"
+        GOOGLE_IOS_REVERSED_CLIENT_ID: "$(GOOGLE_IOS_REVERSED_CLIENT_ID)"
+        # Register msauth.com.hansplanner.ios://auth as the Microsoft iOS redirect URI.
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLSchemes:
+              - "$(GOOGLE_IOS_REVERSED_CLIENT_ID)"
+          - CFBundleTypeRole: Editor
+            CFBundleURLSchemes:
+              - msauth.com.hansplanner.ios
+    entitlements:
+      path: HANSplanner/HANSplanner.entitlements
+      properties:
+        com.apple.developer.associated-domains:
+          - webcredentials:hansplanner.com
+          - webcredentials:dev.hansplanner.com
 
   HANSplannerTests:
     type: bundle.unit-test

@@ -337,6 +337,8 @@ private struct LoginView: View {
     @State private var isLoading = false
     @State private var isRegistering = false
     @State private var errorMessage: String?
+    @State private var pendingSocialLogin: PendingSocialLogin?
+    @State private var pendingPasskeyLoginTicket: String?
     private let api = PlannerAPI()
 
     var body: some View {
@@ -360,6 +362,9 @@ private struct LoginView: View {
                             .font(.largeTitle.bold())
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
+                        if !needsTwoFactor {
+                            socialSignInButtons
+                        }
                         PlannerOutlinedTextField(
                             title: "Email",
                             text: $email,
@@ -382,6 +387,10 @@ private struct LoginView: View {
                             .font(.subheadline)
                             .accessibilityIdentifier("login.rememberSession")
                         if needsTwoFactor {
+                            Text("Two-factor authentication")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("login.twoFactorTitle")
                             Picker("Two-factor method", selection: $useRecoveryCode) {
                                 Text("Authenticator").tag(false)
                                 Text("Recovery code").tag(true)
@@ -413,11 +422,12 @@ private struct LoginView: View {
                             if isLoading {
                                 ProgressView().frame(maxWidth: .infinity)
                             } else {
-                                Text("Sign in").frame(maxWidth: .infinity)
+                                Text(needsTwoFactor ? "Verify" : "Sign in")
+                                    .frame(maxWidth: .infinity)
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(isLoading || email.isEmpty || password.isEmpty)
+                        .disabled(isLoading || !canSubmit)
                         .accessibilityIdentifier("login.signIn")
                         Button("Create an account") {
                             isRegistering = true
@@ -442,11 +452,191 @@ private struct LoginView: View {
         }
     }
 
+    private var canSubmit: Bool {
+        needsTwoFactor
+            ? !verificationCode.isEmpty
+            : !email.isEmpty && !password.isEmpty
+    }
+
+    private var socialSignInButtons: some View {
+        VStack(spacing: 10) {
+            Button("Continue with a passkey") {
+                startPasskeySignIn()
+            }
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("login.passkey")
+            .disabled(isLoading)
+
+            Button("Continue with Google") {
+                startSocialSignIn(provider: "google")
+            }
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("login.google")
+            .disabled(isLoading)
+
+            Button("Continue with Microsoft") {
+                startSocialSignIn(provider: "microsoft")
+            }
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("login.microsoft")
+            .disabled(isLoading)
+
+            HStack(spacing: 12) {
+                Rectangle()
+                    .fill(PlannerPalette.outline(for: colorScheme))
+                    .frame(height: 1)
+                Text("or")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Rectangle()
+                    .fill(PlannerPalette.outline(for: colorScheme))
+                    .frame(height: 1)
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func startSocialSignIn(provider: String) {
+        guard !isLoading else { return }
+        isLoading = true
+        errorMessage = nil
+        needsTwoFactor = false
+        verificationCode = ""
+        useRecoveryCode = false
+        pendingSocialLogin = nil
+        pendingPasskeyLoginTicket = nil
+        let socialSignIn = NativeSocialSignIn()
+        Task {
+            defer { isLoading = false }
+            do {
+                let challenge = try await api.createNativeOAuthChallenge(provider: provider)
+                let idToken = try await socialSignIn.idToken(
+                    for: provider,
+                    challenge: challenge
+                )
+                pendingSocialLogin = PendingSocialLogin(
+                    provider: provider,
+                    idToken: idToken,
+                    nonce: challenge.nonce
+                )
+                await completeSocialSignIn()
+            } catch {
+                errorMessage = loginErrorDescription(for: error)
+            }
+        }
+    }
+
+    private func startPasskeySignIn() {
+        guard !isLoading else { return }
+        isLoading = true
+        errorMessage = nil
+        needsTwoFactor = false
+        verificationCode = ""
+        useRecoveryCode = false
+        pendingSocialLogin = nil
+        pendingPasskeyLoginTicket = nil
+        let passkeySignIn = NativePasskeySignIn()
+        Task {
+            defer { isLoading = false }
+            do {
+                let options = try await api.createNativePasskeyLoginOptions()
+                let credentialJSON = try await passkeySignIn.assertion(for: options.options)
+                let session = try await api.loginWithPasskey(
+                    challengeID: options.challengeID,
+                    credentialJSON: credentialJSON
+                )
+                try onLogin(session)
+            } catch let error as PlannerAPIError {
+                if case let .passkeyTwoFactorRequired(_, loginTicket) = error {
+                    pendingPasskeyLoginTicket = loginTicket
+                    needsTwoFactor = true
+                    errorMessage = nil
+                } else {
+                    errorMessage = loginErrorDescription(for: error)
+                }
+            } catch {
+                errorMessage = loginErrorDescription(for: error)
+            }
+        }
+    }
+
+    private func completeSocialSignIn() async {
+        guard let pendingSocialLogin else { return }
+        do {
+            let result = try await api.loginWithSocialIDToken(
+                provider: pendingSocialLogin.provider,
+                idToken: pendingSocialLogin.idToken,
+                nonce: pendingSocialLogin.nonce,
+                code: needsTwoFactor && !useRecoveryCode ? verificationCode : nil,
+                recoveryCode: needsTwoFactor && useRecoveryCode ? verificationCode : nil
+            )
+            switch result {
+            case let .authenticated(session):
+                self.pendingSocialLogin = nil
+                needsTwoFactor = false
+                try onLogin(session)
+            case let .emailConfirmationRequired(message):
+                self.pendingSocialLogin = nil
+                needsTwoFactor = false
+                errorMessage = message
+            }
+        } catch {
+            if let apiError = error as? PlannerAPIError,
+               case .twoFactorRequired = apiError {
+                needsTwoFactor = true
+                errorMessage = verificationCode.isEmpty
+                    ? nil
+                    : loginErrorDescription(for: error)
+            } else {
+                pendingSocialLogin = nil
+                needsTwoFactor = false
+                errorMessage = loginErrorDescription(for: error)
+            }
+        }
+    }
+
+    private func completeNativePasskeyTwoFactor() async {
+        guard let pendingPasskeyLoginTicket else { return }
+        do {
+            let session = try await api.completeNativePasskeyTwoFactor(
+                loginTicket: pendingPasskeyLoginTicket,
+                code: useRecoveryCode ? nil : verificationCode,
+                recoveryCode: useRecoveryCode ? verificationCode : nil
+            )
+            self.pendingPasskeyLoginTicket = nil
+            needsTwoFactor = false
+            try onLogin(session)
+        } catch let error as PlannerAPIError {
+            if case .twoFactorRequired = error {
+                errorMessage = loginErrorDescription(for: error)
+            } else {
+                pendingPasskeyLoginTicket = nil
+                needsTwoFactor = false
+                errorMessage = loginErrorDescription(for: error)
+            }
+        } catch {
+            pendingPasskeyLoginTicket = nil
+            needsTwoFactor = false
+            errorMessage = loginErrorDescription(for: error)
+        }
+    }
+
     private func signIn() {
         isLoading = true
         errorMessage = nil
         Task {
             defer { isLoading = false }
+            if pendingPasskeyLoginTicket != nil {
+                await completeNativePasskeyTwoFactor()
+                return
+            }
+            if pendingSocialLogin != nil {
+                await completeSocialSignIn()
+                return
+            }
             do {
                 let session = try await api.login(
                     email: email,
@@ -482,6 +672,12 @@ private struct LoginView: View {
         let host = PlannerAPI.baseURL.host ?? "unknown"
         return "\(description) [\(nsError.domain) \(nsError.code); host \(host)]"
     }
+}
+
+private struct PendingSocialLogin {
+    let provider: String
+    let idToken: String
+    let nonce: String
 }
 
 private struct ProjectsView: View {

@@ -21,6 +21,9 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(emailField.waitForExistence(timeout: 5))
         XCTAssertTrue(passwordField.isHittable)
         XCTAssertTrue(signInButton.isHittable)
+        XCTAssertTrue(app.buttons["login.passkey"].isHittable)
+        XCTAssertTrue(app.buttons["login.google"].isHittable)
+        XCTAssertTrue(app.buttons["login.microsoft"].isHittable)
 
         attachScreenshot(named: "HANSplanner login screen")
     }

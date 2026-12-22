@@ -5,6 +5,7 @@ enum PlannerAPIError: LocalizedError {
     case requestFailed(String)
     case retryableRequestFailed(String)
     case twoFactorRequired(String)
+    case passkeyTwoFactorRequired(String, loginTicket: String)
     case conflict(String)
 
     var errorDescription: String? {
@@ -14,6 +15,7 @@ enum PlannerAPIError: LocalizedError {
         case let .requestFailed(message),
              let .retryableRequestFailed(message),
              let .twoFactorRequired(message),
+             let .passkeyTwoFactorRequired(message, _),
              let .conflict(message):
             return message
         }
@@ -141,6 +143,84 @@ private struct PlannerUserEnvelope: Decodable {
     let user: PlannerUser
 }
 
+struct NativeOAuthChallenge: Decodable {
+    let clientID: String
+    let nonce: String
+
+    enum CodingKeys: String, CodingKey {
+        case clientID = "client_id"
+        case nonce
+    }
+}
+
+struct NativePasskeyCredentialDescriptor: Decodable {
+    let id: String
+}
+
+struct NativePasskeyRequestOptions: Decodable {
+    let challenge: String
+    let relyingPartyID: String
+    let allowedCredentials: [NativePasskeyCredentialDescriptor]?
+    let userVerification: String?
+
+    enum CodingKeys: String, CodingKey {
+        case challenge
+        case relyingPartyID = "rpId"
+        case allowedCredentials = "allowCredentials"
+        case userVerification
+    }
+}
+
+struct NativePasskeyLoginOptions: Decodable {
+    let challengeID: String
+    let options: NativePasskeyRequestOptions
+
+    enum CodingKeys: String, CodingKey {
+        case challengeID = "challenge_id"
+        case options
+    }
+}
+
+enum NativeSocialLoginResult {
+    case authenticated(PlannerSession)
+    case emailConfirmationRequired(String)
+}
+
+private struct NativeSocialLoginResponse: Decodable {
+    let code: String?
+    let message: String?
+    let tokenType: String?
+    let token: String?
+    let user: PlannerUser?
+    let companies: [PlannerCompany]?
+    let activeCompany: PlannerCompany?
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case message
+        case tokenType = "token_type"
+        case token
+        case user
+        case companies
+        case activeCompany = "active_company"
+    }
+
+    func authenticatedSession() throws -> PlannerSession {
+        guard let tokenType, let token, let user, let companies, let activeCompany else {
+            throw PlannerAPIError.invalidResponse(
+                "The server returned an incomplete social sign-in session."
+            )
+        }
+        return PlannerSession(
+            token: token,
+            tokenType: tokenType,
+            user: user,
+            companies: companies,
+            activeCompany: activeCompany
+        )
+    }
+}
+
 private struct PlannerEventValidationEnvelope: Decodable {
     let status: String
 }
@@ -222,6 +302,116 @@ struct PlannerAPI {
         if let recoveryCode, !recoveryCode.isEmpty {
             body["recovery_code"] = recoveryCode
         }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return try await perform(request)
+    }
+
+    func createNativeOAuthChallenge(provider: String) async throws -> NativeOAuthChallenge {
+        guard ["google", "microsoft"].contains(provider) else {
+            throw PlannerAPIError.requestFailed("Unsupported sign-in provider.")
+        }
+        var request = URLRequest(
+            url: try makeURL(path: "api/v1/auth/\(provider)/challenge")
+        )
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await perform(request)
+    }
+
+    func loginWithSocialIDToken(
+        provider: String,
+        idToken: String,
+        nonce: String,
+        code: String?,
+        recoveryCode: String?
+    ) async throws -> NativeSocialLoginResult {
+        guard ["google", "microsoft"].contains(provider) else {
+            throw PlannerAPIError.requestFailed("Unsupported sign-in provider.")
+        }
+        var request = URLRequest(
+            url: try makeURL(path: "api/v1/auth/\(provider)/login")
+        )
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var body: [String: String] = [
+            "id_token": idToken,
+            "nonce": nonce,
+            "device_name": "iOS"
+        ]
+        if let code, !code.isEmpty {
+            body["code"] = code
+        }
+        if let recoveryCode, !recoveryCode.isEmpty {
+            body["recovery_code"] = recoveryCode
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let response: NativeSocialLoginResponse = try await perform(request)
+        if response.code == "social_email_confirmation_required" {
+            return .emailConfirmationRequired(
+                response.message ?? "Check your email to finish signing in."
+            )
+        }
+        return .authenticated(try response.authenticatedSession())
+    }
+
+    func createNativePasskeyLoginOptions() async throws -> NativePasskeyLoginOptions {
+        var request = URLRequest(url: try makeURL(path: "api/v1/auth/passkey/options"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await perform(request)
+    }
+
+    func loginWithPasskey(
+        challengeID: String,
+        credentialJSON: String
+    ) async throws -> PlannerSession {
+        guard let credentialData = credentialJSON.data(using: .utf8),
+              let credential = try? JSONSerialization.jsonObject(
+                with: credentialData
+              ) as? [String: Any] else {
+            throw PlannerAPIError.invalidResponse(
+                "The passkey provider returned an invalid credential."
+            )
+        }
+        var request = URLRequest(url: try makeURL(path: "api/v1/auth/passkey/login"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "challenge_id": challengeID,
+            "device_name": "iOS",
+            "credential": credential
+        ])
+        return try await perform(request)
+    }
+
+    func completeNativePasskeyTwoFactor(
+        loginTicket: String,
+        code: String?,
+        recoveryCode: String?
+    ) async throws -> PlannerSession {
+        var body: [String: String] = [
+            "login_ticket": loginTicket,
+            "device_name": "iOS"
+        ]
+        if let code, !code.isEmpty {
+            body["code"] = code
+        }
+        if let recoveryCode, !recoveryCode.isEmpty {
+            body["recovery_code"] = recoveryCode
+        }
+        var request = URLRequest(
+            url: try makeURL(path: "api/v1/auth/passkey/two-factor")
+        )
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return try await perform(request)
     }
@@ -2446,6 +2636,13 @@ struct PlannerAPI {
                 || messageLowercased.contains("two-factor")
                 || messageLowercased.contains("two factor")
             if needsTwoFactor {
+                if let loginTicket = payload?["login_ticket"] as? String,
+                   !loginTicket.isEmpty {
+                    throw PlannerAPIError.passkeyTwoFactorRequired(
+                        message,
+                        loginTicket: loginTicket
+                    )
+                }
                 throw PlannerAPIError.twoFactorRequired(message)
             }
             if response.statusCode == 408

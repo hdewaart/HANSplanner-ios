@@ -28,36 +28,8 @@ struct AppSettingsView: View {
                 Section {
                     NavigationLink("Calendar", destination: calendarSettings)
                     NavigationLink("File Library", destination: fileLibrarySettings)
-                }
-
-                Section("Language") {
-                    Picker("Application language", selection: $applicationLanguage) {
-                        ForEach(PlannerApplicationLanguage.allCases) { language in
-                            if language == .followDevice {
-                                Text("Follow device")
-                                    .tag(language.rawValue)
-                                    .accessibilityIdentifier(
-                                        "settings.applicationLanguage.\(language.rawValue)"
-                                    )
-                            } else {
-                                Text(language.nativeName)
-                                    .tag(language.rawValue)
-                                    .accessibilityIdentifier(
-                                        "settings.applicationLanguage.\(language.rawValue)"
-                                    )
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("settings.applicationLanguage")
-                }
-
-                Section("Appearance") {
-                    Picker("Theme", selection: $appearanceMode) {
-                        Text("System").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                    }
-                    .pickerStyle(.segmented)
+                    NavigationLink("Language", destination: languageSettings)
+                    NavigationLink("Appearance", destination: appearanceSettings)
                 }
 
             }
@@ -209,6 +181,50 @@ struct AppSettingsView: View {
         .scrollContentBackground(.hidden)
         .background(PlannerPalette.background(for: colorScheme))
         .navigationTitle("File Library")
+    }
+
+    private var languageSettings: some View {
+        Form {
+            Section("Language") {
+                Picker("Application language", selection: $applicationLanguage) {
+                    ForEach(PlannerApplicationLanguage.allCases) { language in
+                        if language == .followDevice {
+                            Text("Follow device")
+                                .tag(language.rawValue)
+                                .accessibilityIdentifier(
+                                    "settings.applicationLanguage.\(language.rawValue)"
+                                )
+                        } else {
+                            Text(language.nativeName)
+                                .tag(language.rawValue)
+                                .accessibilityIdentifier(
+                                    "settings.applicationLanguage.\(language.rawValue)"
+                                )
+                        }
+                    }
+                }
+                .accessibilityIdentifier("settings.applicationLanguage")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(PlannerPalette.background(for: colorScheme))
+        .navigationTitle("Language")
+    }
+
+    private var appearanceSettings: some View {
+        Form {
+            Section("Appearance") {
+                Picker("Theme", selection: $appearanceMode) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(PlannerPalette.background(for: colorScheme))
+        .navigationTitle("Appearance")
     }
 
     private var hiddenResourceIDs: Set<Int> {
