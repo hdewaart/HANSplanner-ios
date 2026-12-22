@@ -22,7 +22,6 @@ targets:
         GOOGLE_IOS_CLIENT_ID: ""
         GOOGLE_IOS_REVERSED_CLIENT_ID: ""
         INFOPLIST_KEY_CFBundleDisplayName: HANSplanner
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSFaceIDUsageDescription: HANSplanner uses Face ID to unlock your account.
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_VERSION: "5.0"
@@ -30,6 +29,7 @@ targets:
     info:
       path: HANSplanner/Info.plist
       properties:
+        UILaunchScreen: {}
         GOOGLE_IOS_CLIENT_ID: "$(GOOGLE_IOS_CLIENT_ID)"
         GOOGLE_IOS_REVERSED_CLIENT_ID: "$(GOOGLE_IOS_REVERSED_CLIENT_ID)"
         # Register msauth.com.hansplanner.ios://auth as the Microsoft iOS redirect URI.

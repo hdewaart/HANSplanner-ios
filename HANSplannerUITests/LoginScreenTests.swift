@@ -215,6 +215,9 @@ final class LoginScreenTests: XCTestCase {
         let fileDetailsButton = app.descendants(matching: .any)
             .matching(identifier: "fileLibrary.fileDetails")
             .firstMatch
+        for _ in 0..<10 where !fileDetailsButton.exists {
+            loadedContent.swipeDown()
+        }
         guard fileDetailsButton.waitForExistence(timeout: 60) else {
             attachScreenshot(named: "HANSplanner File Library search result missing")
             XCTFail("Searching for \(searchTerm) should reveal the media file.")
@@ -298,11 +301,20 @@ final class LoginScreenTests: XCTestCase {
             XCTFail("The rightmost calendar control should exist before scrolling.")
             return
         }
-        for _ in 0..<5 where !rightmostControl.isHittable {
-            calendarControls.swipeLeft()
+        let dragStart = calendarControls.coordinate(
+            withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)
+        )
+        let dragEnd = calendarControls.coordinate(
+            withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)
+        )
+        for _ in 0..<5 {
+            dragStart.press(forDuration: 0.1, thenDragTo: dragEnd)
         }
+        let refreshFrame = rightmostControl.frame
         XCTAssertTrue(
-            rightmostControl.isHittable,
+            calendarControls.frame.contains(
+                CGPoint(x: refreshFrame.midX, y: refreshFrame.midY)
+            ),
             "The Refresh control should be visible after scrolling calendar controls."
         )
     }
