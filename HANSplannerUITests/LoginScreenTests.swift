@@ -226,7 +226,35 @@ final class LoginScreenTests: XCTestCase {
             .firstMatch
         XCTAssertTrue(editButton.waitForExistence(timeout: 30))
         XCTAssertTrue(editButton.isHittable)
+        let previewReady = app.descendants(matching: .any)["fileLibrary.preview.ready"]
+        XCTAssertTrue(
+            previewReady.waitForExistence(timeout: 90),
+            "The file preview should finish loading before capturing the details screen."
+        )
         attachScreenshot(named: "HANSplanner File Library media details")
+
+        let versionsButton = app.buttons["Versions"]
+        XCTAssertTrue(versionsButton.waitForExistence(timeout: 5))
+        versionsButton.tap()
+        XCTAssertTrue(app.navigationBars["Versions"].waitForExistence(timeout: 5))
+        let versionsLoaded = app.descendants(matching: .any)["fileLibrary.versions.loaded"]
+        XCTAssertTrue(versionsLoaded.waitForExistence(timeout: 90))
+        attachScreenshot(named: "HANSplanner File Library versions")
+        let closeVersions = app.buttons["fileLibrary.versions.close"]
+        XCTAssertTrue(closeVersions.waitForExistence(timeout: 5))
+        closeVersions.tap()
+
+        let commentsButton = app.buttons["Comments"]
+        XCTAssertTrue(commentsButton.waitForExistence(timeout: 5))
+        commentsButton.tap()
+        XCTAssertTrue(app.navigationBars["Comments"].waitForExistence(timeout: 5))
+        let commentsLoaded = app.descendants(matching: .any)["fileLibrary.comments.loaded"]
+        XCTAssertTrue(commentsLoaded.waitForExistence(timeout: 90))
+        attachScreenshot(named: "HANSplanner File Library comments")
+        let closeComments = app.buttons["fileLibrary.comments.close"]
+        XCTAssertTrue(closeComments.waitForExistence(timeout: 5))
+        closeComments.tap()
+
         editButton.tap()
 
         let saveButton = app.descendants(matching: .any)

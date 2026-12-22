@@ -331,6 +331,7 @@ struct FileLibraryDetailsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Close") { isVersionsPresented = false }
+                        .accessibilityIdentifier("fileLibrary.versions.close")
                 }
             }
         }
@@ -353,6 +354,7 @@ struct FileLibraryDetailsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Close") { isCommentsPresented = false }
+                        .accessibilityIdentifier("fileLibrary.comments.close")
                 }
             }
         }
@@ -430,6 +432,11 @@ struct FileLibraryDetailsView: View {
                 .background(
                     PlannerPalette.cardFill(for: colorScheme),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .accessibilityIdentifier(
+                    isLoadingVersions
+                        ? "fileLibrary.versions.loading"
+                        : "fileLibrary.versions.loaded"
                 )
     }
 
@@ -524,6 +531,11 @@ struct FileLibraryDetailsView: View {
         .background(
             PlannerPalette.cardFill(for: colorScheme),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .accessibilityIdentifier(
+            isLoadingComments
+                ? "fileLibrary.comments.loading"
+                : "fileLibrary.comments.loaded"
         )
     }
 

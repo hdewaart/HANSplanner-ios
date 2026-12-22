@@ -170,9 +170,11 @@ struct FileLibraryPreviewCard: View {
                     .multilineTextAlignment(.center)
             }
             .padding(24)
+            .accessibilityIdentifier("fileLibrary.preview.ready")
         } else if kind == .media, let mediaRequest {
             FileLibraryMediaPlayer(request: mediaRequest)
                 .padding(8)
+                .accessibilityIdentifier("fileLibrary.preview.ready")
         } else if let image {
             Image(uiImage: image)
                 .resizable()
@@ -180,11 +182,14 @@ struct FileLibraryPreviewCard: View {
                 .padding(8)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onImageTap)
+                .accessibilityIdentifier("fileLibrary.preview.ready")
         } else if let document {
             documentContent(document)
+                .accessibilityIdentifier("fileLibrary.preview.ready")
         } else if isLoading {
             ProgressView()
                 .tint(Self.stageContent)
+                .accessibilityIdentifier("fileLibrary.preview.loading")
         } else {
             Text(verbatim: error ?? String(
                 localized: "This file does not have an available preview.",
@@ -194,6 +199,7 @@ struct FileLibraryPreviewCard: View {
             .foregroundStyle(Self.stageContent.opacity(0.7))
             .multilineTextAlignment(.center)
             .padding(24)
+            .accessibilityIdentifier("fileLibrary.preview.ready")
         }
     }
 
