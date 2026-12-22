@@ -146,9 +146,13 @@ struct PlannerHeaderIconMenu<Content: View>: View {
         } label: {
             Image(systemName: systemName)
                 .font(.title3)
+                .foregroundStyle(.primary)
                 .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
+                .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
         }
+        .buttonStyle(.plain)
+        .fixedSize()
         .accessibilityLabel(accessibilityLabel)
     }
 }

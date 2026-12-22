@@ -615,7 +615,7 @@ struct FileLibraryView: View {
                                 prompt: "Search files and folders",
                                 text: $search
                             )
-                            .frame(maxWidth: .infinity)
+                            .frame(minWidth: 0, maxWidth: .infinity)
 
                             PlannerHeaderIconMenu(
                                 systemName: "ellipsis.vertical",
@@ -625,6 +625,8 @@ struct FileLibraryView: View {
                                     isRecentlyDeletedPresented = true
                                 }
                             }
+                            .layoutPriority(1)
+                            .accessibilityIdentifier("fileLibrary.moreActions")
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)

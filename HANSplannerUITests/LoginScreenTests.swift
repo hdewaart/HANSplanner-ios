@@ -161,6 +161,9 @@ final class LoginScreenTests: XCTestCase {
             XCTFail("The File Library should load before searching.")
             return
         }
+        let moreActionsMenu = app.descendants(matching: .any)["fileLibrary.moreActions"]
+        XCTAssertTrue(moreActionsMenu.waitForExistence(timeout: 5))
+        XCTAssertTrue(moreActionsMenu.isHittable)
         attachScreenshot(named: "HANSplanner File Library before search")
 
         let firstFileTitle = app.staticTexts["fileLibrary.fileTitle"].firstMatch
