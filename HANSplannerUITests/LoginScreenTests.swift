@@ -141,7 +141,7 @@ final class LoginScreenTests: XCTestCase {
 
     func testFileLibrarySearchesAndSavesMediaDetails() throws {
         let app = try signInToDemoCalendar()
-        let fileLibraryTab = app.tabBars.buttons["doc.text"]
+        let fileLibraryTab = app.tabBars.buttons["File Library"]
         XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
         fileLibraryTab.tap()
 
