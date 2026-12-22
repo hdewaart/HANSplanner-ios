@@ -231,6 +231,7 @@ struct FileLibraryDetailsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 previewTitle
                 previewButtons(kind: kind, versionCount: versionCount)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(.horizontal, 16)
@@ -287,11 +288,13 @@ struct FileLibraryDetailsView: View {
             ) {
                 isCommentsPresented = true
             }
+            Spacer(minLength: 0)
             if let file {
                 FileLibraryPreviewIconButton(
                     systemName: "pencil",
                     label: "Edit file details",
-                    isEnabled: !isSavingDetails && !isDeletingEditedFile
+                    isEnabled: !isSavingDetails && !isDeletingEditedFile,
+                    isOutlinedPencil: true
                 ) {
                     beginEditing(file)
                 }

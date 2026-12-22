@@ -34,18 +34,50 @@ enum FileLibraryPreviewKind {
     }
 }
 
+private struct FileLibraryEditPencil: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 4, y: 16.5))
+        path.addLine(to: CGPoint(x: 4, y: 20))
+        path.addLine(to: CGPoint(x: 7.5, y: 20))
+        path.addLine(to: CGPoint(x: 19.5, y: 8))
+        path.addLine(to: CGPoint(x: 16, y: 4.5))
+        path.closeSubpath()
+        path.move(to: CGPoint(x: 14, y: 6.5))
+        path.addLine(to: CGPoint(x: 17.5, y: 10))
+        return path.applying(
+            CGAffineTransform(
+                scaleX: rect.width / 24,
+                y: rect.height / 24
+            )
+        )
+    }
+}
+
 struct FileLibraryPreviewIconButton: View {
     let systemName: String
     let label: LocalizedStringKey
     var badge: Int?
     var isEnabled = true
+    var isOutlinedPencil = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.primary)
+            Group {
+                if isOutlinedPencil {
+                    FileLibraryEditPencil()
+                        .stroke(
+                            Color.primary,
+                            style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
+                        )
+                        .frame(width: 24, height: 24)
+                } else {
+                    Image(systemName: systemName)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.primary)
+                }
+            }
                 .frame(width: 40, height: 40)
                 .overlay {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
