@@ -77,13 +77,6 @@ struct AccountView: View {
                     }
                 }
 
-                Section("Session") {
-                    Label("Signed in", systemImage: "checkmark.shield")
-                    Text("Your session is stored securely on this device.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
                 if !session.companies.isEmpty {
                     Section("Companies") {
                         ForEach(session.companies) { company in
@@ -94,6 +87,13 @@ struct AccountView: View {
                     Section("Active company") {
                         companyRow(activeCompany)
                     }
+                }
+
+                Section("Session") {
+                    Label("Signed in", systemImage: "checkmark.shield")
+                    Text("Your session is stored securely on this device.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("Biometric unlock") {
