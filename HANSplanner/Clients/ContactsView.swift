@@ -3,6 +3,7 @@ import SwiftUI
 struct ContactsView: View {
     let session: PlannerSession
     private let embeddedInNavigationStack: Bool
+    private let onSelectTab: (String) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
@@ -16,9 +17,14 @@ struct ContactsView: View {
     @State private var showConflictAlert = false
     private let api = PlannerAPI()
 
-    init(session: PlannerSession, embeddedInNavigationStack: Bool = false) {
+    init(
+        session: PlannerSession,
+        embeddedInNavigationStack: Bool = false,
+        onSelectTab: @escaping (String) -> Void = { _ in }
+    ) {
         self.session = session
         self.embeddedInNavigationStack = embeddedInNavigationStack
+        self.onSelectTab = onSelectTab
     }
 
     private var selectedCompanyID: Int? {
@@ -46,8 +52,8 @@ struct ContactsView: View {
                     Button {
                         dismiss()
                     } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.title3.weight(.semibold))
+                        Image(systemName: "arrow.left")
+                            .font(.system(size: 24))
                             .frame(width: 48, height: 48)
                     }
                     .buttonStyle(.plain)
@@ -124,8 +130,7 @@ struct ContactsView: View {
                     title: Text("Contacts"),
                     company: selectedCompany,
                     userName: session.user?.name ?? "HANSplanner",
-                    onSelectTab: { _ in },
-                    onBack: { dismiss() }
+                    onSelectTab: onSelectTab
                 ) {
                     EmptyView()
                 }

@@ -207,6 +207,12 @@ enum PlannerPalette {
             : Color(red: 0.820, green: 0.843, blue: 0.882)
     }
 
+    static func calendarTypeBadgeColors(for colorScheme: ColorScheme) -> PlannerCalendarEventColors {
+        let fill = colorScheme == .dark ? color(hex: 0x3B82F6) : primary
+        let content = colorScheme == .dark ? color(hex: 0x111827) : Color.white
+        return PlannerCalendarEventColors(fill: fill, border: fill, content: content)
+    }
+
     static func calendarEventColors(
         for appearance: PlannerCalendarEventAppearance
     ) -> PlannerCalendarEventColors {

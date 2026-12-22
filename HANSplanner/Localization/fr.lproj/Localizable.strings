@@ -177,10 +177,12 @@
 "Loading contact…" = "Chargement du contact…";
 "Loading project details…" = "Chargement des détails du projet…";
 "Loading project…" = "Chargement du projet…";
+"Loading rate…" = "Chargement du tarif…";
 "Loading rates…" = "Chargement des tarifs…";
 "Manage your clients and contacts." = "Gérez vos clients et vos contacts.";
 "No contacts" = "Aucun contact";
 "No editable resources are available." = "Aucune ressource modifiable n’est disponible.";
+"No operator booked" = "Aucun opérateur réservé";
 "No operator assigned" = "Aucun opérateur attribué";
 "No rates are available." = "Aucun tarif n’est disponible.";
 "None" = "Aucun";
@@ -196,6 +198,8 @@
 "Retry" = "Réessayer";
 "Retry loading facilities" = "Réessayer de charger les installations";
 "Retry loading rates" = "Réessayer de charger les tarifs";
+"Rate #%@" = "Tarif n° %@";
+"Room / Booking" = "Salle / Réservation";
 "Room booking" = "Réservation de salle";
 "Saving calendar item…" = "Enregistrement de l’élément du calendrier…";
 "Search" = "Rechercher";

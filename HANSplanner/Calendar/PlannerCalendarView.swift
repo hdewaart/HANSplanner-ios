@@ -471,6 +471,8 @@ struct PlannerCalendarView: View {
                         event: event,
                         session: session,
                         companyID: selectedCompanyID,
+                        company: selectedCompany,
+                        onSelectTab: onSelectTab,
                         workdayStartMinutes: calendarWorkdayStartMinutes,
                         workdayEndMinutes: calendarWorkdayEndMinutes,
                         resources: resources,
@@ -1697,6 +1699,8 @@ private struct PlannerCalendarEventDetailsView: View {
     let event: PlannerCalendarEvent
     let session: PlannerSession
     let companyID: Int?
+    let company: PlannerCompany?
+    let onSelectTab: (String) -> Void
     let workdayStartMinutes: Int?
     let workdayEndMinutes: Int?
     let resources: [PlannerCalendarResource]
@@ -1707,63 +1711,143 @@ private struct PlannerCalendarEventDetailsView: View {
     let onScheduleEditorDismiss: () -> Void
     let onDelete: () -> Void
 
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var isPresentingScheduleEditor: Bool
     @State private var emailKind: PlannerCalendarEmailKind?
     @State private var emailNotice: String?
+    @State private var rates: [PlannerRate]?
+    @State private var ratesError: String?
+    @State private var isLoadingRates = false
     private let api = PlannerAPI()
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                PlannerCalendarEventSummaryCard(
-                    title: eventTitle,
-                    subtitle: eventSubtitle,
-                    type: eventTypeLabel,
-                    date: eventDate,
-                    time: eventTime,
-                    resource: resourceNamesText,
-                    option: event.bookingOption,
-                    maintenance: event.maintenance,
-                    completed: event.completed,
-                    operatorMissing: shouldShowMissingOperatorWarning
-                )
+        VStack(spacing: 0) {
+            PlannerCalendarEventDetailsHeader(
+                title: Text(eventDetailsTitle),
+                editLabel: event.eventType == 2 ? "Edit agenda" : "Edit schedule",
+                editAccessibilityIdentifier: event.eventType == 2
+                    ? "calendar.agenda.edit"
+                    : "calendar.event.editSchedule",
+                onBack: { dismiss() },
+                onEdit: {
+                    if event.eventType == 2 {
+                        onEditAgenda()
+                    } else {
+                        onEditSchedule()
+                    }
+                },
+                actions: {
+                    Menu {
+                        if [1, 5].contains(event.eventType ?? -1), companyID != nil {
+                            Menu("Email") {
+                                Button("Booking(s) in this Project") {
+                                    emailKind = .projectBookings
+                                }
+                                Button("Job(s) for operator") {
+                                    emailKind = .jobsForOperator
+                                }
+                            }
+                        }
+                        Button("Delete", role: .destructive, action: onDelete)
+                            .accessibilityIdentifier("calendar.event.delete")
+                    } label: {
+                        Image(systemName: "ellipsis.vertical")
+                            .font(.title3)
+                            .frame(width: 48, height: 48)
+                    }
+                    .accessibilityLabel("Calendar actions")
+                    .accessibilityIdentifier("calendar.event.actions")
+                }
+            )
 
-                PlannerDetailCard(title: eventDetailsTitle) {
-                    detailRow("Booking number", value: event.bookingNumber)
-                    detailRow("Project number", value: event.projectNumber)
-                    detailRow("Account", value: event.accountName)
-                    detailRow("Agency", value: event.agencyName)
-                    detailRow("Production company", value: event.productionCompanyName)
-                    detailRow("Advertiser", value: event.advertiser)
-                    detailRow("Booked operator", value: event.bookedOperator)
-                    if let description = eventDescription {
-                        detailRow("Description", value: description)
+            ScrollView {
+                VStack(spacing: 12) {
+                    PlannerCalendarEventSummaryCard(
+                        title: eventTitle,
+                        subtitle: eventSubtitle,
+                        type: eventTypeLabel,
+                        date: eventDate,
+                        time: eventTime,
+                        resource: resourceNamesText,
+                        option: event.bookingOption,
+                        maintenance: event.maintenance,
+                        completed: event.completed,
+                        operatorMissing: shouldShowMissingOperatorWarning,
+                        colorScheme: colorScheme
+                    )
+
+                    if !detailFields.isEmpty {
+                        PlannerDetailCard(title: eventDetailsTitle) {
+                            ForEach(detailFields.indices, id: \.self) { index in
+                                PlannerCalendarEventDetailRow(
+                                    label: detailFields[index].label,
+                                    value: detailFields[index].value
+                                )
+                            }
+                        }
+                    }
+
+                    if let instructions = eventInstructions {
+                        PlannerCalendarEventTextSection(
+                            title: "Instructions",
+                            text: instructions
+                        )
+                    }
+
+                    if let trafficInfo = event.plainTrafficInfo {
+                        PlannerCalendarEventTextSection(
+                            title: "Traffic information",
+                            text: trafficInfo
+                        )
+                    }
+
+                    if let invoiceInfo = event.plainInvoiceInfo {
+                        PlannerCalendarEventTextSection(
+                            title: "Invoice information",
+                            text: invoiceInfo
+                        )
                     }
                 }
-
-                if let instructions = event.plainInstructions {
-                    PlannerDetailCard(title: "Instructions") {
-                        PlannerDetailRow(label: "Details", value: instructions)
-                    }
-                }
-
-                if let trafficInfo = event.plainTrafficInfo {
-                    PlannerDetailCard(title: "Traffic information") {
-                        PlannerDetailRow(label: "Details", value: trafficInfo)
-                    }
-                }
-
-                if let invoiceInfo = event.plainInvoiceInfo {
-                    PlannerDetailCard(title: "Invoice information") {
-                        PlannerDetailRow(label: "Details", value: invoiceInfo)
-                    }
-                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
-            .padding(16)
         }
-        .navigationTitle(eventDetailsTitle)
-        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            PlannerAppHeader(
+                title: Text("Calendar"),
+                company: company,
+                userName: session.user?.name ?? "HANSplanner",
+                onSelectTab: onSelectTab
+            ) {
+                EmptyView()
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .background(PlannerPalette.surface(for: colorScheme).ignoresSafeArea())
+        .task(id: "\(companyID ?? 0):\(event.id):\(event.rateID ?? 0)") {
+            guard [1, 5].contains(event.eventType ?? -1),
+                  event.rateID != nil,
+                  let companyID else {
+                rates = []
+                isLoadingRates = false
+                    ratesError = nil
+                return
+            }
+            rates = nil
+            isLoadingRates = true
+            ratesError = nil
+            defer { isLoadingRates = false }
+            do {
+                rates = try await api.getRates(session: session, companyID: companyID)
+            } catch is CancellationError {
+                return
+            } catch {
+                ratesError = error.localizedDescription
+            }
+        }
         .sheet(
             isPresented: $isPresentingScheduleEditor,
             onDismiss: onScheduleEditorDismiss
@@ -1805,54 +1889,20 @@ private struct PlannerCalendarEventDetailsView: View {
         } message: {
             Text(verbatim: emailNotice ?? "")
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if event.eventType == 2 {
-                    Button("Edit", action: onEditAgenda)
-                        .accessibilityIdentifier("calendar.agenda.edit")
-                } else if [1, 3, 5].contains(event.eventType ?? -1) {
-                    Button("Edit schedule", action: onEditSchedule)
-                        .accessibilityIdentifier("calendar.event.editSchedule")
-                }
-                if [1, 5].contains(event.eventType ?? -1), companyID != nil {
-                    Menu {
-                        Menu("Email") {
-                            Button("Booking(s) in this Project") { emailKind = .projectBookings }
-                            Button("Job(s) for operator") { emailKind = .jobsForOperator }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.vertical")
-                            .font(.title3)
-                    }
-                    .accessibilityLabel("Calendar actions")
-                }
-                Button("Delete", role: .destructive, action: onDelete)
-                    .accessibilityIdentifier("calendar.event.delete")
-            }
-        }
-    }
-
-    private func dateTime(_ date: Date) -> String {
-        let dateText = PlannerDateFormatting.displayDate(date, locale: locale)
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
-        return "\(dateText) \(formatter.string(from: date))"
-    }
-
-    private func detailRow(_ label: LocalizedStringKey, value: String?) -> some View {
-        Group {
-            if let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !value.isEmpty {
-                PlannerDetailRow(label: label, value: value)
-            }
-        }
     }
 
     private var eventTitle: String? {
-        let title = event.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        return title.isEmpty ? nil : title
+        let title = [event.title, event.product, event.advertiser]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        if let title { return title }
+        guard let bookingNumber = event.bookingNumber,
+              let number = Int(bookingNumber),
+              number > 0 else {
+            return nil
+        }
+        let format = String(localized: "Booking #%@", locale: locale)
+        return String(format: format, locale: locale, arguments: [bookingNumber])
     }
 
     private var eventSubtitle: String? {
@@ -1862,8 +1912,8 @@ private struct PlannerCalendarEventDetailsView: View {
     }
 
     private var eventDate: String {
-        let start = PlannerDateFormatting.displayDate(event.start, locale: locale)
-        let end = PlannerDateFormatting.displayDate(event.end, locale: locale)
+        let start = weekdayDate(event.start)
+        let end = weekdayDate(event.end)
         return Calendar.current.isDate(event.start, inSameDayAs: event.end)
             ? start
             : "\(start) – \(end)"
@@ -1872,18 +1922,70 @@ private struct PlannerCalendarEventDetailsView: View {
     private var eventTime: String {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
+        formatter.dateFormat = "HH:mm"
         return "\(formatter.string(from: event.start)) – \(formatter.string(from: event.end))"
     }
 
+    private func weekdayDate(_ date: Date) -> String {
+        let weekdayFormatter = DateFormatter()
+        weekdayFormatter.locale = locale
+        weekdayFormatter.calendar = Calendar(identifier: .gregorian)
+        weekdayFormatter.dateFormat = "EEEE"
+        return "\(weekdayFormatter.string(from: date)), " +
+            PlannerDateFormatting.displayDate(date, locale: locale)
+    }
+
     private var eventDescription: String? {
-        guard let description = event.descriptionText?.trimmingCharacters(
+        if let description = event.descriptionText?.trimmingCharacters(
             in: .whitespacesAndNewlines
-        ), !description.isEmpty else {
-            return nil
+        ), !description.isEmpty {
+            return description
         }
-        return description
+        return event.eventType == 2
+            ? event.plainInstructions ?? String(localized: "Calendar item", locale: locale)
+            : nil
+    }
+
+    private var eventInstructions: String? {
+        event.eventType == 2 ? nil : event.plainInstructions
+    }
+
+    private var isBookingOrEquipment: Bool {
+        [1, 5].contains(event.eventType ?? -1)
+    }
+
+    private var rateText: String? {
+        guard isBookingOrEquipment, let rateID = event.rateID else { return nil }
+        if let ratesError { return ratesError }
+        if isLoadingRates || rates == nil {
+            return String(localized: "Loading rate…", locale: locale)
+        }
+        if let rate = rates?.first(where: { $0.id == rateID }) {
+            return rate.name
+        }
+        let format = String(localized: "Rate #%@", locale: locale)
+        return String(format: format, locale: locale, arguments: [String(rateID)])
+    }
+
+    private var detailFields: [(label: LocalizedStringKey, value: String)] {
+        var fields: [(label: LocalizedStringKey, value: String)] = []
+        func append(_ label: LocalizedStringKey, _ value: String?) {
+            guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !value.isEmpty else {
+                return
+            }
+            fields.append((label, value))
+        }
+        append("Booking number", event.bookingNumber)
+        append("Project number", event.projectNumber)
+        append("Rate", rateText)
+        append("Account", event.accountName)
+        append("Agency", event.agencyName)
+        append("Production company", event.productionCompanyName)
+        append("Advertiser", event.advertiser)
+        append("Booked operator", event.bookedOperator)
+        append("Description", eventDescription)
+        return fields
     }
 
     private var eventDetailsTitle: LocalizedStringKey {
@@ -1898,7 +2000,7 @@ private struct PlannerCalendarEventDetailsView: View {
 
     private var eventTypeLabel: LocalizedStringKey? {
         switch event.eventType ?? -1 {
-        case 1: return "Room booking"
+        case 1: return "Room / Booking"
         case 2: return "Agenda"
         case 3: return "Employee"
         case 5: return "Equipment"
@@ -1918,65 +2020,100 @@ private struct PlannerCalendarEventDetailsView: View {
         let completed: Bool
         let operatorMissing: Bool
 
+        let colorScheme: ColorScheme
+
         var body: some View {
-            PlannerDetailCard(title: "Summary") {
-                VStack(alignment: .leading, spacing: 8) {
-                    if let type {
-                        HStack {
-                            Spacer()
-                            Text(type)
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(.secondary.opacity(0.14), in: Capsule())
-                        }
-                    }
-                    if let title {
-                        Text(title)
-                            .font(.title3.weight(.semibold))
-                    }
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("\(date) · \(time)")
-                        .font(.headline)
-                    if let resource {
-                        HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            Text("Resource: ")
-                                .foregroundStyle(.secondary)
-                            resource
-                        }
-                        .font(.subheadline)
-                    }
-                    HStack(spacing: 8) {
-                        if option { statusBadge("Option") }
-                        if maintenance { statusBadge("Maintenance") }
-                        if completed { statusBadge("Completed") }
-                    }
-                    if operatorMissing {
-                        Text("No operator assigned")
-                            .font(.footnote)
-                            .foregroundStyle(.red)
+            VStack(alignment: .leading, spacing: 8) {
+                if let type {
+                    HStack {
+                        Spacer()
+                        Text(type)
+                            .font(.caption)
+                            .foregroundStyle(typeBadgeColors.content)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(typeBadgeColors.fill, in: Capsule())
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
+                if let title {
+                    Text(verbatim: title)
+                        .font(.title2)
+                        .foregroundStyle(.primary)
+                }
+                if let subtitle {
+                    Text(verbatim: subtitle)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                }
+                Text("\(date) · \(time)")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                if let resource {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text("Resource: ")
+                            .foregroundStyle(.secondary)
+                        resource
+                            .foregroundStyle(.primary)
+                    }
+                    .font(.system(size: 14))
+                }
+                if option || maintenance || completed {
+                    HStack(spacing: 8) {
+                        if option {
+                            statusBadge("Option", colors: PlannerPalette.calendarEventColors(for: .option))
+                        }
+                        if maintenance {
+                            statusBadge(
+                                "Maintenance",
+                                colors: PlannerPalette.calendarEventColors(for: .maintenance)
+                            )
+                        }
+                        if completed {
+                            statusBadge("Completed", colors: PlannerPalette.calendarTypeBadgeColors(for: colorScheme))
+                        }
+                    }
+                }
+                if operatorMissing {
+                    Text("No operator booked")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                PlannerPalette.cardFill(for: colorScheme),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
         }
 
-        private func statusBadge(_ title: LocalizedStringKey) -> some View {
+        private var typeBadgeColors: PlannerCalendarEventColors {
+            PlannerPalette.calendarTypeBadgeColors(for: colorScheme)
+        }
+
+        private func statusBadge(
+            _ title: LocalizedStringKey,
+            colors: PlannerCalendarEventColors
+        ) -> some View {
             Text(title)
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(.secondary.opacity(0.14), in: Capsule())
+                .font(.caption)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(colors.fill, in: Capsule())
+                .foregroundStyle(colors.content)
         }
     }
 
     private var resourceNamesText: Text? {
+        guard event.eventType == 2 else {
+            if let resourceName = event.resourceName?.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            ), !resourceName.isEmpty {
+                return Text(verbatim: resourceName)
+            }
+            return event.resourceID.map { Text(verbatim: "Resource \(String($0))") }
+        }
+
         let resourceIDs = event.assignedResourceIDs.sorted()
         guard !resourceIDs.isEmpty else {
             guard let resourceName = event.resourceName, !resourceName.isEmpty else {
@@ -1991,7 +2128,7 @@ private struct PlannerCalendarEventDetailsView: View {
             if resourceID == event.resourceID, let resourceName = event.resourceName {
                 return Text(verbatim: resourceName)
             }
-            return Text("Resource \(String(resourceID))")
+            return Text(verbatim: "Resource \(String(resourceID))")
         }
         guard let firstName = names.first else { return nil }
         return names.dropFirst().reduce(firstName) { result, name in
@@ -2005,6 +2142,128 @@ private struct PlannerCalendarEventDetailsView: View {
         else {
             return false
         }
-        return event.invoiceStatus == nil || event.invoiceStatus == "not_invoiced"
+        guard let invoiceStatus = event.invoiceStatus?.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        ), !invoiceStatus.isEmpty, invoiceStatus != "not_invoiced" else {
+            return true
+        }
+        return false
+    }
+}
+
+private struct PlannerCalendarEventDetailsHeader<Actions: View>: View {
+    let title: Text
+    let editLabel: LocalizedStringKey
+    let editAccessibilityIdentifier: String
+    let onBack: () -> Void
+    let onEdit: () -> Void
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: onBack) {
+                Image(systemName: "arrow.left")
+                    .font(.system(size: 24))
+                    .frame(width: 48, height: 48)
+            }
+            .accessibilityLabel("Back")
+            .accessibilityIdentifier("calendar.event.back")
+
+            title
+                .font(.title2.weight(.semibold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 8)
+
+            Button(action: onEdit) {
+                Image(systemName: "pencil")
+                    .font(.title3)
+                    .frame(width: 48, height: 48)
+            }
+            .accessibilityLabel(editLabel)
+            .accessibilityIdentifier(editAccessibilityIdentifier)
+
+            actions()
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .padding(.vertical, 4)
+        .padding(.horizontal, 4)
+    }
+}
+
+private struct PlannerCalendarEventTextSection: View {
+    let title: LocalizedStringKey
+    let text: String
+
+    var body: some View {
+        PlannerDetailCard(title: title) {
+            Text(verbatim: text)
+                .font(.body)
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .textSelection(.enabled)
+        }
+    }
+}
+
+private struct PlannerCalendarEventDetailRow: View {
+    let label: LocalizedStringKey
+    let value: String
+
+    var body: some View {
+        PlannerCalendarEventDetailsRowLayout {
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text(verbatim: value)
+                .font(.body)
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+}
+
+private struct PlannerCalendarEventDetailsRowLayout: Layout {
+    private let labelFraction: CGFloat = 0.42
+    private let spacing: CGFloat = 12
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        guard subviews.count == 2, let width = proposal.width else {
+            return .zero
+        }
+        let labelWidth = (width - spacing) * labelFraction
+        let valueWidth = width - spacing - labelWidth
+        let labelSize = subviews[0].sizeThatFits(.init(width: labelWidth, height: nil))
+        let valueSize = subviews[1].sizeThatFits(.init(width: valueWidth, height: nil))
+        return CGSize(width: width, height: max(labelSize.height, valueSize.height))
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        guard subviews.count == 2 else { return }
+        let labelWidth = (bounds.width - spacing) * labelFraction
+        let valueWidth = bounds.width - spacing - labelWidth
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY),
+            proposal: .init(width: labelWidth, height: bounds.height)
+        )
+        subviews[1].place(
+            at: CGPoint(x: bounds.minX + labelWidth + spacing, y: bounds.minY),
+            proposal: .init(width: valueWidth, height: bounds.height)
+        )
     }
 }

@@ -108,6 +108,9 @@ final class LoginScreenTests: XCTestCase {
             selectedEvent.exists,
             "The booking event should be replaced by its detail screen after tapping."
         )
+        XCTAssertTrue(app.buttons["calendar.navigationMenu"].exists)
+        XCTAssertTrue(app.buttons["calendar.event.actions"].exists)
+        XCTAssertTrue(app.staticTexts["Room details"].exists)
         XCTAssertTrue(app.staticTexts["Project number"].exists)
         XCTAssertTrue(app.staticTexts[projectNumber].exists)
 
@@ -578,6 +581,10 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(projectsTab.waitForExistence(timeout: 5))
         projectsTab.tap()
         XCTAssertTrue(app.staticTexts["Projects"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["calendar.navigationMenu"].exists)
+        XCTAssertTrue(app.textFields["projects.search"].exists)
+        XCTAssertTrue(app.buttons["projects.create"].exists)
+        XCTAssertFalse(app.buttons["Sign out"].exists)
         attachScreenshot(named: "HANSplanner Projects screen")
 
         let relationsTab = tabBar.buttons["Relations"]
@@ -590,7 +597,8 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(clientsLink.waitForExistence(timeout: 5))
         clientsLink.tap()
         XCTAssertTrue(app.staticTexts["Clients"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["appHeader.back"].exists)
+        XCTAssertTrue(app.buttons["calendar.navigationMenu"].exists)
+        XCTAssertTrue(app.buttons["clients.back"].exists)
         attachScreenshot(named: "HANSplanner Clients screen")
         app.buttons["clients.back"].tap()
 
@@ -598,7 +606,8 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(contactsLink.waitForExistence(timeout: 5))
         contactsLink.tap()
         XCTAssertTrue(app.staticTexts["Contacts"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["appHeader.back"].exists)
+        XCTAssertTrue(app.buttons["calendar.navigationMenu"].exists)
+        XCTAssertTrue(app.buttons["contacts.back"].exists)
         attachScreenshot(named: "HANSplanner Contacts screen")
 
         calendarTab.tap()

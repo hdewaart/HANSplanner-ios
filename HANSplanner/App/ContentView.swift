@@ -92,9 +92,7 @@ struct ContentView: View {
                             session: session,
                             isVisible: selectedTab == "projects",
                             onSelectTab: selectTab
-                        ) {
-                            try signOutFromAccount()
-                        }
+                        )
                         .tabItem {
                             Label("Projects", systemImage: "folder")
                         }
@@ -489,7 +487,6 @@ private struct LoginView: View {
 private struct ProjectsView: View {
     let session: PlannerSession
     let isVisible: Bool
-    let onSignOut: () throws -> Void
     let onSelectTab: (String) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -510,13 +507,11 @@ private struct ProjectsView: View {
     init(
         session: PlannerSession,
         isVisible: Bool,
-        onSelectTab: @escaping (String) -> Void = { _ in },
-        onSignOut: @escaping () throws -> Void
+        onSelectTab: @escaping (String) -> Void = { _ in }
     ) {
         self.session = session
         self.isVisible = isVisible
         self.onSelectTab = onSelectTab
-        self.onSignOut = onSignOut
     }
 
     private var selectedCompanyID: Int? {
@@ -534,33 +529,17 @@ private struct ProjectsView: View {
     var body: some View {
         NavigationStack(path: $projectPath) {
             VStack(spacing: 12) {
-                HStack(spacing: 10) {
-                    Button {
-                        onSelectTab("relations")
-                    } label: {
-                        Image(systemName: "arrow.left")
-                            .font(.title3)
-                            .frame(width: 48, height: 48)
-                            .contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    PlannerInlineSearchField(
+                        prompt: "Search projects",
+                        text: $search,
+                        accessibilityIdentifier: "projects.search"
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Back")
 
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search projects", text: $search)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("projects.search")
-                    if !search.isEmpty {
-                        Button {
-                            search = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .accessibilityLabel("Clear search")
-                    }
                     Button {
                         isCreatingProject = true
                     } label: {
@@ -570,17 +549,11 @@ private struct ProjectsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Create project")
+                    .accessibilityIdentifier("projects.create")
                     .disabled(selectedCompanyID == nil)
                 }
-                .padding(12)
-                .background(
-                    PlannerPalette.surface(for: colorScheme),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
-                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 8)
 
                 if session.companies.count > 1 {
                     companyHeader
@@ -633,18 +606,7 @@ private struct ProjectsView: View {
                     userName: session.user?.name ?? "HANSplanner",
                     onSelectTab: onSelectTab
                 ) {
-                    Button {
-                        do {
-                            try onSignOut()
-                        } catch {
-                            errorMessage = error.localizedDescription
-                        }
-                    } label: {
-                        Image(systemName: "rectangle.portrait.and.arrow.right")
-                            .font(.title3)
-                            .frame(width: 48, height: 48)
-                    }
-                    .accessibilityLabel("Sign out")
+                    EmptyView()
                 }
             }
             .toolbar(.hidden, for: .navigationBar)

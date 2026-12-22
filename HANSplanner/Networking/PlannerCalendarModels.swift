@@ -156,6 +156,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
     let advertiser: String?
     let bookingNumber: String?
     let projectNumber: String?
+    let rateID: Int?
     let start: Date
     let end: Date
     let resourceID: Int?
@@ -209,6 +210,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         case advertiser
         case bookingNumber = "book_nr"
         case projectNumber = "project_nr"
+        case rateID = "rate_id"
         case start
         case end
         case resourceID = "resource_id"
@@ -260,6 +262,7 @@ struct PlannerCalendarEvent: Decodable, Identifiable {
         advertiser = try container.decodeFlexibleStringIfPresent(forKey: .advertiser)
         bookingNumber = try container.decodeFlexibleStringIfPresent(forKey: .bookingNumber)
         projectNumber = try container.decodeFlexibleStringIfPresent(forKey: .projectNumber)
+        rateID = try container.decodeFlexibleIntIfPresent(forKey: .rateID)
         start = try decodePlannerCalendarDate(container, forKey: .start)
         end = try decodePlannerCalendarDate(container, forKey: .end)
         let resource = try container.decodeIfPresent(ResourceSummary.self, forKey: .resource)

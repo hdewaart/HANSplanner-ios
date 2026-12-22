@@ -228,6 +228,7 @@ final class PlannerProjectTests: XCTestCase {
           "product": "Winter campaign",
           "book_nr": 1204,
           "project_nr": "2026007",
+          "rate_id": "8",
           "start": "2026-12-01T10:00:00.000Z",
           "end": "2026-12-01T12:30:00Z",
           "resource_id": "16",
@@ -269,6 +270,7 @@ final class PlannerProjectTests: XCTestCase {
             XCTAssertEqual(decodedEvent.displayTitle, "Studio booking")
             XCTAssertEqual(decodedEvent.bookingNumber, "1204")
             XCTAssertEqual(decodedEvent.projectNumber, "2026007")
+            XCTAssertEqual(decodedEvent.rateID, 8)
             XCTAssertEqual(decodedEvent.resourceID, 16)
             XCTAssertEqual(decodedEvent.assignedResourceIDs, Set([16, 17]))
             XCTAssertEqual(decodedEvent.bookedOperatorID, 17)

@@ -11,7 +11,11 @@ struct RelationsView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     NavigationLink {
-                        ClientsView(session: session, embeddedInNavigationStack: true)
+                        ClientsView(
+                            session: session,
+                            embeddedInNavigationStack: true,
+                            onSelectTab: onSelectTab
+                        )
                     } label: {
                         RelationCategoryCard(
                             title: "Clients",
@@ -22,7 +26,11 @@ struct RelationsView: View {
                     .accessibilityIdentifier("relations.clients")
 
                     NavigationLink {
-                        ContactsView(session: session, embeddedInNavigationStack: true)
+                        ContactsView(
+                            session: session,
+                            embeddedInNavigationStack: true,
+                            onSelectTab: onSelectTab
+                        )
                     } label: {
                         RelationCategoryCard(
                             title: "Contacts",

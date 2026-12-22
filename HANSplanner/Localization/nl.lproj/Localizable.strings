@@ -177,10 +177,12 @@
 "Loading contact…" = "Contact laden…";
 "Loading project details…" = "Projectgegevens laden…";
 "Loading project…" = "Project laden…";
+"Loading rate…" = "Tarief laden…";
 "Loading rates…" = "Tarieven laden…";
 "Manage your clients and contacts." = "Beheer je klanten en contacten.";
 "No contacts" = "Geen contacten";
 "No editable resources are available." = "Er zijn geen bewerkbare resources beschikbaar.";
+"No operator booked" = "Geen medewerker ingepland";
 "No operator assigned" = "Geen operator toegewezen";
 "No rates are available." = "Er zijn geen tarieven beschikbaar.";
 "None" = "Geen";
@@ -196,6 +198,8 @@
 "Retry" = "Opnieuw proberen";
 "Retry loading facilities" = "Faciliteiten opnieuw laden";
 "Retry loading rates" = "Tarieven opnieuw laden";
+"Rate #%@" = "Tarief #%@";
+"Room / Booking" = "Ruimte / Boeking";
 "Room booking" = "Ruimteboeking";
 "Saving calendar item…" = "Kalenderitem opslaan…";
 "Search" = "Zoeken";
