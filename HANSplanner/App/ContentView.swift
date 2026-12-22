@@ -591,7 +591,7 @@ private struct LoginView: View {
                     ? nil
                     : loginErrorDescription(for: error)
             } else {
-                pendingSocialLogin = nil
+                self.pendingSocialLogin = nil
                 needsTwoFactor = false
                 errorMessage = loginErrorDescription(for: error)
             }
@@ -613,12 +613,12 @@ private struct LoginView: View {
             if case .twoFactorRequired = error {
                 errorMessage = loginErrorDescription(for: error)
             } else {
-                pendingPasskeyLoginTicket = nil
+                self.pendingPasskeyLoginTicket = nil
                 needsTwoFactor = false
                 errorMessage = loginErrorDescription(for: error)
             }
         } catch {
-            pendingPasskeyLoginTicket = nil
+            self.pendingPasskeyLoginTicket = nil
             needsTwoFactor = false
             errorMessage = loginErrorDescription(for: error)
         }
