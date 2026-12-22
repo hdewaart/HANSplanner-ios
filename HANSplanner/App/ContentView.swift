@@ -468,16 +468,30 @@ private struct LoginView: View {
             .accessibilityIdentifier("login.passkey")
             .disabled(isLoading)
 
-            Button("Continue with Google") {
+            Button {
                 startSocialSignIn(provider: "google")
+            } label: {
+                HStack(spacing: 8) {
+                    Image("GoogleLogo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 18, height: 18)
+                        .accessibilityHidden(true)
+                    Text("Continue with Google")
+                }
             }
             .buttonStyle(.bordered)
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("login.google")
             .disabled(isLoading)
 
-            Button("Continue with Microsoft") {
+            Button {
                 startSocialSignIn(provider: "microsoft")
+            } label: {
+                HStack(spacing: 8) {
+                    microsoftLogo
+                    Text("Continue with Microsoft")
+                }
             }
             .buttonStyle(.bordered)
             .frame(maxWidth: .infinity)
@@ -497,6 +511,28 @@ private struct LoginView: View {
             }
             .padding(.vertical, 4)
         }
+    }
+
+    private var microsoftLogo: some View {
+        HStack(spacing: 2) {
+            VStack(spacing: 2) {
+                Rectangle()
+                    .fill(Color(red: 242.0 / 255, green: 80.0 / 255, blue: 34.0 / 255))
+                    .frame(width: 8, height: 8)
+                Rectangle()
+                    .fill(Color(red: 0, green: 164.0 / 255, blue: 239.0 / 255))
+                    .frame(width: 8, height: 8)
+            }
+            VStack(spacing: 2) {
+                Rectangle()
+                    .fill(Color(red: 127.0 / 255, green: 186.0 / 255, blue: 0))
+                    .frame(width: 8, height: 8)
+                Rectangle()
+                    .fill(Color(red: 1, green: 185.0 / 255, blue: 0))
+                    .frame(width: 8, height: 8)
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     private func startSocialSignIn(provider: String) {
