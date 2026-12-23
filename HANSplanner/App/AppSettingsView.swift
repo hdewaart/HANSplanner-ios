@@ -29,6 +29,7 @@ struct AppSettingsView: View {
                     NavigationLink("Calendar", destination: calendarSettings)
                     NavigationLink("File Library", destination: fileLibrarySettings)
                     NavigationLink("Language", destination: languageSettings)
+                        .accessibilityIdentifier("settings.language")
                     NavigationLink("Appearance", destination: appearanceSettings)
                 }
 
