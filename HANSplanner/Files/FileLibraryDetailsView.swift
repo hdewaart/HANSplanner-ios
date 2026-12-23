@@ -857,11 +857,8 @@ struct FileLibraryDetailsView: View {
     private func schedulePendingDetailsSheetPresentation() {
         detailsSheetTransitionTask?.cancel()
         detailsSheetTransitionTask = Task { @MainActor in
-            do {
-                try await Task.sleep(for: .milliseconds(300))
-            } catch is CancellationError {
-                return
-            }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
             detailsSheetTransitionTask = nil
             isDetailsSheetPresented = false
             guard let pendingDetailsSheet else { return }
