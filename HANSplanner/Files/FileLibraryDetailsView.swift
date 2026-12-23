@@ -115,13 +115,8 @@ struct FileLibraryDetailsView: View {
                 : .automatic,
             for: .tabBar
         )
-        .sheet(item: $activeDetailsSheet) { sheet in
-            switch sheet {
-            case .versions:
-                versionsDrawer
-            case .comments:
-                commentsDrawer
-            }
+        .sheet(isPresented: $isEditDetailsPresented) {
+            editDetailsSheet
         }
         .fullScreenCover(isPresented: $isFullscreenImagePresented) {
             if let previewImage {
@@ -191,9 +186,13 @@ struct FileLibraryDetailsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .sheet(isPresented: $isEditDetailsPresented) {
-            editDetailsSheet
-                .onAppear { NSLog("File Library edit sheet appeared") }
+        .sheet(item: $activeDetailsSheet) { sheet in
+            switch sheet {
+            case .versions:
+                versionsDrawer
+            case .comments:
+                commentsDrawer
+            }
         }
     }
 
@@ -836,7 +835,6 @@ struct FileLibraryDetailsView: View {
     }
 
     private func beginEditing(_ file: PlannerMediaLibraryItem) {
-        NSLog("File Library edit action invoked")
         editDraft = PlannerMediaLibraryEditData(file: file)
         editError = nil
         isEditDetailsPresented = true
