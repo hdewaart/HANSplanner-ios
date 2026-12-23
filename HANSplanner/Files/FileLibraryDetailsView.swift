@@ -60,8 +60,6 @@ struct FileLibraryDetailsView: View {
     @State private var commentPendingDeletion: PlannerMediaLibraryComment?
     @State private var commentActionError: String?
     @State private var isSavingComment = false
-    @State private var transferRequest: FileLibraryTransferRequest?
-    @State private var transferMessage: String?
 
     private var itemID: Int { currentItemID ?? initialItemID }
 
@@ -153,36 +151,6 @@ struct FileLibraryDetailsView: View {
                     isFullscreenImagePresented = false
                 }
             }
-        }
-        .sheet(item: $transferRequest) { request in
-            NavigationStack {
-                FileLibraryDestinationPicker(
-                    api: api,
-                    session: session,
-                    companyID: companyID,
-                    request: request,
-                    onFinished: { copyMessage in
-                        if let copyMessage {
-                            transferMessage = copyMessage
-                        } else {
-                            Task { await loadFile() }
-                        }
-                        onUpdated()
-                    }
-                )
-            }
-            .presentationDetents([.large])
-        }
-        .alert(
-            "Copy queued",
-            isPresented: Binding(
-                get: { transferMessage != nil },
-                set: { if !$0 { transferMessage = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(verbatim: transferMessage ?? "")
         }
         .confirmationDialog(
             "Delete this comment?",
