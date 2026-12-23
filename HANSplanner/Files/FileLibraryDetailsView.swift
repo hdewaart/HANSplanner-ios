@@ -37,6 +37,8 @@ struct FileLibraryDetailsView: View {
     let initialItemID: Int
     let siblingItemIDs: [Int]
     let realtimeRefreshID: Int
+    let commentsRefreshID: Int
+    let commentsRefreshItemIDs: Set<Int>
     let onUpdated: () -> Void
     let onUploadVersion: (Int) -> Void
 
@@ -71,6 +73,7 @@ struct FileLibraryDetailsView: View {
     @State private var commentsError: String?
     @State private var commentDraft = ""
     @FocusState private var isCommentInputFocused: Bool
+    @FocusState private var isEditingCommentFocused: Bool
     @State private var isCommentKeyboardVisible = false
     @State private var commentVisibility = "public"
     @State private var replyToComment: PlannerMediaLibraryComment?
@@ -123,7 +126,10 @@ struct FileLibraryDetailsView: View {
             (
                 UIDevice.current.userInterfaceIdiom == .phone &&
                     verticalSizeClass == .compact
-            ) || (isCommentInputFocused && isCommentKeyboardVisible)
+            ) || (
+                (isCommentInputFocused || isEditingCommentFocused)
+                    && isCommentKeyboardVisible
+            )
                 ? .hidden
                 : .automatic,
             for: .tabBar
@@ -171,6 +177,10 @@ struct FileLibraryDetailsView: View {
         }
         .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
             await loadComments()
+        }
+        .onChange(of: commentsRefreshID) { _, _ in
+            guard commentsRefreshItemIDs.contains(itemID) else { return }
+            Task { await refreshCommentsFromRealtime() }
         }
     }
 
@@ -367,7 +377,10 @@ struct FileLibraryDetailsView: View {
             .padding(.top, 16)
             .padding(
                 .bottom,
-                isCommentInputFocused && isCommentKeyboardVisible ? 0 : 16
+                (isCommentInputFocused || isEditingCommentFocused)
+                    && isCommentKeyboardVisible
+                    ? 0
+                    : 16
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
@@ -647,6 +660,7 @@ struct FileLibraryDetailsView: View {
                 TextField("Write a comment…", text: $editCommentDraft, axis: .vertical)
                     .lineLimit(2...5)
                     .disabled(isSavingComment)
+                    .focused($isEditingCommentFocused)
                     .onChange(of: editCommentDraft) { _, value in
                         if value.unicodeScalars.count > 2000 {
                             editCommentDraft = String(value.unicodeScalars.prefix(2000))
@@ -691,50 +705,83 @@ struct FileLibraryDetailsView: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                HStack(spacing: 14) {
+                HStack(alignment: .center, spacing: 10) {
                     Button {
                         replyToComment = comment
                         commentActionError = nil
                     } label: {
-                        Label("Reply", systemImage: "arrowshape.turn.up.left")
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrowshape.turn.up.left")
+                                .font(.system(size: 18))
+                                .frame(width: 28, height: 28)
+                            Text("Reply")
+                                .font(.system(size: 13))
+                        }
                     }
                     .disabled(isSavingComment)
                     if comment.canEdit {
+                        Button {
+                            Task { await toggleCommentCompletion(comment) }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(
+                                    systemName: comment.isCompleted
+                                        ? "arrow.uturn.backward"
+                                        : "checkmark.circle"
+                                )
+                                .foregroundColor(
+                                    comment.isCompleted
+                                        ? PlannerPalette.fileCommentCompletedColor(for: colorScheme)
+                                        : nil
+                                )
+                                .font(.system(size: 18))
+                                .frame(width: 28, height: 28)
+                                Text(
+                                    LocalizedStringKey(
+                                        comment.isCompleted ? "Reopen" : "Complete"
+                                    )
+                                )
+                                    .font(.system(size: 13))
+                            }
+                        }
+                        .accessibilityLabel(comment.isCompleted ? "Reopen" : "Complete")
+                        .disabled(isSavingComment)
                         Button {
                             editingComment = comment
                             editCommentDraft = comment.body
                             editCommentVisibility = comment.visibility
                             commentActionError = nil
                         } label: {
-                            Label {
+                            HStack(spacing: 3) {
+                                PlannerEditIcon(size: 20)
+                                    .frame(width: 28, height: 28)
                                 Text("Edit")
-                            } icon: {
-                                PlannerEditIcon(size: 18)
+                                    .font(.system(size: 13))
                             }
                         }
-                        .disabled(isSavingComment)
-                        Button {
-                            Task { await toggleCommentCompletion(comment) }
-                        } label: {
-                            Label(
-                                comment.isCompleted ? "Reopen" : "Complete",
-                                systemImage: comment.isCompleted
-                                    ? "arrow.uturn.backward"
-                                    : "checkmark.circle"
-                            )
-                        }
+                        .accessibilityLabel("Edit")
                         .disabled(isSavingComment)
                     }
                     if comment.canDelete {
-                        Button(role: .destructive) {
+                        Button {
                             commentPendingDeletion = comment
                         } label: {
-                            Label("Delete", systemImage: "trash")
+                            HStack(spacing: 3) {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(.red)
+                                    .frame(width: 28, height: 28)
+                                Text("Delete")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.red)
+                            }
                         }
+                        .accessibilityLabel("Delete")
                         .disabled(isSavingComment)
                     }
                 }
-                .font(.caption2)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(.secondary)
                 .buttonStyle(.borderless)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -809,6 +856,25 @@ struct FileLibraryDetailsView: View {
             return
         } catch {
             commentsError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func refreshCommentsFromRealtime() async {
+        guard let companyID else { return }
+        do {
+            let loadedComments = try await api.getMediaLibraryComments(
+                session: session,
+                companyID: companyID,
+                itemID: itemID
+            )
+            guard !Task.isCancelled else { return }
+            comments = loadedComments
+            commentActionError = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            commentActionError = error.localizedDescription
         }
     }
 

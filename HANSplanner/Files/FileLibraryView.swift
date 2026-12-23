@@ -359,6 +359,9 @@ struct FileLibraryView: View {
     @State private var foldersExpanded = true
     @State private var filesExpanded = true
     @State private var refreshID = 0
+    @State private var realtimeDetailRefreshID = 0
+    @State private var commentsRefreshID = 0
+    @State private var commentsRefreshItemIDs = Set<Int>()
     @State private var loadRequestID = UUID()
     @State private var isLoading = false
     @State private var failedPage: Int?
@@ -832,7 +835,9 @@ struct FileLibraryView: View {
                         companyID: companyID,
                         initialItemID: itemID,
                         siblingItemIDs: siblingFileIDs,
-                        realtimeRefreshID: refreshID,
+                        realtimeRefreshID: realtimeDetailRefreshID,
+                        commentsRefreshID: commentsRefreshID,
+                        commentsRefreshItemIDs: commentsRefreshItemIDs,
                         onUpdated: { refreshID += 1 },
                         onUploadVersion: { targetID in
                             versionUploadTargetID = targetID
@@ -944,6 +949,16 @@ struct FileLibraryView: View {
             ) {
                 page = 1
                 refreshID += 1
+                realtimeDetailRefreshID += 1
+            } onItemsChanged: { change in
+                page = 1
+                refreshID += 1
+                if change.action == "comments_changed" {
+                    commentsRefreshItemIDs = change.itemIDs
+                    commentsRefreshID += 1
+                } else {
+                    realtimeDetailRefreshID += 1
+                }
             }
         }
     }
@@ -1516,7 +1531,9 @@ struct FileLibraryView: View {
                                 companyID: companyID,
                                 initialItemID: file.id,
                                 siblingItemIDs: siblingFileIDs,
-                                realtimeRefreshID: refreshID,
+                                realtimeRefreshID: realtimeDetailRefreshID,
+                                commentsRefreshID: commentsRefreshID,
+                                commentsRefreshItemIDs: commentsRefreshItemIDs,
                                 onUpdated: { refreshID += 1 },
                                 onUploadVersion: { targetID in
                                     versionUploadTargetID = targetID

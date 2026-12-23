@@ -1,6 +1,11 @@
 import Foundation
 import OSLog
 
+struct PlannerMediaLibraryItemsChange {
+    let action: String
+    let itemIDs: Set<Int>
+}
+
 private let mediaLibraryRealtimeLogger = Logger(
     subsystem: Bundle.main.bundleIdentifier ?? "com.hansplanner.ios",
     category: "MediaLibraryRealtime"
@@ -12,7 +17,8 @@ func listenForMediaLibraryChanges(
     api: PlannerAPI,
     session: PlannerSession,
     companyID: Int,
-    invalidate: @escaping @MainActor () -> Void
+    invalidate: @escaping @MainActor () -> Void,
+    onItemsChanged: @escaping @MainActor (PlannerMediaLibraryItemsChange) -> Void
 ) async {
     var retryDelay: UInt64 = 2
     while !Task.isCancelled {
@@ -22,7 +28,8 @@ func listenForMediaLibraryChanges(
                 api: api,
                 session: session,
                 companyID: companyID,
-                invalidate: invalidate
+                invalidate: invalidate,
+                onItemsChanged: onItemsChanged
             )
             retryDelay = 2
         } catch {
@@ -46,7 +53,8 @@ private func listenOnMediaLibrarySocket(
     api: PlannerAPI,
     session: PlannerSession,
     companyID: Int,
-    invalidate: @escaping @MainActor () -> Void
+    invalidate: @escaping @MainActor () -> Void,
+    onItemsChanged: @escaping @MainActor (PlannerMediaLibraryItemsChange) -> Void
 ) async throws {
     let socket = URLSession.shared.webSocketTask(with: url)
     socket.resume()
@@ -113,7 +121,21 @@ private func listenOnMediaLibrarySocket(
                       frame["channel"] as? String == channelName else {
                     continue
                 }
-                invalidate()
+                if event == "MediaLibraryItemsChanged",
+                   let payload = realtimeObject(frame["data"]),
+                   let action = payload["action"] as? String,
+                   let rawItemIDs = payload["ids"] as? [NSNumber] {
+                    let itemIDs = Set(rawItemIDs.map(\.intValue).filter { $0 > 0 })
+                    guard !itemIDs.isEmpty else {
+                        invalidate()
+                        continue
+                    }
+                    onItemsChanged(
+                        PlannerMediaLibraryItemsChange(action: action, itemIDs: itemIDs)
+                    )
+                } else {
+                    invalidate()
+                }
             }
         }
     } onCancel: {

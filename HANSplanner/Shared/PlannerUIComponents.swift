@@ -72,6 +72,12 @@ enum PlannerPalette {
             : Color(red: 204.0 / 255.0, green: 213.0 / 255.0, blue: 224.0 / 255.0)
     }
 
+    static func fileCommentCompletedColor(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 74.0 / 255.0, green: 222.0 / 255.0, blue: 128.0 / 255.0)
+            : Color(red: 21.0 / 255.0, green: 128.0 / 255.0, blue: 61.0 / 255.0)
+    }
+
     static func commentInputFill(for colorScheme: ColorScheme) -> Color {
         colorScheme == .dark
             ? Color(red: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0)
