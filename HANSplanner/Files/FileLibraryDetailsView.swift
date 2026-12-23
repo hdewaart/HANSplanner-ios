@@ -849,11 +849,15 @@ struct FileLibraryDetailsView: View {
     }
 
     private func detailsSheetDidDismiss() {
-        isDetailsSheetPresented = false
-        guard let pendingDetailsSheet else { return }
-        self.pendingDetailsSheet = nil
         Task { @MainActor in
-            await Task.yield()
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch is CancellationError {
+                return
+            }
+            isDetailsSheetPresented = false
+            guard let pendingDetailsSheet else { return }
+            self.pendingDetailsSheet = nil
             presentDetailsSheet(pendingDetailsSheet)
         }
     }
