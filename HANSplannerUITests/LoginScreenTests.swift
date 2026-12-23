@@ -22,11 +22,8 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["login.passkey"].isHittable)
         XCTAssertTrue(app.buttons["login.google"].isHittable)
         XCTAssertTrue(app.buttons["login.microsoft"].isHittable)
-
-        app.swipeUp()
         XCTAssertTrue(passwordField.isHittable)
         XCTAssertTrue(signInButton.isHittable)
-        app.swipeDown()
         attachScreenshot(named: "HANSplanner login screen")
     }
 
@@ -59,7 +56,11 @@ final class LoginScreenTests: XCTestCase {
             return
         }
 
-        scrollCalendarControlsToRight(in: app)
+        guard scrollCalendarControlsToRight(in: app) else {
+            attachScreenshot(named: "HANSplanner Calendar controls could not scroll")
+            XCTFail("The calendar toolbar should scroll to reveal its search control.")
+            return
+        }
         let searchToggle = app.buttons["calendar.search.toggle"]
         XCTAssertTrue(searchToggle.waitForExistence(timeout: 5))
         XCTAssertTrue(searchToggle.isHittable, "Search should be visible after scrolling the calendar controls.")
@@ -285,37 +286,33 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner File Library after save media details")
     }
 
-    private func scrollCalendarControlsToRight(in app: XCUIApplication) {
+    private func scrollCalendarControlsToRight(in app: XCUIApplication) -> Bool {
         let calendarControls = app.scrollViews["calendar.controls"]
-        guard calendarControls.waitForExistence(timeout: 5) else {
-            XCTFail("Calendar controls should exist before scrolling.")
-            return
-        }
+        guard calendarControls.waitForExistence(timeout: 5) else { return false }
         let todayButton = app.buttons["calendar.today"]
-        guard todayButton.waitForExistence(timeout: 5) else {
-            XCTFail("The Today button should be visible before scrolling calendar controls.")
-            return
-        }
+        guard todayButton.waitForExistence(timeout: 5) else { return false }
         let rightmostControl = app.buttons["calendar.refresh"]
-        guard rightmostControl.waitForExistence(timeout: 5) else {
-            XCTFail("The rightmost calendar control should exist before scrolling.")
-            return
-        }
-        let dragStart = calendarControls.coordinate(
-            withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)
-        )
-        let dragEnd = calendarControls.coordinate(
-            withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)
-        )
+        guard rightmostControl.waitForExistence(timeout: 5) else { return false }
+        let rowY = (todayButton.frame.midY - calendarControls.frame.minY)
+            / calendarControls.frame.height
         for _ in 0..<5 {
+            let refreshFrame = rightmostControl.frame
+            if calendarControls.frame.contains(
+                CGPoint(x: refreshFrame.midX, y: refreshFrame.midY)
+            ) {
+                return true
+            }
+            let dragStart = calendarControls.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.9, dy: rowY)
+            )
+            let dragEnd = calendarControls.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.1, dy: rowY)
+            )
             dragStart.press(forDuration: 0.1, thenDragTo: dragEnd)
         }
         let refreshFrame = rightmostControl.frame
-        XCTAssertTrue(
-            calendarControls.frame.contains(
-                CGPoint(x: refreshFrame.midX, y: refreshFrame.midY)
-            ),
-            "The Refresh control should be visible after scrolling calendar controls."
+        return calendarControls.frame.contains(
+            CGPoint(x: refreshFrame.midX, y: refreshFrame.midY)
         )
     }
 
@@ -496,7 +493,11 @@ final class LoginScreenTests: XCTestCase {
             attachScreenshot(named: "HANSplanner Calendar \(period.capitalized) view")
         }
 
-        scrollCalendarControlsToRight(in: app)
+        guard scrollCalendarControlsToRight(in: app) else {
+            attachScreenshot(named: "HANSplanner Calendar controls could not scroll")
+            XCTFail("The calendar toolbar should scroll to reveal its trailing controls.")
+            return
+        }
         let trailingControlIdentifiers = [
             "calendar.filters",
             "calendar.projectDeadlines",
@@ -563,9 +564,7 @@ final class LoginScreenTests: XCTestCase {
         attachScreenshot(named: "HANSplanner Calendar booking lookup")
         app.navigationBars["Find booking"].buttons["Cancel"].tap()
         let projectSearchButton = app.buttons["calendar.project.search"]
-        for _ in 0..<3 where !projectSearchButton.isHittable {
-            app.swipeUp()
-        }
+        XCTAssertTrue(projectSearchButton.waitForExistence(timeout: 5))
         XCTAssertTrue(projectSearchButton.isHittable)
         projectSearchButton.tap()
         XCTAssertTrue(app.navigationBars["Find project"].waitForExistence(timeout: 5))
