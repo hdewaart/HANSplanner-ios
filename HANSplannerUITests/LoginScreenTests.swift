@@ -245,45 +245,87 @@ final class LoginScreenTests: XCTestCase {
         let versionsButton = app.buttons["Versions"]
         XCTAssertTrue(versionsButton.waitForExistence(timeout: 5))
         versionsButton.tap()
-        XCTAssertTrue(app.navigationBars["Versions"].waitForExistence(timeout: 5))
+        guard app.navigationBars["Versions"].waitForExistence(timeout: 5) else {
+            attachScreenshot(named: "HANSplanner File Library versions sheet missing")
+            XCTFail("The Versions sheet should appear after tapping Versions.")
+            return
+        }
         let versionsLoaded = app.descendants(matching: .any)["fileLibrary.versions.loaded"]
-        XCTAssertTrue(versionsLoaded.waitForExistence(timeout: 90))
+        guard versionsLoaded.waitForExistence(timeout: 90) else {
+            attachScreenshot(named: "HANSplanner File Library versions did not load")
+            XCTFail("The Versions sheet should finish loading.")
+            return
+        }
         attachScreenshot(named: "HANSplanner File Library versions")
         let closeVersions = app.buttons["fileLibrary.versions.close"]
-        XCTAssertTrue(closeVersions.waitForExistence(timeout: 5))
+        guard closeVersions.waitForExistence(timeout: 5) else {
+            XCTFail("The Versions sheet should provide a Close button.")
+            return
+        }
         closeVersions.tap()
 
+        let versionsDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: app.navigationBars["Versions"]
+        )
+        guard XCTWaiter.wait(for: [versionsDismissed], timeout: 5) == .completed else {
+            attachScreenshot(named: "HANSplanner File Library versions sheet did not close")
+            XCTFail("The Versions sheet should close before opening Comments.")
+            return
+        }
         let commentsButton = app.buttons["Comments"]
-        XCTAssertTrue(commentsButton.waitForExistence(timeout: 5))
+        guard commentsButton.waitForExistence(timeout: 5) else {
+            XCTFail("The Comments button should be available after closing Versions.")
+            return
+        }
         commentsButton.tap()
-        XCTAssertTrue(app.navigationBars["Comments"].waitForExistence(timeout: 5))
+        guard app.navigationBars["Comments"].waitForExistence(timeout: 5) else {
+            attachScreenshot(named: "HANSplanner File Library comments sheet missing")
+            XCTFail("The Comments sheet should appear after tapping Comments.")
+            return
+        }
         let commentsLoaded = app.descendants(matching: .any)["fileLibrary.comments.loaded"]
-        XCTAssertTrue(commentsLoaded.waitForExistence(timeout: 90))
+        guard commentsLoaded.waitForExistence(timeout: 90) else {
+            attachScreenshot(named: "HANSplanner File Library comments did not load")
+            XCTFail("The Comments sheet should finish loading.")
+            return
+        }
         attachScreenshot(named: "HANSplanner File Library comments")
         let closeComments = app.buttons["fileLibrary.comments.close"]
-        XCTAssertTrue(closeComments.waitForExistence(timeout: 5))
+        guard closeComments.waitForExistence(timeout: 5) else {
+            XCTFail("The Comments sheet should provide a Close button.")
+            return
+        }
         closeComments.tap()
 
         let commentsDismissed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"),
             object: app.navigationBars["Comments"]
         )
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [commentsDismissed], timeout: 5),
-            .completed,
-            "The Comments sheet should close before reopening the edit sheet."
-        )
+        guard XCTWaiter.wait(for: [commentsDismissed], timeout: 5) == .completed else {
+            attachScreenshot(named: "HANSplanner File Library comments sheet did not close")
+            XCTFail("The Comments sheet should close before reopening the edit sheet.")
+            return
+        }
         let editButtonAfterComments = app.descendants(matching: .any)
             .matching(identifier: "fileLibrary.editDetails")
             .firstMatch
-        XCTAssertTrue(editButtonAfterComments.waitForExistence(timeout: 5))
-        XCTAssertTrue(editButtonAfterComments.isHittable)
+        guard editButtonAfterComments.waitForExistence(timeout: 5),
+              editButtonAfterComments.isHittable
+        else {
+            XCTFail("The Edit button should be available after closing Comments.")
+            return
+        }
         editButtonAfterComments.tap()
 
         let saveButton = app.descendants(matching: .any)
             .matching(identifier: "fileLibrary.saveDetails")
             .firstMatch
-        XCTAssertTrue(saveButton.waitForExistence(timeout: 30))
+        guard saveButton.waitForExistence(timeout: 30) else {
+            attachScreenshot(named: "HANSplanner File Library edit sheet missing")
+            XCTFail("The edit sheet should appear after tapping Edit.")
+            return
+        }
         attachScreenshot(named: "HANSplanner File Library edit media details")
         XCTAssertTrue(saveButton.isHittable)
         saveButton.tap()
@@ -629,7 +671,11 @@ final class LoginScreenTests: XCTestCase {
             app.navigationBars[title].buttons["Cancel"].tap()
         }
 
-        scrollCalendarControlsToRight(in: app)
+        guard scrollCalendarControlsToRight(in: app) else {
+            attachScreenshot(named: "HANSplanner Calendar search controls missing")
+            XCTFail("The calendar toolbar should scroll to reveal its search control.")
+            return
+        }
         let searchToggle = app.buttons["calendar.search.toggle"]
         XCTAssertTrue(searchToggle.waitForExistence(timeout: 5))
         searchToggle.tap()
