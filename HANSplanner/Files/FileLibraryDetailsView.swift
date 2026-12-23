@@ -193,6 +193,7 @@ struct FileLibraryDetailsView: View {
         .padding(.vertical, 12)
         .sheet(isPresented: $isEditDetailsPresented) {
             editDetailsSheet
+                .onAppear { NSLog("File Library edit sheet appeared") }
         }
     }
 
@@ -835,6 +836,7 @@ struct FileLibraryDetailsView: View {
     }
 
     private func beginEditing(_ file: PlannerMediaLibraryItem) {
+        NSLog("File Library edit action invoked")
         editDraft = PlannerMediaLibraryEditData(file: file)
         editError = nil
         isEditDetailsPresented = true
