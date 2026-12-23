@@ -28,6 +28,7 @@ struct FileLibraryDetailsView: View {
     @State private var currentItemID: Int?
     @State private var activeDetailsSheet: DetailsSheet?
     @State private var pendingDetailsSheet: DetailsSheet?
+    @State private var detailsSheetTransitionTask: Task<Void, Never>?
     @State private var isDetailsSheetPresented = false
     @State private var isFullscreenImagePresented = false
     @State private var file: PlannerMediaLibraryItem?
@@ -842,6 +843,7 @@ struct FileLibraryDetailsView: View {
         guard !isDetailsSheetPresented else {
             pendingDetailsSheet = sheet
             dismissDetailsSheet()
+            schedulePendingDetailsSheetPresentation()
             return
         }
         isDetailsSheetPresented = true
@@ -849,12 +851,18 @@ struct FileLibraryDetailsView: View {
     }
 
     private func detailsSheetDidDismiss() {
-        Task { @MainActor in
+        schedulePendingDetailsSheetPresentation()
+    }
+
+    private func schedulePendingDetailsSheetPresentation() {
+        detailsSheetTransitionTask?.cancel()
+        detailsSheetTransitionTask = Task { @MainActor in
             do {
                 try await Task.sleep(for: .milliseconds(300))
             } catch is CancellationError {
                 return
             }
+            detailsSheetTransitionTask = nil
             isDetailsSheetPresented = false
             guard let pendingDetailsSheet else { return }
             self.pendingDetailsSheet = nil
