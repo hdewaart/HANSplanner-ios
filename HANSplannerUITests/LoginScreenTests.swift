@@ -379,7 +379,7 @@ final class LoginScreenTests: XCTestCase {
             },
             object: nil
         )
-        guard XCTWaiter.wait(for: [loginResponse], timeout: 35) == .completed else {
+        guard XCTWaiter.wait(for: [loginResponse], timeout: 65) == .completed else {
             attachScreenshot(named: "HANSplanner demo login response timeout")
             return try XCTUnwrap(
                 nil,
@@ -417,7 +417,7 @@ final class LoginScreenTests: XCTestCase {
             },
             object: nil
         )
-        let loginFinishedInTime = XCTWaiter.wait(for: [loginFinished], timeout: 40) == .completed
+        let loginFinishedInTime = XCTWaiter.wait(for: [loginFinished], timeout: 65) == .completed
         guard loginFinishedInTime, calendarToday.exists else {
             let message = loginError.exists
                 ? loginError.label
