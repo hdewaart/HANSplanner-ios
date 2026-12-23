@@ -361,7 +361,7 @@ private struct LoginView: View {
                         Image("HANSplannerLogo")
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 78, height: 78)
+                            .frame(width: 112, height: 112)
                             .accessibilityLabel("HANSplanner logo")
                         Text("HANSplanner")
                             .font(.largeTitle.bold())
@@ -473,8 +473,10 @@ private struct LoginView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "key.fill")
+                        .foregroundStyle(.white)
                         .accessibilityHidden(true)
                     Text("Continue with a passkey")
+                        .foregroundStyle(.white)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -493,6 +495,7 @@ private struct LoginView: View {
                         .frame(width: 18, height: 18)
                         .accessibilityHidden(true)
                     Text("Continue with Google")
+                        .foregroundStyle(.white)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -507,6 +510,7 @@ private struct LoginView: View {
                 HStack(spacing: 8) {
                     microsoftLogo
                     Text("Continue with Microsoft")
+                        .foregroundStyle(.white)
                 }
                 .frame(maxWidth: .infinity)
             }

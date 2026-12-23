@@ -711,8 +711,9 @@ final class LoginScreenTests: XCTestCase {
             .firstMatch
         XCTAssertTrue(englishLanguage.waitForExistence(timeout: 5))
         englishLanguage.tap()
-        XCTAssertTrue(tabBar.buttons["tab.calendar"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 5))
+        let englishCalendarTab = tabBar.buttons["tab.calendar"]
+        XCTAssertTrue(englishCalendarTab.waitForExistence(timeout: 5))
+        XCTAssertEqual(englishCalendarTab.label, "Calendar")
 
         tapTab(named: "Account", in: app)
         XCTAssertTrue(app.staticTexts["Account"].waitForExistence(timeout: 10))
