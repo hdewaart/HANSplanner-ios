@@ -4,6 +4,14 @@ import UniformTypeIdentifiers
 import WebKit
 
 struct FileLibraryDetailsView: View {
+    private enum DetailsSheet: String, Identifiable {
+        case versions
+        case comments
+        case edit
+
+        var id: String { rawValue }
+    }
+
     let api: PlannerAPI
     let session: PlannerSession
     let companyID: Int?
@@ -18,8 +26,7 @@ struct FileLibraryDetailsView: View {
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
     @State private var currentItemID: Int?
-    @State private var isVersionsPresented = false
-    @State private var isCommentsPresented = false
+    @State private var activeDetailsSheet: DetailsSheet?
     @State private var isFullscreenImagePresented = false
     @State private var file: PlannerMediaLibraryItem?
     @State private var previewImage: UIImage?
@@ -35,7 +42,6 @@ struct FileLibraryDetailsView: View {
     @State private var previewError: String?
     @State private var downloadError: String?
     @State private var sharedFile: SharedFile?
-    @State private var isEditPresented = false
     @State private var editDraft = PlannerMediaLibraryEditData()
     @State private var editError: String?
     @State private var isSavingDetails = false
@@ -111,11 +117,33 @@ struct FileLibraryDetailsView: View {
                 : .automatic,
             for: .tabBar
         )
-        .sheet(isPresented: $isVersionsPresented) {
-            versionsDrawer
-        }
-        .sheet(isPresented: $isCommentsPresented) {
-            commentsDrawer
+        .sheet(item: $activeDetailsSheet) { sheet in
+            switch sheet {
+            case .versions:
+                versionsDrawer
+            case .comments:
+                commentsDrawer
+            case .edit:
+                NavigationStack {
+                    if let file {
+                        FileLibraryEditDetailsSheet(
+                            api: api,
+                            session: session,
+                            companyID: companyID,
+                            file: file,
+                            draft: $editDraft,
+                            error: $editError,
+                            isSaving: $isSavingDetails,
+                            isDeleting: $isDeletingEditedFile,
+                            onSave: saveDetails,
+                            onDelete: deleteEditedFile
+                        )
+                    } else {
+                        ProgressView("Loading file details…")
+                    }
+                }
+                .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
+            }
         }
         .fullScreenCover(isPresented: $isFullscreenImagePresented) {
             if let previewImage {
@@ -258,14 +286,14 @@ struct FileLibraryDetailsView: View {
                 label: "Versions",
                 badge: versionCount
             ) {
-                isVersionsPresented = true
+                activeDetailsSheet = .versions
             }
             FileLibraryPreviewIconButton(
                 systemName: "bubble.left",
                 label: "Comments",
                 badge: comments.isEmpty ? nil : comments.count
             ) {
-                isCommentsPresented = true
+                activeDetailsSheet = .comments
             }
             Spacer(minLength: 0)
             if let file {
@@ -277,23 +305,6 @@ struct FileLibraryDetailsView: View {
                     beginEditing(file)
                 }
                 .accessibilityIdentifier("fileLibrary.editDetails")
-                .sheet(isPresented: $isEditPresented) {
-                    NavigationStack {
-                        FileLibraryEditDetailsSheet(
-                            api: api,
-                            session: session,
-                            companyID: companyID,
-                            file: file,
-                            draft: $editDraft,
-                            error: $editError,
-                            isSaving: $isSavingDetails,
-                            isDeleting: $isDeletingEditedFile,
-                            onSave: saveDetails,
-                            onDelete: deleteEditedFile
-                        )
-                    }
-                    .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
-                }
             }
             FileLibraryPreviewIconButton(systemName: "xmark", label: "Close") {
                 dismiss()
@@ -306,7 +317,7 @@ struct FileLibraryDetailsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Button {
-                        isVersionsPresented = false
+                        activeDetailsSheet = nil
                         onUploadVersion(itemID)
                     } label: {
                         Label("Upload new version", systemImage: "arrow.up.doc")
@@ -328,7 +339,7 @@ struct FileLibraryDetailsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { isVersionsPresented = false }
+                    Button("Close") { activeDetailsSheet = nil }
                         .accessibilityIdentifier("fileLibrary.versions.close")
                 }
             }
@@ -351,7 +362,7 @@ struct FileLibraryDetailsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { isCommentsPresented = false }
+                    Button("Close") { activeDetailsSheet = nil }
                         .accessibilityIdentifier("fileLibrary.comments.close")
                 }
             }
@@ -853,12 +864,12 @@ struct FileLibraryDetailsView: View {
     private func beginEditing(_ file: PlannerMediaLibraryItem) {
         editDraft = PlannerMediaLibraryEditData(file: file)
         editError = nil
-        isEditPresented = true
+        activeDetailsSheet = .edit
     }
 
     @MainActor
     private func saveDetails() async {
-        guard let companyID, let file else {
+        guard let companyID, file != nil else {
             editError = String(
                 localized: "The file details could not be saved.",
                 locale: PlannerApplicationLanguage.currentLocale
@@ -877,7 +888,7 @@ struct FileLibraryDetailsView: View {
             )
             guard !Task.isCancelled else { return }
             self.file = updatedFile
-            isEditPresented = false
+            activeDetailsSheet = nil
             onUpdated()
         } catch is CancellationError {
             return
@@ -905,7 +916,7 @@ struct FileLibraryDetailsView: View {
                 itemIDs: [itemID]
             )
             guard !Task.isCancelled else { return }
-            isEditPresented = false
+            activeDetailsSheet = nil
             onUpdated()
             dismiss()
         } catch is CancellationError {
