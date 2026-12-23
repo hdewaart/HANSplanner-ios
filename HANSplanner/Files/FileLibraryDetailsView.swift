@@ -1,12 +1,37 @@
+import Combine
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import WebKit
 
 struct FileLibraryDetailsView: View {
-    private enum DetailsSheet: String, Identifiable {
+    private enum DetailsPage: String {
         case versions
         case comments
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .versions: "Versions"
+            case .comments: "Comments"
+            }
+        }
+
+        var titleAccessibilityIdentifier: String {
+            switch self {
+            case .versions: "fileLibrary.versions.title"
+            case .comments: "fileLibrary.comments.title"
+            }
+        }
+
+        var closeAccessibilityIdentifier: String {
+            switch self {
+            case .versions: "fileLibrary.versions.close"
+            case .comments: "fileLibrary.comments.close"
+            }
+        }
+    }
+
+    private enum DetailsSheet: String, Identifiable {
         case edit
 
         var id: String { rawValue }
@@ -26,9 +51,8 @@ struct FileLibraryDetailsView: View {
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
     @State private var currentItemID: Int?
+    @State private var activeDetailsPage: DetailsPage?
     @State private var activeDetailsSheet: DetailsSheet?
-    @State private var pendingDetailsSheet: DetailsSheet?
-    @State private var isDetailsSheetPresented = false
     @State private var isFullscreenImagePresented = false
     @State private var file: PlannerMediaLibraryItem?
     @State private var previewImage: UIImage?
@@ -52,6 +76,8 @@ struct FileLibraryDetailsView: View {
     @State private var isLoadingComments = true
     @State private var commentsError: String?
     @State private var commentDraft = ""
+    @FocusState private var isCommentInputFocused: Bool
+    @State private var isCommentKeyboardVisible = false
     @State private var commentVisibility = "public"
     @State private var replyToComment: PlannerMediaLibraryComment?
     @State private var editingComment: PlannerMediaLibraryComment?
@@ -87,63 +113,57 @@ struct FileLibraryDetailsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            previewHeader
-            Group {
-                if isLoading && file == nil {
-                    ProgressView("Loading file details…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let errorMessage, file == nil {
-                    ContentUnavailableView {
-                        Label("Couldn’t load file", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(verbatim: errorMessage)
-                    } actions: {
-                        Button("Try again") {
-                            Task { await loadFile() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                } else if let file {
-                    fileDetails(file)
-                }
+        ZStack {
+            if let activeDetailsPage {
+                detailsPageScreen(activeDetailsPage)
+                    .transition(.move(edge: .leading))
+            } else {
+                previewScreen
+                    .transition(.move(edge: .trailing))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.easeInOut(duration: 0.55), value: activeDetailsPage)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(
-            UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
+            (
+                UIDevice.current.userInterfaceIdiom == .phone &&
+                    verticalSizeClass == .compact
+            ) || (isCommentInputFocused && isCommentKeyboardVisible)
                 ? .hidden
                 : .automatic,
             for: .tabBar
         )
-        .sheet(item: $activeDetailsSheet, onDismiss: detailsSheetDidDismiss) { sheet in
-            switch sheet {
-            case .versions:
-                versionsDrawer
-            case .comments:
-                commentsDrawer
-            case .edit:
-                NavigationStack {
-                    if let file {
-                        FileLibraryEditDetailsSheet(
-                            api: api,
-                            session: session,
-                            companyID: companyID,
-                            file: file,
-                            draft: $editDraft,
-                            error: $editError,
-                            isSaving: $isSavingDetails,
-                            isDeleting: $isDeletingEditedFile,
-                            onSave: saveDetails,
-                            onDelete: deleteEditedFile
-                        )
-                    } else {
-                        ProgressView("Loading file details…")
-                    }
+        .onReceive(
+            NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)
+        ) { _ in
+            isCommentKeyboardVisible = true
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
+        ) { _ in
+            isCommentKeyboardVisible = false
+        }
+        .sheet(item: $activeDetailsSheet) { _ in
+            NavigationStack {
+                if let file {
+                    FileLibraryEditDetailsSheet(
+                        api: api,
+                        session: session,
+                        companyID: companyID,
+                        file: file,
+                        draft: $editDraft,
+                        error: $editError,
+                        isSaving: $isSavingDetails,
+                        isDeleting: $isDeletingEditedFile,
+                        onSave: saveDetails,
+                        onDelete: deleteEditedFile
+                    )
+                } else {
+                    ProgressView("Loading file details…")
                 }
-                .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
             }
+            .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
         }
         .fullScreenCover(isPresented: $isFullscreenImagePresented) {
             if let previewImage {
@@ -181,6 +201,32 @@ struct FileLibraryDetailsView: View {
         }
     }
 
+    private var previewScreen: some View {
+        VStack(spacing: 0) {
+            previewHeader
+            Group {
+                if isLoading && file == nil {
+                    ProgressView("Loading file details…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let errorMessage, file == nil {
+                    ContentUnavailableView {
+                        Label("Couldn’t load file", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(verbatim: errorMessage)
+                    } actions: {
+                        Button("Try again") {
+                            Task { await loadFile() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                } else if let file {
+                    fileDetails(file)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     private func fileDetails(_ file: PlannerMediaLibraryItem) -> some View {
         FileLibraryPreviewCard(
             kind: FileLibraryPreviewKind.resolve(for: file),
@@ -199,7 +245,7 @@ struct FileLibraryDetailsView: View {
 
     private var previewHeader: some View {
         let kind: FileLibraryPreviewKind = file.map { FileLibraryPreviewKind.resolve(for: $0) } ?? FileLibraryPreviewKind.none
-        let versionCount = versions.isEmpty ? nil : versions.count
+        let versionCount = versions.isEmpty ? file?.versionsCount : versions.count
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 previewTitle
@@ -256,14 +302,14 @@ struct FileLibraryDetailsView: View {
                 label: "Versions",
                 badge: versionCount
             ) {
-                presentDetailsSheet(.versions)
+                presentDetailsPage(.versions)
             }
             FileLibraryPreviewIconButton(
                 systemName: "bubble.left",
                 label: "Comments",
                 badge: comments.isEmpty ? nil : comments.count
             ) {
-                presentDetailsSheet(.comments)
+                presentDetailsPage(.comments)
             }
             Spacer(minLength: 0)
             if let file {
@@ -282,62 +328,76 @@ struct FileLibraryDetailsView: View {
         }
     }
 
-    private var versionsDrawer: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Button {
-                        dismissDetailsSheet()
-                        onUploadVersion(itemID)
-                    } label: {
-                        Label("Upload new version", systemImage: "arrow.up.doc")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
+    private var versionsScreen: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Button {
+                    dismissDetailsPage()
+                    onUploadVersion(itemID)
+                } label: {
+                    Label("Upload new version", systemImage: "arrow.up.doc")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
 
-                    if let downloadError {
-                        Text(verbatim: downloadError)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                    versionsCard
+                if let downloadError {
+                    Text(verbatim: downloadError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
                 }
-                .padding(16)
+                versionsCard
             }
-            .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
-            .navigationTitle("Versions")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { dismissDetailsSheet() }
-                        .accessibilityIdentifier("fileLibrary.versions.close")
-                }
-            }
+            .padding(16)
         }
+        .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
         .sheet(item: $sharedFile) { sharedFile in
             FileLibraryShareSheet(url: sharedFile.url)
                 .presentationDetents([.medium, .large])
         }
-        .presentationDetents([.medium, .large])
     }
 
-    private var commentsDrawer: some View {
-        NavigationStack {
-            ScrollView {
-                commentsSection
-                    .padding(16)
-            }
+    private var commentsScreen: some View {
+        commentsSection
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(
+                .bottom,
+                isCommentInputFocused && isCommentKeyboardVisible ? 0 : 16
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
-            .navigationTitle("Comments")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { dismissDetailsSheet() }
-                        .accessibilityIdentifier("fileLibrary.comments.close")
+    }
+
+    private func detailsPageScreen(_ page: DetailsPage) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    dismissDetailsPage()
+                } label: {
+                    Label("Back", systemImage: "chevron.left")
+                }
+                .accessibilityIdentifier(page.closeAccessibilityIdentifier)
+                Text(page.title)
+                    .font(.headline)
+                    .accessibilityIdentifier(page.titleAccessibilityIdentifier)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            Group {
+                switch page {
+                case .versions:
+                    versionsScreen
+                case .comments:
+                    commentsScreen
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .presentationDetents([.medium, .large])
+        .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
     }
 
     private var versionsCard: some View {
@@ -436,29 +496,36 @@ struct FileLibraryDetailsView: View {
                         in: Capsule()
                     )
             }
-            if isLoadingComments {
-                ProgressView()
-            } else if let commentsError {
-                Text(verbatim: commentsError)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                Button("Try again") {
-                    Task { await loadComments() }
-                }
-                .buttonStyle(.bordered)
-            } else if comments.isEmpty {
-                Text("No comments yet.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(comments) { comment in
-                    commentRow(comment)
+            ScrollView {
+                if isLoadingComments {
+                    ProgressView()
+                } else if let commentsError {
+                    Text(verbatim: commentsError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                    Button("Try again") {
+                        Task { await loadComments() }
+                    }
+                    .buttonStyle(.bordered)
+                } else if comments.isEmpty {
+                    Text("No comments yet.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(comments) { comment in
+                            commentRow(comment)
+                        }
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .scrollDismissesKeyboard(.interactively)
 
             TextField("Write a comment…", text: $commentDraft, axis: .vertical)
                 .lineLimit(2...5)
                 .disabled(isSavingComment)
+                .focused($isCommentInputFocused)
                 .onChange(of: commentDraft) { _, value in
                     if value.unicodeScalars.count > 2000 {
                         commentDraft = String(value.unicodeScalars.prefix(2000))
@@ -506,7 +573,7 @@ struct FileLibraryDetailsView: View {
             }
         }
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
             PlannerPalette.cardFill(for: colorScheme),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -834,27 +901,18 @@ struct FileLibraryDetailsView: View {
     private func beginEditing(_ file: PlannerMediaLibraryItem) {
         editDraft = PlannerMediaLibraryEditData(file: file)
         editError = nil
-        presentDetailsSheet(.edit)
+        activeDetailsSheet = .edit
     }
 
-    private func presentDetailsSheet(_ sheet: DetailsSheet) {
-        guard activeDetailsSheet != sheet else { return }
-        guard !isDetailsSheetPresented else {
-            pendingDetailsSheet = sheet
-            dismissDetailsSheet()
-            return
+    private func presentDetailsPage(_ page: DetailsPage) {
+        withAnimation(.easeInOut(duration: 0.55)) {
+            activeDetailsPage = page
         }
-        isDetailsSheetPresented = true
-        activeDetailsSheet = sheet
     }
 
-    private func detailsSheetDidDismiss() {
-        isDetailsSheetPresented = false
-        guard let pendingDetailsSheet else { return }
-        self.pendingDetailsSheet = nil
-        Task { @MainActor in
-            await Task.yield()
-            presentDetailsSheet(pendingDetailsSheet)
+    private func dismissDetailsPage() {
+        withAnimation(.easeInOut(duration: 0.55)) {
+            activeDetailsPage = nil
         }
     }
 
