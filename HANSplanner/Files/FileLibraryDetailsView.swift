@@ -31,12 +31,6 @@ struct FileLibraryDetailsView: View {
         }
     }
 
-    private enum DetailsSheet: String, Identifiable {
-        case edit
-
-        var id: String { rawValue }
-    }
-
     let api: PlannerAPI
     let session: PlannerSession
     let companyID: Int?
@@ -52,7 +46,7 @@ struct FileLibraryDetailsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var currentItemID: Int?
     @State private var activeDetailsPage: DetailsPage?
-    @State private var activeDetailsSheet: DetailsSheet?
+    @State private var isEditDetailsPresented = false
     @State private var isFullscreenImagePresented = false
     @State private var file: PlannerMediaLibraryItem?
     @State private var previewImage: UIImage?
@@ -143,27 +137,6 @@ struct FileLibraryDetailsView: View {
             NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)
         ) { _ in
             isCommentKeyboardVisible = false
-        }
-        .sheet(item: $activeDetailsSheet) { _ in
-            NavigationStack {
-                if let file {
-                    FileLibraryEditDetailsSheet(
-                        api: api,
-                        session: session,
-                        companyID: companyID,
-                        file: file,
-                        draft: $editDraft,
-                        error: $editError,
-                        isSaving: $isSavingDetails,
-                        isDeleting: $isDeletingEditedFile,
-                        onSave: saveDetails,
-                        onDelete: deleteEditedFile
-                    )
-                } else {
-                    ProgressView("Loading file details…")
-                }
-            }
-            .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
         }
         .fullScreenCover(isPresented: $isFullscreenImagePresented) {
             if let previewImage {
@@ -259,6 +232,31 @@ struct FileLibraryDetailsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        .sheet(isPresented: $isEditDetailsPresented) {
+            editDetailsSheet
+        }
+    }
+
+    private var editDetailsSheet: some View {
+        NavigationStack {
+            if let file {
+                FileLibraryEditDetailsSheet(
+                    api: api,
+                    session: session,
+                    companyID: companyID,
+                    file: file,
+                    draft: $editDraft,
+                    error: $editError,
+                    isSaving: $isSavingDetails,
+                    isDeleting: $isDeletingEditedFile,
+                    onSave: saveDetails,
+                    onDelete: deleteEditedFile
+                )
+            } else {
+                ProgressView("Loading file details…")
+            }
+        }
+        .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
     }
 
     private var previewTitle: some View {
@@ -313,13 +311,21 @@ struct FileLibraryDetailsView: View {
             }
             Spacer(minLength: 0)
             if let file {
-                FileLibraryPreviewIconButton(
-                    systemName: nil,
-                    label: "Edit file details",
-                    isEnabled: !isSavingDetails && !isDeletingEditedFile
-                ) {
+                Button {
                     beginEditing(file)
+                } label: {
+                    PlannerEditIcon(size: 16)
+                        .foregroundStyle(.primary)
+                        .frame(width: 40, height: 40)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(Color.primary.opacity(0.25), lineWidth: 1)
+                        }
                 }
+                .buttonStyle(.plain)
+                .disabled(isSavingDetails || isDeletingEditedFile)
+                .opacity(isSavingDetails || isDeletingEditedFile ? 0.4 : 1)
+                .accessibilityLabel("Edit file details")
                 .accessibilityIdentifier("fileLibrary.editDetails")
             }
             FileLibraryPreviewIconButton(systemName: "xmark", label: "Close") {
@@ -915,7 +921,7 @@ struct FileLibraryDetailsView: View {
     private func beginEditing(_ file: PlannerMediaLibraryItem) {
         editDraft = PlannerMediaLibraryEditData(file: file)
         editError = nil
-        activeDetailsSheet = .edit
+        isEditDetailsPresented = true
     }
 
     private func presentDetailsPage(_ page: DetailsPage) {
@@ -931,7 +937,7 @@ struct FileLibraryDetailsView: View {
     }
 
     private func dismissDetailsSheet() {
-        activeDetailsSheet = nil
+        isEditDetailsPresented = false
     }
 
     @MainActor
