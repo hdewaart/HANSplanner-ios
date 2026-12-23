@@ -264,7 +264,21 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(closeComments.waitForExistence(timeout: 5))
         closeComments.tap()
 
-        editButton.tap()
+        let commentsDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: app.navigationBars["Comments"]
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [commentsDismissed], timeout: 5),
+            .completed,
+            "The Comments sheet should close before reopening the edit sheet."
+        )
+        let editButtonAfterComments = app.descendants(matching: .any)
+            .matching(identifier: "fileLibrary.editDetails")
+            .firstMatch
+        XCTAssertTrue(editButtonAfterComments.waitForExistence(timeout: 5))
+        XCTAssertTrue(editButtonAfterComments.isHittable)
+        editButtonAfterComments.tap()
 
         let saveButton = app.descendants(matching: .any)
             .matching(identifier: "fileLibrary.saveDetails")
