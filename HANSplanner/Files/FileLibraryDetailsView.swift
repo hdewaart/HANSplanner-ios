@@ -575,7 +575,7 @@ struct FileLibraryDetailsView: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
-            PlannerPalette.cardFill(for: colorScheme),
+            PlannerPalette.emphasizedCardFill(for: colorScheme),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
         .accessibilityIdentifier(
