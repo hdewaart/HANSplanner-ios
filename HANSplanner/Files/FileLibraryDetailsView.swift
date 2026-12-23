@@ -852,7 +852,10 @@ struct FileLibraryDetailsView: View {
         isDetailsSheetPresented = false
         guard let pendingDetailsSheet else { return }
         self.pendingDetailsSheet = nil
-        presentDetailsSheet(pendingDetailsSheet)
+        Task { @MainActor in
+            await Task.yield()
+            presentDetailsSheet(pendingDetailsSheet)
+        }
     }
 
     private func dismissDetailsSheet() {
