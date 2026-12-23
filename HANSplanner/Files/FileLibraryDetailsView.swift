@@ -141,6 +141,7 @@ struct FileLibraryDetailsView: View {
                     }
                 }
                 .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
+                .onAppear { print("File Library edit sheet appeared") }
             }
         }
         .fullScreenCover(isPresented: $isFullscreenImagePresented) {
@@ -830,6 +831,7 @@ struct FileLibraryDetailsView: View {
     }
 
     private func beginEditing(_ file: PlannerMediaLibraryItem) {
+        print("File Library edit requested")
         editDraft = PlannerMediaLibraryEditData(file: file)
         editError = nil
         presentDetailsSheet(.edit)
