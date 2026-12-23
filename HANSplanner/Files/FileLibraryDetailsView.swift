@@ -293,8 +293,7 @@ struct FileLibraryDetailsView: View {
                 FileLibraryPreviewIconButton(
                     systemName: "pencil",
                     label: "Edit file details",
-                    isEnabled: !isSavingDetails && !isDeletingEditedFile,
-                    isOutlinedPencil: true
+                    isEnabled: !isSavingDetails && !isDeletingEditedFile
                 ) {
                     beginEditing(file)
                 }
