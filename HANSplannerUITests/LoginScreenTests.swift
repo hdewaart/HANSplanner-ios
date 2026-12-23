@@ -363,9 +363,9 @@ final class LoginScreenTests: XCTestCase {
             && passwordField.frame.maxY > keyboard.frame.minY - 72 {
             loginForm.swipeUp()
         }
-        passwordField.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        passwordField.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         if !waitForKeyboardFocus(passwordField, timeout: 2) {
-            passwordField.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+            passwordField.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         }
         guard waitForKeyboardFocus(passwordField, timeout: 5) else {
             attachScreenshot(named: "HANSplanner demo password focus failed")
