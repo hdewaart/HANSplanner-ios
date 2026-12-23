@@ -1299,8 +1299,7 @@ struct FileLibraryView: View {
                     folderRenameError = nil
                     renamingFolder = folder
                 } label: {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 14, weight: .semibold))
+                    PlannerEditIcon(size: 16)
                         .foregroundStyle(.primary)
                         .frame(width: 32, height: 32)
                 }

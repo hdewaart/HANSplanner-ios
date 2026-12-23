@@ -332,8 +332,14 @@ private struct ContactDetailsView: View {
             if contact != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Edit contact", systemImage: "pencil") {
+                        Button {
                             isEditing = true
+                        } label: {
+                            Label {
+                                Text("Edit contact")
+                            } icon: {
+                                PlannerEditIcon(size: 18)
+                            }
                         }
                         Button("Delete contact", systemImage: "trash", role: .destructive) {
                             showDeleteConfirmation = true

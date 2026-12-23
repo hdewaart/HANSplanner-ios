@@ -2176,8 +2176,7 @@ private struct PlannerCalendarEventDetailsHeader<Actions: View>: View {
                 .padding(.trailing, 8)
 
             Button(action: onEdit) {
-                Image(systemName: "pencil")
-                    .font(.title3)
+                PlannerEditIcon()
                     .frame(width: 48, height: 48)
             }
             .accessibilityLabel(editLabel)

@@ -35,7 +35,7 @@ enum FileLibraryPreviewKind {
 }
 
 struct FileLibraryPreviewIconButton: View {
-    let systemName: String
+    let systemName: String?
     let label: LocalizedStringKey
     var badge: Int?
     var isEnabled = true
@@ -43,10 +43,16 @@ struct FileLibraryPreviewIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: 40, height: 40)
+            Group {
+                if let systemName {
+                    Image(systemName: systemName)
+                        .font(.system(size: 16, weight: .semibold))
+                } else {
+                    PlannerEditIcon(size: 16)
+                }
+            }
+            .foregroundStyle(.primary)
+            .frame(width: 40, height: 40)
                 .overlay {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .stroke(Color.primary.opacity(0.25), lineWidth: 1)

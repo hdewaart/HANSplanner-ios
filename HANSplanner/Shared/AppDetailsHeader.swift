@@ -29,17 +29,51 @@ struct AppDetailsHeader<Actions: View>: View {
     }
 }
 
-struct AppDetailsHeaderIconButton: View {
-    let systemName: String
+struct AppDetailsHeaderEditButton: View {
     let accessibilityLabel: LocalizedStringKey
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.title3)
+            PlannerEditIcon()
                 .frame(width: 48, height: 48)
         }
         .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+struct PlannerEditIcon: View {
+    var size: CGFloat = 24
+
+    var body: some View {
+        PlannerEditShape()
+            .stroke(
+                style: StrokeStyle(
+                    lineWidth: 1.8 * size / 24,
+                    lineCap: .round,
+                    lineJoin: .round
+                )
+            )
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct PlannerEditShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let scaleX = rect.width / 24
+        let scaleY = rect.height / 24
+
+        var path = Path()
+        path.move(to: CGPoint(x: 4 * scaleX, y: 16.5 * scaleY))
+        path.addLine(to: CGPoint(x: 4 * scaleX, y: 20 * scaleY))
+        path.addLine(to: CGPoint(x: 7.5 * scaleX, y: 20 * scaleY))
+        path.addLine(to: CGPoint(x: 19.5 * scaleX, y: 8 * scaleY))
+        path.addLine(to: CGPoint(x: 16 * scaleX, y: 4.5 * scaleY))
+        path.closeSubpath()
+        path.move(to: CGPoint(x: 14 * scaleX, y: 6.5 * scaleY))
+        path.addLine(to: CGPoint(x: 17.5 * scaleX, y: 10 * scaleY))
+
+        return path
     }
 }

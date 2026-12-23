@@ -293,15 +293,20 @@ private struct ClientDetailsView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             AppDetailsHeader(title: headerTitle, onBack: { dismiss() }) {
                 if client != nil {
-                    AppDetailsHeaderIconButton(
-                        systemName: "pencil",
+                    AppDetailsHeaderEditButton(
                         accessibilityLabel: "Edit client"
                     ) {
                         isEditing = true
                     }
                     Menu {
-                        Button("Edit client", systemImage: "pencil") {
+                        Button {
                             isEditing = true
+                        } label: {
+                            Label {
+                                Text("Edit client")
+                            } icon: {
+                                PlannerEditIcon(size: 18)
+                            }
                         }
                         Button("Delete client", systemImage: "trash", role: .destructive) {
                             showDeleteConfirmation = true

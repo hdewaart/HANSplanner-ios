@@ -43,15 +43,20 @@ struct ProjectDetailsView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             AppDetailsHeader(title: headerTitle, onBack: { dismiss() }) {
                 if project != nil {
-                    AppDetailsHeaderIconButton(
-                        systemName: "pencil",
+                    AppDetailsHeaderEditButton(
                         accessibilityLabel: "Edit project"
                     ) {
                         isEditing = true
                     }
                     Menu {
-                        Button("Edit project", systemImage: "pencil") {
+                        Button {
                             isEditing = true
+                        } label: {
+                            Label {
+                                Text("Edit project")
+                            } icon: {
+                                PlannerEditIcon(size: 18)
+                            }
                         }
                         Button("Delete project", systemImage: "trash", role: .destructive) {
                             showDeleteConfirmation = true

@@ -291,7 +291,7 @@ struct FileLibraryDetailsView: View {
             Spacer(minLength: 0)
             if let file {
                 FileLibraryPreviewIconButton(
-                    systemName: "pencil",
+                    systemName: nil,
                     label: "Edit file details",
                     isEnabled: !isSavingDetails && !isDeletingEditedFile
                 ) {
@@ -642,7 +642,11 @@ struct FileLibraryDetailsView: View {
                             editCommentVisibility = comment.visibility
                             commentActionError = nil
                         } label: {
-                            Label("Edit", systemImage: "pencil")
+                            Label {
+                                Text("Edit")
+                            } icon: {
+                                PlannerEditIcon(size: 18)
+                            }
                         }
                         .disabled(isSavingComment)
                         Button {
