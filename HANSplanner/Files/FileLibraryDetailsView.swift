@@ -27,9 +27,6 @@ struct FileLibraryDetailsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var currentItemID: Int?
     @State private var activeDetailsSheet: DetailsSheet?
-    @State private var pendingDetailsSheet: DetailsSheet?
-    @State private var detailsSheetTransitionTask: Task<Void, Never>?
-    @State private var isDetailsSheetPresented = false
     @State private var isFullscreenImagePresented = false
     @State private var file: PlannerMediaLibraryItem?
     @State private var previewImage: UIImage?
@@ -118,7 +115,7 @@ struct FileLibraryDetailsView: View {
                 : .automatic,
             for: .tabBar
         )
-        .sheet(item: $activeDetailsSheet, onDismiss: detailsSheetDidDismiss) { sheet in
+        .sheet(item: $activeDetailsSheet) { sheet in
             switch sheet {
             case .versions:
                 versionsDrawer
@@ -840,31 +837,7 @@ struct FileLibraryDetailsView: View {
 
     private func presentDetailsSheet(_ sheet: DetailsSheet) {
         guard activeDetailsSheet != sheet else { return }
-        guard !isDetailsSheetPresented else {
-            pendingDetailsSheet = sheet
-            dismissDetailsSheet()
-            schedulePendingDetailsSheetPresentation()
-            return
-        }
-        isDetailsSheetPresented = true
         activeDetailsSheet = sheet
-    }
-
-    private func detailsSheetDidDismiss() {
-        schedulePendingDetailsSheetPresentation()
-    }
-
-    private func schedulePendingDetailsSheetPresentation() {
-        detailsSheetTransitionTask?.cancel()
-        detailsSheetTransitionTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            detailsSheetTransitionTask = nil
-            isDetailsSheetPresented = false
-            guard let pendingDetailsSheet else { return }
-            self.pendingDetailsSheet = nil
-            presentDetailsSheet(pendingDetailsSheet)
-        }
     }
 
     private func dismissDetailsSheet() {
