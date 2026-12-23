@@ -639,6 +639,7 @@ struct FileLibraryView: View {
                                     Button("Recently Deleted", systemImage: "trash") {
                                         isRecentlyDeletedPresented = true
                                     }
+                                    .accessibilityIdentifier("fileLibrary.recentlyDeleted.open")
                                 }
                                 .layoutPriority(1)
                                 .accessibilityIdentifier("fileLibrary.moreActions")

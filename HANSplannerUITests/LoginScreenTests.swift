@@ -171,7 +171,7 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(moreActionsMenu.waitForExistence(timeout: 5))
         XCTAssertTrue(moreActionsMenu.isHittable)
         moreActionsMenu.tap()
-        let recentlyDeletedAction = app.buttons["Recently Deleted"]
+        let recentlyDeletedAction = app.buttons["fileLibrary.recentlyDeleted.open"]
         XCTAssertTrue(recentlyDeletedAction.waitForExistence(timeout: 5))
         recentlyDeletedAction.tap()
         XCTAssertTrue(app.staticTexts["fileLibrary.recentlyDeleted.title"].waitForExistence(timeout: 5))
@@ -745,7 +745,10 @@ final class LoginScreenTests: XCTestCase {
 
         let navigationMenu = app.buttons["calendar.navigationMenu"]
         for _ in 0..<3 where !navigationMenu.exists {
-            let backButton = app.buttons["appHeader.back"]
+            let nativeBackButton = app.buttons["BackButton"]
+            let backButton = nativeBackButton.exists
+                ? nativeBackButton
+                : app.buttons["appHeader.back"]
             guard backButton.waitForExistence(timeout: 2) else { break }
             backButton.tap()
         }
