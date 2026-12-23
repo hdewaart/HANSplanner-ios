@@ -359,12 +359,13 @@ final class LoginScreenTests: XCTestCase {
         readyEmailField.typeText(email)
         let loginForm = app.scrollViews["login.form"]
         let keyboard = app.keyboards.firstMatch
-        for _ in 0..<3 where keyboard.exists && passwordField.frame.intersects(keyboard.frame) {
+        for _ in 0..<3 where keyboard.exists
+            && passwordField.frame.maxY > keyboard.frame.minY - 72 {
             loginForm.swipeUp()
         }
-        passwordField.tap()
+        passwordField.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
         if !waitForKeyboardFocus(passwordField, timeout: 2) {
-            passwordField.tap()
+            passwordField.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
         }
         guard waitForKeyboardFocus(passwordField, timeout: 5) else {
             attachScreenshot(named: "HANSplanner demo password focus failed")
