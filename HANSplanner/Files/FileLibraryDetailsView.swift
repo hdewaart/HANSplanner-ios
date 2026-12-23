@@ -270,13 +270,21 @@ struct FileLibraryDetailsView: View {
             }
             Spacer(minLength: 0)
             if let file {
-                FileLibraryPreviewIconButton(
-                    systemName: nil,
-                    label: "Edit file details",
-                    isEnabled: !isSavingDetails && !isDeletingEditedFile
-                ) {
+                Button {
                     beginEditing(file)
+                } label: {
+                    PlannerEditIcon(size: 16)
+                        .foregroundStyle(.primary)
+                        .frame(width: 40, height: 40)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(Color.primary.opacity(0.25), lineWidth: 1)
+                        }
                 }
+                .buttonStyle(.plain)
+                .disabled(isSavingDetails || isDeletingEditedFile)
+                .opacity(isSavingDetails || isDeletingEditedFile ? 0.4 : 1)
+                .accessibilityLabel("Edit file details")
                 .accessibilityIdentifier("fileLibrary.editDetails")
             }
             FileLibraryPreviewIconButton(systemName: "xmark", label: "Close") {
