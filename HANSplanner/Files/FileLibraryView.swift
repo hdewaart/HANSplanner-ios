@@ -2225,7 +2225,7 @@ struct FileLibraryView: View {
         defer { isCreatingFolder = false }
 
         do {
-            try await api.createMediaLibraryFolder(
+            _ = try await api.createMediaLibraryFolder(
                 session: session,
                 companyID: companyID,
                 name: name,
@@ -2583,7 +2583,7 @@ struct FileLibraryView: View {
                 localized: "Saving files…",
                 locale: PlannerApplicationLanguage.currentLocale
             )
-            try await api.saveMediaLibraryUploads(
+            _ = try await api.saveMediaLibraryUploads(
                 session: session,
                 companyID: companyID,
                 fileUUIDs: uploadIDs,
