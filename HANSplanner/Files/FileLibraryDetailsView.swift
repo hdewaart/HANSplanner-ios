@@ -7,7 +7,6 @@ struct FileLibraryDetailsView: View {
     private enum DetailsSheet: String, Identifiable {
         case versions
         case comments
-        case edit
 
         var id: String { rawValue }
     }
@@ -27,6 +26,7 @@ struct FileLibraryDetailsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var currentItemID: Int?
     @State private var activeDetailsSheet: DetailsSheet?
+    @State private var isEditDetailsPresented = false
     @State private var isFullscreenImagePresented = false
     @State private var file: PlannerMediaLibraryItem?
     @State private var previewImage: UIImage?
@@ -121,27 +121,6 @@ struct FileLibraryDetailsView: View {
                 versionsDrawer
             case .comments:
                 commentsDrawer
-            case .edit:
-                NavigationStack {
-                    if let file {
-                        FileLibraryEditDetailsSheet(
-                            api: api,
-                            session: session,
-                            companyID: companyID,
-                            file: file,
-                            draft: $editDraft,
-                            error: $editError,
-                            isSaving: $isSavingDetails,
-                            isDeleting: $isDeletingEditedFile,
-                            onSave: saveDetails,
-                            onDelete: deleteEditedFile
-                        )
-                    } else {
-                        ProgressView("Loading file details…")
-                    }
-                }
-                .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
-                .onAppear { print("File Library edit sheet appeared") }
             }
         }
         .fullScreenCover(isPresented: $isFullscreenImagePresented) {
@@ -212,6 +191,31 @@ struct FileLibraryDetailsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        .sheet(isPresented: $isEditDetailsPresented) {
+            editDetailsSheet
+        }
+    }
+
+    private var editDetailsSheet: some View {
+        NavigationStack {
+            if let file {
+                FileLibraryEditDetailsSheet(
+                    api: api,
+                    session: session,
+                    companyID: companyID,
+                    file: file,
+                    draft: $editDraft,
+                    error: $editError,
+                    isSaving: $isSavingDetails,
+                    isDeleting: $isDeletingEditedFile,
+                    onSave: saveDetails,
+                    onDelete: deleteEditedFile
+                )
+            } else {
+                ProgressView("Loading file details…")
+            }
+        }
+        .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
     }
 
     private var previewTitle: some View {
@@ -831,10 +835,9 @@ struct FileLibraryDetailsView: View {
     }
 
     private func beginEditing(_ file: PlannerMediaLibraryItem) {
-        print("File Library edit requested")
         editDraft = PlannerMediaLibraryEditData(file: file)
         editError = nil
-        presentDetailsSheet(.edit)
+        isEditDetailsPresented = true
     }
 
     private func presentDetailsSheet(_ sheet: DetailsSheet) {
@@ -844,6 +847,7 @@ struct FileLibraryDetailsView: View {
 
     private func dismissDetailsSheet() {
         activeDetailsSheet = nil
+        isEditDetailsPresented = false
     }
 
     @MainActor
