@@ -154,27 +154,6 @@ struct FileLibraryDetailsView: View {
         } message: {
             Text(verbatim: transferMessage ?? "")
         }
-        .sheet(isPresented: $isEditPresented) {
-            NavigationStack {
-                if let file {
-                    FileLibraryEditDetailsSheet(
-                        api: api,
-                        session: session,
-                        companyID: companyID,
-                        file: file,
-                        draft: $editDraft,
-                        error: $editError,
-                        isSaving: $isSavingDetails,
-                        isDeleting: $isDeletingEditedFile,
-                        onSave: saveDetails,
-                        onDelete: deleteEditedFile
-                    )
-                } else {
-                    ProgressView("Loading file details…")
-                }
-            }
-            .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
-        }
         .confirmationDialog(
             "Delete this comment?",
             isPresented: Binding(
@@ -298,6 +277,23 @@ struct FileLibraryDetailsView: View {
                     beginEditing(file)
                 }
                 .accessibilityIdentifier("fileLibrary.editDetails")
+                .sheet(isPresented: $isEditPresented) {
+                    NavigationStack {
+                        FileLibraryEditDetailsSheet(
+                            api: api,
+                            session: session,
+                            companyID: companyID,
+                            file: file,
+                            draft: $editDraft,
+                            error: $editError,
+                            isSaving: $isSavingDetails,
+                            isDeleting: $isDeletingEditedFile,
+                            onSave: saveDetails,
+                            onDelete: deleteEditedFile
+                        )
+                    }
+                    .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
+                }
             }
             FileLibraryPreviewIconButton(systemName: "xmark", label: "Close") {
                 dismiss()
