@@ -27,6 +27,8 @@ struct FileLibraryDetailsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var currentItemID: Int?
     @State private var activeDetailsSheet: DetailsSheet?
+    @State private var pendingDetailsSheet: DetailsSheet?
+    @State private var isDetailsSheetPresented = false
     @State private var isFullscreenImagePresented = false
     @State private var file: PlannerMediaLibraryItem?
     @State private var previewImage: UIImage?
@@ -117,7 +119,7 @@ struct FileLibraryDetailsView: View {
                 : .automatic,
             for: .tabBar
         )
-        .sheet(item: $activeDetailsSheet) { sheet in
+        .sheet(item: $activeDetailsSheet, onDismiss: detailsSheetDidDismiss) { sheet in
             switch sheet {
             case .versions:
                 versionsDrawer
@@ -286,14 +288,14 @@ struct FileLibraryDetailsView: View {
                 label: "Versions",
                 badge: versionCount
             ) {
-                activeDetailsSheet = .versions
+                presentDetailsSheet(.versions)
             }
             FileLibraryPreviewIconButton(
                 systemName: "bubble.left",
                 label: "Comments",
                 badge: comments.isEmpty ? nil : comments.count
             ) {
-                activeDetailsSheet = .comments
+                presentDetailsSheet(.comments)
             }
             Spacer(minLength: 0)
             if let file {
@@ -317,7 +319,7 @@ struct FileLibraryDetailsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Button {
-                        activeDetailsSheet = nil
+                        dismissDetailsSheet()
                         onUploadVersion(itemID)
                     } label: {
                         Label("Upload new version", systemImage: "arrow.up.doc")
@@ -339,7 +341,7 @@ struct FileLibraryDetailsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { activeDetailsSheet = nil }
+                    Button("Close") { dismissDetailsSheet() }
                         .accessibilityIdentifier("fileLibrary.versions.close")
                 }
             }
@@ -362,7 +364,7 @@ struct FileLibraryDetailsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { activeDetailsSheet = nil }
+                    Button("Close") { dismissDetailsSheet() }
                         .accessibilityIdentifier("fileLibrary.comments.close")
                 }
             }
@@ -864,7 +866,29 @@ struct FileLibraryDetailsView: View {
     private func beginEditing(_ file: PlannerMediaLibraryItem) {
         editDraft = PlannerMediaLibraryEditData(file: file)
         editError = nil
-        activeDetailsSheet = .edit
+        presentDetailsSheet(.edit)
+    }
+
+    private func presentDetailsSheet(_ sheet: DetailsSheet) {
+        guard activeDetailsSheet != sheet else { return }
+        guard !isDetailsSheetPresented else {
+            pendingDetailsSheet = sheet
+            dismissDetailsSheet()
+            return
+        }
+        isDetailsSheetPresented = true
+        activeDetailsSheet = sheet
+    }
+
+    private func detailsSheetDidDismiss() {
+        isDetailsSheetPresented = false
+        guard let pendingDetailsSheet else { return }
+        self.pendingDetailsSheet = nil
+        presentDetailsSheet(pendingDetailsSheet)
+    }
+
+    private func dismissDetailsSheet() {
+        activeDetailsSheet = nil
     }
 
     @MainActor
@@ -888,7 +912,7 @@ struct FileLibraryDetailsView: View {
             )
             guard !Task.isCancelled else { return }
             self.file = updatedFile
-            activeDetailsSheet = nil
+            dismissDetailsSheet()
             onUpdated()
         } catch is CancellationError {
             return
@@ -916,7 +940,7 @@ struct FileLibraryDetailsView: View {
                 itemIDs: [itemID]
             )
             guard !Task.isCancelled else { return }
-            activeDetailsSheet = nil
+            dismissDetailsSheet()
             onUpdated()
             dismiss()
         } catch is CancellationError {
