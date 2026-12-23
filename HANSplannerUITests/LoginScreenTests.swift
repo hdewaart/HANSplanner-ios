@@ -147,7 +147,7 @@ final class LoginScreenTests: XCTestCase {
 
     func testFileLibrarySearchesAndSavesMediaDetails() throws {
         let app = try signInToDemoCalendar()
-        let fileLibraryTab = app.tabBars.buttons["File Library"]
+        let fileLibraryTab = app.tabBars.buttons["tab.files"]
         XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
         fileLibraryTab.tap()
 
@@ -395,7 +395,6 @@ final class LoginScreenTests: XCTestCase {
                     "Configure \(twoFactorSecretEnvironmentVariable) to test this account's two-factor login."
                 )
             }
-            let code = try generateTOTPCode(secret: secret)
             verificationCodeField.tap()
             if !waitForKeyboardFocus(verificationCodeField, timeout: 2) {
                 verificationCodeField.tap()
@@ -407,6 +406,7 @@ final class LoginScreenTests: XCTestCase {
                     "The verification code field should have keyboard focus before entering the code."
                 )
             }
+            let code = try generateTOTPCode(secret: secret)
             verificationCodeField.typeText(code)
             signInButton.tap()
         }
@@ -621,30 +621,31 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertFalse(searchField.waitForExistence(timeout: 1))
 
         let tabBar = app.tabBars
-        let fileLibraryTab = tabBar.buttons["File Library"]
+        let fileLibraryTab = tabBar.buttons["tab.files"]
         XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
         fileLibraryTab.tap()
-        XCTAssertTrue(app.staticTexts["File Library"].waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            app.descendants(matching: .any)["fileLibrary.content.loaded"].waitForExistence(timeout: 10)
+        )
         attachScreenshot(named: "HANSplanner File Library screen")
 
-        let calendarTab = tabBar.buttons["Calendar"]
+        let calendarTab = tabBar.buttons["tab.calendar"]
         XCTAssertTrue(calendarTab.waitForExistence(timeout: 5))
         calendarTab.tap()
 
-        let projectsTab = tabBar.buttons["Projects"]
+        let projectsTab = tabBar.buttons["tab.projects"]
         XCTAssertTrue(projectsTab.waitForExistence(timeout: 5))
         projectsTab.tap()
-        XCTAssertTrue(app.staticTexts["Projects"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["projects.search"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["calendar.navigationMenu"].exists)
-        XCTAssertTrue(app.textFields["projects.search"].exists)
         XCTAssertTrue(app.buttons["projects.create"].exists)
         XCTAssertFalse(app.buttons["Sign out"].exists)
         attachScreenshot(named: "HANSplanner Projects screen")
 
-        let relationsTab = tabBar.buttons["Relations"]
+        let relationsTab = tabBar.buttons["tab.relations"]
         XCTAssertTrue(relationsTab.waitForExistence(timeout: 5))
         relationsTab.tap()
-        XCTAssertTrue(app.staticTexts["Relations"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["relations.clients"].waitForExistence(timeout: 10))
         attachScreenshot(named: "HANSplanner Relations screen")
 
         let clientsLink = app.buttons["relations.clients"]
@@ -695,7 +696,7 @@ final class LoginScreenTests: XCTestCase {
             .firstMatch
         XCTAssertTrue(dutchLanguage.waitForExistence(timeout: 5))
         dutchLanguage.tap()
-        XCTAssertTrue(tabBar.buttons["Kalender"].waitForExistence(timeout: 5))
+        XCTAssertTrue(tabBar.buttons["tab.calendar"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Taal"].waitForExistence(timeout: 5))
 
         tapTab(named: "Account", in: app)
@@ -710,7 +711,7 @@ final class LoginScreenTests: XCTestCase {
             .firstMatch
         XCTAssertTrue(englishLanguage.waitForExistence(timeout: 5))
         englishLanguage.tap()
-        XCTAssertTrue(tabBar.buttons["Calendar"].waitForExistence(timeout: 5))
+        XCTAssertTrue(tabBar.buttons["tab.calendar"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 5))
 
         tapTab(named: "Account", in: app)
@@ -721,35 +722,41 @@ final class LoginScreenTests: XCTestCase {
     }
 
     private func tapTab(named name: String, in app: XCUIApplication) {
-        if (name == "Account" || name == "Settings" || name == "Instellingen"),
-           app.buttons["appHeader.back"].exists {
-            app.buttons["appHeader.back"].tap()
+        let tabIdentifier: String?
+        switch name {
+        case "File Library":
+            tabIdentifier = "tab.files"
+        case "Calendar":
+            tabIdentifier = "tab.calendar"
+        case "Projects":
+            tabIdentifier = "tab.projects"
+        case "Relations":
+            tabIdentifier = "tab.relations"
+        default:
+            tabIdentifier = nil
         }
 
-        let tabBarButton = app.tabBars.buttons[name]
-        if tabBarButton.waitForExistence(timeout: 1) {
+        if let tabIdentifier {
+            let tabBarButton = app.tabBars.buttons[tabIdentifier]
+            XCTAssertTrue(tabBarButton.waitForExistence(timeout: 5))
             tabBarButton.tap()
             return
         }
 
-        let moreButton = app.tabBars.buttons["ellipsis"]
-        XCTAssertTrue(moreButton.waitForExistence(timeout: 5))
-        moreButton.tap()
-
-        let overflowItemIdentifier: String
-        switch name {
-        case "Account":
-            overflowItemIdentifier = "more.account"
-        case "Settings", "Instellingen":
-            overflowItemIdentifier = "more.settings"
-        default:
-            let overflowItem = app.staticTexts[name]
-            XCTAssertTrue(overflowItem.waitForExistence(timeout: 5))
-            overflowItem.tap()
-            return
+        let navigationMenu = app.buttons["calendar.navigationMenu"]
+        for _ in 0..<3 where !navigationMenu.exists {
+            let backButton = app.buttons["appHeader.back"]
+            guard backButton.waitForExistence(timeout: 2) else { break }
+            backButton.tap()
         }
+
+        XCTAssertTrue(navigationMenu.waitForExistence(timeout: 5))
+        navigationMenu.tap()
+        let menuItemIdentifier = name == "Account"
+            ? "calendar.navigationMenu.account"
+            : "calendar.navigationMenu.settings"
         let overflowItem = app.descendants(matching: .any)
-            .matching(identifier: overflowItemIdentifier)
+            .matching(identifier: menuItemIdentifier)
             .firstMatch
         XCTAssertTrue(overflowItem.waitForExistence(timeout: 5))
         overflowItem.tap()

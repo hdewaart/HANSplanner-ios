@@ -71,6 +71,7 @@ struct ContentView: View {
                         )
                         .tabItem {
                             Label("Calendar", systemImage: "calendar")
+                                .accessibilityIdentifier("tab.calendar")
                         }
                         .tag("calendar")
 
@@ -85,6 +86,7 @@ struct ContentView: View {
                         )
                         .tabItem {
                             Label("File Library", systemImage: "doc.text")
+                                .accessibilityIdentifier("tab.files")
                         }
                         .tag("files")
 
@@ -95,6 +97,7 @@ struct ContentView: View {
                         )
                         .tabItem {
                             Label("Projects", systemImage: "folder")
+                                .accessibilityIdentifier("tab.projects")
                         }
                         .tag("projects")
 
@@ -104,12 +107,14 @@ struct ContentView: View {
                         )
                             .tabItem {
                                 Label("Relations", systemImage: "person.2")
+                                .accessibilityIdentifier("tab.relations")
                             }
                             .tag("relations")
 
                         moreTab(session: session)
                         .tabItem {
                             Label("More", systemImage: "ellipsis")
+                            .accessibilityIdentifier("tab.more")
                         }
                         .tag("more")
                     }
