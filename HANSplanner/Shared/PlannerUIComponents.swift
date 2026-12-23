@@ -66,6 +66,18 @@ enum PlannerPalette {
             : Color(red: 0.875, green: 0.898, blue: 0.929)
     }
 
+    static func fileCommentsPanelFill(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 23.0 / 255.0, green: 32.0 / 255.0, blue: 46.0 / 255.0)
+            : Color(red: 204.0 / 255.0, green: 213.0 / 255.0, blue: 224.0 / 255.0)
+    }
+
+    static func commentInputFill(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0)
+            : .white
+    }
+
     static let mediaLibraryThumbnailFrameColors = [
         color(hex: 0x0F172A),
         color(hex: 0x1E293B),
