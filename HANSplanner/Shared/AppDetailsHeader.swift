@@ -55,6 +55,8 @@ struct PlannerEditIcon: View {
                 )
             )
             .frame(width: size, height: size)
+            // A stroked shape only receives taps on its lines, so buttons would ignore taps inside the pencil.
+            .contentShape(Rectangle())
             .accessibilityHidden(true)
     }
 }
