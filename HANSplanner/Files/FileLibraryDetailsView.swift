@@ -115,8 +115,13 @@ struct FileLibraryDetailsView: View {
                 : .automatic,
             for: .tabBar
         )
-        .sheet(isPresented: $isEditDetailsPresented) {
-            editDetailsSheet
+        .sheet(item: $activeDetailsSheet) { sheet in
+            switch sheet {
+            case .versions:
+                versionsDrawer
+            case .comments:
+                commentsDrawer
+            }
         }
         .fullScreenCover(isPresented: $isFullscreenImagePresented) {
             if let previewImage {
@@ -186,13 +191,8 @@ struct FileLibraryDetailsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .sheet(item: $activeDetailsSheet) { sheet in
-            switch sheet {
-            case .versions:
-                versionsDrawer
-            case .comments:
-                commentsDrawer
-            }
+        .sheet(isPresented: $isEditDetailsPresented) {
+            editDetailsSheet
         }
     }
 
