@@ -374,6 +374,7 @@ private struct LoginView: View {
                             contentType: .username,
                             accessibilityIdentifier: "login.email"
                         )
+                        .frame(maxWidth: .infinity)
                         PlannerOutlinedTextField(
                             title: "Password",
                             text: $password,
@@ -383,6 +384,7 @@ private struct LoginView: View {
                             accessibilityIdentifier: "login.password",
                             isSecure: true
                         )
+                        .frame(maxWidth: .infinity)
                         Toggle("Remember me on this device", isOn: $rememberSession)
                             .font(.subheadline)
                             .accessibilityIdentifier("login.rememberSession")
@@ -406,6 +408,7 @@ private struct LoginView: View {
                                 accessibilityIdentifier: "login.verificationCode",
                                 isSecure: true
                             )
+                            .frame(maxWidth: .infinity)
                             .onChange(of: useRecoveryCode) { _, _ in
                                 verificationCode = ""
                             }
@@ -460,8 +463,15 @@ private struct LoginView: View {
 
     private var socialSignInButtons: some View {
         VStack(spacing: 10) {
-            Button("Continue with a passkey") {
+            Button {
                 startPasskeySignIn()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "key.fill")
+                        .accessibilityHidden(true)
+                    Text("Continue with a passkey")
+                }
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .frame(maxWidth: .infinity)
@@ -479,6 +489,7 @@ private struct LoginView: View {
                         .accessibilityHidden(true)
                     Text("Continue with Google")
                 }
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .frame(maxWidth: .infinity)
@@ -492,6 +503,7 @@ private struct LoginView: View {
                     microsoftLogo
                     Text("Continue with Microsoft")
                 }
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .frame(maxWidth: .infinity)
