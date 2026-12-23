@@ -447,6 +447,7 @@ private struct LoginView: View {
                     .frame(maxWidth: 440)
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height)
                 }
+                .accessibilityIdentifier("login.form")
                 .scrollBounceBehavior(.basedOnSize)
                 .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
             }

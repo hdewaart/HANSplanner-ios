@@ -357,6 +357,11 @@ final class LoginScreenTests: XCTestCase {
         )
         readyEmailField.tap()
         readyEmailField.typeText(email)
+        let loginForm = app.scrollViews["login.form"]
+        let keyboard = app.keyboards.firstMatch
+        for _ in 0..<3 where keyboard.exists && passwordField.frame.intersects(keyboard.frame) {
+            loginForm.swipeUp()
+        }
         passwordField.tap()
         if !waitForKeyboardFocus(passwordField, timeout: 2) {
             passwordField.tap()
