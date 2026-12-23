@@ -358,7 +358,6 @@ struct FileLibraryDetailsView: View {
 
     private var commentsScreen: some View {
         commentsSection
-            .padding(.horizontal, 16)
             .padding(.top, 16)
             .padding(
                 .bottom,
@@ -522,6 +521,12 @@ struct FileLibraryDetailsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .scrollDismissesKeyboard(.interactively)
 
+            Rectangle()
+                .fill(PlannerPalette.primary.opacity(0.6))
+                .frame(height: 2)
+                .padding(.horizontal, -16)
+                .offset(y: 4)
+
             TextField("Write a comment…", text: $commentDraft, axis: .vertical)
                 .lineLimit(2...5)
                 .disabled(isSavingComment)
@@ -530,6 +535,15 @@ struct FileLibraryDetailsView: View {
                     if value.unicodeScalars.count > 2000 {
                         commentDraft = String(value.unicodeScalars.prefix(2000))
                     }
+                }
+                .padding(8)
+                .background(
+                    PlannerPalette.commentInputFill(for: colorScheme),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
                 }
             if let commentActionError {
                 Text(verbatim: commentActionError)
@@ -575,7 +589,7 @@ struct FileLibraryDetailsView: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(
-            PlannerPalette.emphasizedCardFill(for: colorScheme),
+            PlannerPalette.fileCommentsPanelFill(for: colorScheme),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
         .accessibilityIdentifier(
