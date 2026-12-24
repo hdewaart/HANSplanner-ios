@@ -652,8 +652,8 @@ struct FileLibraryDetailsView: View {
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 8)
-            .accessibilityIdentifier(page.titleAccessibilityIdentifier)
             .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(page.titleAccessibilityIdentifier)
 
             Divider()
 
