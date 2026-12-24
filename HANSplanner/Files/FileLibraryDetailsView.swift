@@ -743,7 +743,7 @@ struct FileLibraryDetailsView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: version.item.title)
-                        .font(.title3.weight(.semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                         .truncationMode(.middle)
@@ -808,11 +808,13 @@ struct FileLibraryDetailsView: View {
                         HStack(spacing: 6) {
                             if settingActiveVersionID == version.item.id {
                                 ProgressView()
+                                    .tint(.white)
                             }
                             Label("Set active", systemImage: "checkmark")
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
+                    .tint(PlannerPalette.primary)
                     .disabled(settingActiveVersionID != nil)
                 }
 

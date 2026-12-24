@@ -245,7 +245,7 @@ final class LoginScreenTests: XCTestCase {
         let versionsButton = app.buttons["Versions"]
         XCTAssertTrue(versionsButton.waitForExistence(timeout: 5))
         versionsButton.tap()
-        let versionsPage = app.staticTexts["fileLibrary.versions.title"]
+        let versionsPage = app.descendants(matching: .any)["fileLibrary.versions.title"]
         guard versionsPage.waitForExistence(timeout: 5) else {
             attachScreenshot(named: "HANSplanner File Library versions page missing")
             XCTFail("The Versions page should appear after tapping Versions.")
@@ -280,7 +280,7 @@ final class LoginScreenTests: XCTestCase {
             return
         }
         commentsButton.tap()
-        let commentsPage = app.staticTexts["fileLibrary.comments.title"]
+        let commentsPage = app.descendants(matching: .any)["fileLibrary.comments.title"]
         guard commentsPage.waitForExistence(timeout: 5) else {
             attachScreenshot(named: "HANSplanner File Library comments page missing")
             XCTFail("The Comments page should appear after tapping Comments.")

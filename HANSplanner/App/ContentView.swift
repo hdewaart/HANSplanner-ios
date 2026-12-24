@@ -789,6 +789,7 @@ private struct ProjectsView: View {
                         text: $search,
                         accessibilityIdentifier: "projects.search"
                     )
+                    .frame(maxWidth: .infinity)
                     .overlay {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
@@ -805,6 +806,7 @@ private struct ProjectsView: View {
                     .accessibilityIdentifier("projects.create")
                     .disabled(selectedCompanyID == nil)
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 8)
 
