@@ -109,7 +109,9 @@ struct FileLibraryDetailsView: View {
     let companyID: Int?
     let initialItemID: Int
     let siblingItemIDs: [Int]
-    let realtimeRefreshID: Int
+    let versionItemChangeRevision: Int
+    let versionItemChanges: [PlannerMediaLibraryItemsChange]
+    let onVersionItemChangesProcessed: (Int) -> Void
     let commentsRefreshID: Int
     let commentsRefreshItemIDs: Set<Int>
     let onUpdated: () -> Void
@@ -131,6 +133,8 @@ struct FileLibraryDetailsView: View {
     @State private var documentPreview: PlannerMediaLibraryDocumentPreview?
     @State private var mediaPreviewRequest: PlannerMediaLibraryPreviewRequest?
     @State private var versions: [PlannerMediaLibraryVersion] = []
+    @State private var versionCardRefreshRevisions: [Int: Int] = [:]
+    @State private var handledVersionItemChangeKey: String?
     @State private var isLoadingVersions = true
     @State private var versionsError: String?
     @State private var versionActionError: String?
@@ -267,14 +271,19 @@ struct FileLibraryDetailsView: View {
             }
         }
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
-        .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
+        .task(id: "\(companyID ?? 0):\(itemID)") {
             await loadFile()
         }
-        .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
+        .task(id: "\(companyID ?? 0):\(itemID)") {
             await loadVersions()
         }
-        .task(id: "\(companyID ?? 0):\(itemID):\(realtimeRefreshID)") {
+        .task(id: "\(companyID ?? 0):\(itemID)") {
             await loadComments()
+        }
+        .task(
+            id: "\(companyID ?? 0):\(itemID):\(versionItemChangeRevision):\(activeDetailsPage?.rawValue ?? ""):\(isLoadingVersions):\(versionsError ?? "")"
+        ) {
+            await refreshChangedVersionsFromBroadcast()
         }
         .onChange(of: commentsRefreshID) { _, _ in
             guard commentsRefreshItemIDs.contains(itemID) else { return }
@@ -644,6 +653,7 @@ struct FileLibraryDetailsView: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 8)
             .accessibilityIdentifier(page.titleAccessibilityIdentifier)
+            .accessibilityElement(children: .contain)
 
             Divider()
 
@@ -847,6 +857,7 @@ struct FileLibraryDetailsView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
         }
+        .id(versionCardRefreshRevisions[version.id, default: 0])
     }
 
     private func relativeUploadDate(_ value: String?) -> String? {
@@ -1499,6 +1510,83 @@ struct FileLibraryDetailsView: View {
             return
         } catch {
             versionsError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func refreshChangedVersionsFromBroadcast() async {
+        guard activeDetailsPage == .versions,
+              !isLoadingVersions,
+              versionsError == nil,
+              !versionItemChanges.isEmpty,
+              versionItemChangeRevision > 0 else {
+            return
+        }
+        let changeKey = "\(itemID):\(versionItemChangeRevision)"
+        guard handledVersionItemChangeKey != changeKey else { return }
+        handledVersionItemChangeKey = changeKey
+        var processed = false
+        defer {
+            if processed {
+                onVersionItemChangesProcessed(versionItemChangeRevision)
+            }
+        }
+
+        let currentIDs = Set(versions.map(\.id))
+        let deletedIDs = versionItemChanges
+            .filter { $0.action == "deleted" }
+            .reduce(into: Set<Int>()) { $0.formUnion($1.itemIDs) }
+        let changedIDs = versionItemChanges
+            .filter { $0.action != "deleted" }
+            .reduce(into: Set<Int>()) { $0.formUnion($1.itemIDs) }
+            .subtracting(deletedIDs)
+
+        if !deletedIDs.isEmpty {
+            versions.removeAll { deletedIDs.contains($0.id) }
+        }
+        guard !changedIDs.isEmpty else {
+            processed = true
+            return
+        }
+        let hasCreatedChange = versionItemChanges.contains { $0.action == "created" }
+        guard hasCreatedChange
+                || changedIDs.contains(where: currentIDs.contains)
+                || changedIDs.contains(itemID),
+              let companyID,
+              let requestItemID = changedIDs.first(where: { currentIDs.contains($0) || $0 == itemID })
+                ?? changedIDs.first else {
+            processed = true
+            return
+        }
+
+        do {
+            let refreshedVersions = try await api.getMediaLibraryVersions(
+                session: session,
+                companyID: companyID,
+                itemID: requestItemID
+            )
+            guard !Task.isCancelled else { return }
+            guard refreshedVersions.contains(where: { $0.id == itemID })
+                    || refreshedVersions.contains(where: { currentIDs.contains($0.id) }) else {
+                processed = true
+                return
+            }
+
+            let refreshedIDs = Set(refreshedVersions.map(\.id))
+            versions = mergeChangedMediaLibraryVersions(
+                current: versions.filter { !deletedIDs.contains($0.id) },
+                refreshed: refreshedVersions,
+                changedIDs: changedIDs
+            )
+            for id in changedIDs where currentIDs.contains(id) || refreshedIDs.contains(id) {
+                versionCardRefreshRevisions[id, default: 0] += 1
+            }
+            processed = true
+        } catch is CancellationError {
+            return
+        } catch {
+            versionActionError = error.localizedDescription
+            processed = true
         }
     }
 

@@ -361,7 +361,8 @@ struct FileLibraryView: View {
     @State private var foldersExpanded = true
     @State private var filesExpanded = true
     @State private var refreshID = 0
-    @State private var realtimeDetailRefreshID = 0
+    @State private var versionItemChangeRevision = 0
+    @State private var pendingVersionItemChanges: [PlannerMediaLibraryItemsChange] = []
     @State private var commentsRefreshID = 0
     @State private var commentsRefreshItemIDs = Set<Int>()
     @State private var loadRequestID = UUID()
@@ -836,7 +837,13 @@ struct FileLibraryView: View {
                         companyID: companyID,
                         initialItemID: itemID,
                         siblingItemIDs: siblingFileIDs,
-                        realtimeRefreshID: realtimeDetailRefreshID,
+                        versionItemChangeRevision: versionItemChangeRevision,
+                        versionItemChanges: pendingVersionItemChanges,
+                        onVersionItemChangesProcessed: { revision in
+                            if revision == versionItemChangeRevision {
+                                pendingVersionItemChanges = []
+                            }
+                        },
                         commentsRefreshID: commentsRefreshID,
                         commentsRefreshItemIDs: commentsRefreshItemIDs,
                         onUpdated: { refreshID += 1 },
@@ -954,7 +961,6 @@ struct FileLibraryView: View {
             ) {
                 page = 1
                 refreshID += 1
-                realtimeDetailRefreshID += 1
             } onItemsChanged: { change in
                 page = 1
                 refreshID += 1
@@ -962,7 +968,8 @@ struct FileLibraryView: View {
                     commentsRefreshItemIDs = change.itemIDs
                     commentsRefreshID += 1
                 } else {
-                    realtimeDetailRefreshID += 1
+                    pendingVersionItemChanges.append(change)
+                    versionItemChangeRevision += 1
                 }
             }
         }
@@ -1536,7 +1543,13 @@ struct FileLibraryView: View {
                                 companyID: companyID,
                                 initialItemID: file.id,
                                 siblingItemIDs: siblingFileIDs,
-                                realtimeRefreshID: realtimeDetailRefreshID,
+                                versionItemChangeRevision: versionItemChangeRevision,
+                                versionItemChanges: pendingVersionItemChanges,
+                                onVersionItemChangesProcessed: { revision in
+                                    if revision == versionItemChangeRevision {
+                                        pendingVersionItemChanges = []
+                                    }
+                                },
                                 commentsRefreshID: commentsRefreshID,
                                 commentsRefreshItemIDs: commentsRefreshItemIDs,
                                 onUpdated: { refreshID += 1 },

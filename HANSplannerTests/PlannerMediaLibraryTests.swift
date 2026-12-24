@@ -58,4 +58,33 @@ final class PlannerMediaLibraryTests: XCTestCase {
         XCTAssertEqual(page.currentPage, 1)
         XCTAssertEqual(page.lastPage, 2)
     }
+
+    func testBroadcastRefreshMergesOnlyChangedVersionCards() throws {
+        let unchanged = try version(id: 1, number: 3, isLatest: false)
+        let changed = try version(id: 2, number: 2, isLatest: false)
+        let refreshedUnchanged = try version(id: 1, number: 3, isLatest: true)
+        let refreshedChanged = try version(id: 2, number: 2, isLatest: true)
+        let added = try version(id: 3, number: 1, isLatest: false)
+
+        let merged = mergeChangedMediaLibraryVersions(
+            current: [unchanged, changed],
+            refreshed: [refreshedUnchanged, refreshedChanged, added],
+            changedIDs: [2, 3]
+        )
+
+        XCTAssertEqual(merged.map(\.id), [1, 2, 3])
+        XCTAssertFalse(merged[0].isLatest)
+        XCTAssertTrue(merged[1].isLatest)
+        XCTAssertEqual(merged[2].id, 3)
+    }
+
+    private func version(id: Int, number: Int, isLatest: Bool) throws -> PlannerMediaLibraryVersion {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "id": id,
+            "version": number,
+            "is_latest": isLatest,
+            "display_title": "Version \(number)"
+        ])
+        return try JSONDecoder().decode(PlannerMediaLibraryVersion.self, from: data)
+    }
 }

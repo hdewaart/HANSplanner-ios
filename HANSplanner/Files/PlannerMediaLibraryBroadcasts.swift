@@ -6,6 +6,22 @@ struct PlannerMediaLibraryItemsChange {
     let itemIDs: Set<Int>
 }
 
+func mergeChangedMediaLibraryVersions(
+    current: [PlannerMediaLibraryVersion],
+    refreshed: [PlannerMediaLibraryVersion],
+    changedIDs: Set<Int>
+) -> [PlannerMediaLibraryVersion] {
+    let refreshedIDs = Set(refreshed.map(\.id))
+    let currentByID = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+    let merged = refreshed.compactMap { version in
+        changedIDs.contains(version.id) ? version : currentByID[version.id]
+    }
+    let unchangedVersions = current.filter {
+        !refreshedIDs.contains($0.id) && !changedIDs.contains($0.id)
+    }
+    return merged + unchangedVersions
+}
+
 private let mediaLibraryRealtimeLogger = Logger(
     subsystem: Bundle.main.bundleIdentifier ?? "com.hansplanner.ios",
     category: "MediaLibraryRealtime"
@@ -116,6 +132,19 @@ private func listenOnMediaLibrarySocket(
                 try await sendPlannerRealtimeEvent("pusher:pong", data: [:], on: socket)
             case "pusher:error", "pusher:subscription_error":
                 throw URLError(.cannotConnectToHost)
+            case "MediaLibraryItemUpdated":
+                guard frame["channel"] as? String == channelName else {
+                    continue
+                }
+                guard let payload = realtimeObject(frame["data"]),
+                      let itemID = (payload["id"] as? NSNumber)?.intValue,
+                      itemID > 0 else {
+                    invalidate()
+                    continue
+                }
+                onItemsChanged(
+                    PlannerMediaLibraryItemsChange(action: "updated", itemIDs: [itemID])
+                )
             default:
                 guard itemEvents.contains(event),
                       frame["channel"] as? String == channelName else {
