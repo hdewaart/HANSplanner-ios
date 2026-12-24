@@ -16,79 +16,6 @@ struct FileLibraryDetailsView: View {
             }
         }
 
-        private struct FileLibraryVersionThumbnail: View {
-            let item: PlannerMediaLibraryItem
-            let api: PlannerAPI
-            let session: PlannerSession
-            let companyID: Int?
-
-            @State private var image: UIImage?
-            @State private var isLoading = true
-
-            private var placeholderSymbol: String {
-                switch FileLibraryPreviewKind.resolve(for: item) {
-                case .image: "photo"
-                case .media: "play.rectangle"
-                case .document: "doc.text"
-                case .none: "doc"
-                }
-            }
-
-            var body: some View {
-                ZStack(alignment: .bottomTrailing) {
-                    if let image {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .clipped()
-                            .accessibilityLabel(Text(verbatim: item.downloadFilename))
-                    } else {
-                        Rectangle()
-                            .fill(FileLibraryPreviewCard.stageFill)
-                        if isLoading {
-                            ProgressView()
-                                .tint(.white)
-                        } else {
-                            Image(systemName: placeholderSymbol)
-                                .font(.system(size: 28))
-                                .foregroundStyle(.white.opacity(0.75))
-                                .accessibilityLabel("Thumbnail unavailable")
-                        }
-                    }
-
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .task(id: "\(companyID ?? 0):\(item.id)") {
-                    await loadThumbnail()
-                }
-            }
-
-            @MainActor
-            private func loadThumbnail() async {
-                image = nil
-                guard let companyID else {
-                    isLoading = false
-                    return
-                }
-                isLoading = true
-                defer { isLoading = false }
-                do {
-                    let data = try await api.getMediaLibraryThumbnail(
-                        session: session,
-                        companyID: companyID,
-                        itemID: item.id
-                    )
-                    guard !Task.isCancelled else { return }
-                    image = UIImage(data: data)
-                } catch is CancellationError {
-                    return
-                } catch {
-                    image = nil
-                }
-            }
-        }
-
         var titleAccessibilityIdentifier: String {
             switch self {
             case .versions: "fileLibrary.versions.title"
@@ -100,6 +27,79 @@ struct FileLibraryDetailsView: View {
             switch self {
             case .versions: "fileLibrary.versions.close"
             case .comments: "fileLibrary.comments.close"
+            }
+        }
+    }
+
+    private struct FileLibraryVersionThumbnail: View {
+        let item: PlannerMediaLibraryItem
+        let api: PlannerAPI
+        let session: PlannerSession
+        let companyID: Int?
+
+        @State private var image: UIImage?
+        @State private var isLoading = true
+
+        private var placeholderSymbol: String {
+            switch FileLibraryPreviewKind.resolve(for: item) {
+            case .image: "photo"
+            case .media: "play.rectangle"
+            case .document: "doc.text"
+            case .none: "doc"
+            }
+        }
+
+        var body: some View {
+            ZStack(alignment: .bottomTrailing) {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                        .accessibilityLabel(Text(verbatim: item.downloadFilename))
+                } else {
+                    Rectangle()
+                        .fill(FileLibraryPreviewCard.stageFill)
+                    if isLoading {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: placeholderSymbol)
+                            .font(.system(size: 28))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .accessibilityLabel("Thumbnail unavailable")
+                    }
+                }
+
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .task(id: "\(companyID ?? 0):\(item.id)") {
+                await loadThumbnail()
+            }
+        }
+
+        @MainActor
+        private func loadThumbnail() async {
+            image = nil
+            guard let companyID else {
+                isLoading = false
+                return
+            }
+            isLoading = true
+            defer { isLoading = false }
+            do {
+                let data = try await api.getMediaLibraryThumbnail(
+                    session: session,
+                    companyID: companyID,
+                    itemID: item.id
+                )
+                guard !Task.isCancelled else { return }
+                image = UIImage(data: data)
+            } catch is CancellationError {
+                return
+            } catch {
+                image = nil
             }
         }
     }
