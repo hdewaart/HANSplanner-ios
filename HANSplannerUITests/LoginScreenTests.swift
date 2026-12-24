@@ -258,7 +258,7 @@ final class LoginScreenTests: XCTestCase {
             return
         }
         attachScreenshot(named: "HANSplanner File Library versions")
-        let closeVersions = app.buttons["fileLibrary.versions.close"]
+        let closeVersions = app.descendants(matching: .any)["fileLibrary.versions.close"]
         guard closeVersions.waitForExistence(timeout: 5) else {
             XCTFail("The Versions page should provide a Back button.")
             return
@@ -293,7 +293,7 @@ final class LoginScreenTests: XCTestCase {
             return
         }
         attachScreenshot(named: "HANSplanner File Library comments")
-        let closeComments = app.buttons["fileLibrary.comments.close"]
+        let closeComments = app.descendants(matching: .any)["fileLibrary.comments.close"]
         guard closeComments.waitForExistence(timeout: 5) else {
             XCTFail("The Comments page should provide a Back button.")
             return
