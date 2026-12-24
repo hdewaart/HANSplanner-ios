@@ -407,7 +407,11 @@ struct PlannerCalendarBookingEditorView: View {
                                 advertiser = query
                                 isAdvertiserFocused = false
                             } label: {
-                                Label("Create \"\(query)\"", systemImage: "plus")
+                                Label {
+                                    Text("Create \"\(query)\"")
+                                } icon: {
+                                    PlannerAddIcon()
+                                }
                             }
                             .buttonStyle(.plain)
                             .disabled(isSaving)

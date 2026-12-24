@@ -1074,19 +1074,16 @@ struct PlannerCalendarView: View {
 
     private var createCalendarItemButton: some View {
         Button(action: presentCreateEventEditor) {
-            HStack(spacing: 10) {
-                PlannerCalendarAddIcon(color: .white)
-                Text("Create calendar item")
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 50)
-            .background(PlannerPalette.primary, in: Capsule())
-            .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+            PlannerCalendarAddIcon(color: .white)
+                .frame(width: 56, height: 56)
+                .background(
+                    PlannerPalette.calendarCreateButtonFill,
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+                .shadow(color: .black.opacity(0.2), radius: 6, x: 0, y: 3)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Create calendar item")
         .accessibilityIdentifier("calendar.createEvent")
         .disabled(selectedCompanyID == nil || resources.isEmpty || isLoading)
     }

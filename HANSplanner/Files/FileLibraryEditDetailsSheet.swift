@@ -284,7 +284,7 @@ struct FileLibraryEditDetailsSheet: View {
                 }
             }
         }
-        .navigationTitle("Edit media details")
+        .navigationTitle("Edit media")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -478,7 +478,11 @@ struct FileLibraryEditDetailsSheet: View {
                         draft.advertiser = query
                         isAdvertiserFocused = false
                     } label: {
-                        Label("Create \"\(query)\"", systemImage: "plus")
+                        Label {
+                            Text("Create \"\(query)\"")
+                        } icon: {
+                            PlannerAddIcon()
+                        }
                     }
                     .disabled(isSaving || isDeleting)
                 }

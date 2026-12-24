@@ -797,8 +797,7 @@ private struct ProjectsView: View {
                     Button {
                         isCreatingProject = true
                     } label: {
-                        Image(systemName: "plus")
-                            .font(.title3.weight(.semibold))
+                        PlannerAddIcon()
                             .frame(width: 48, height: 48)
                     }
                     .buttonStyle(.plain)

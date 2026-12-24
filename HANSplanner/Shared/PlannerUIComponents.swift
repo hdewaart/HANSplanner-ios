@@ -1,8 +1,23 @@
 import SwiftUI
 import UIKit
 
+struct PlannerAddIcon: View {
+    var color: Color = .primary
+
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 20, weight: .regular))
+            .foregroundStyle(color)
+    }
+}
+
 enum PlannerPalette {
     static let primary = Color(red: 0.145, green: 0.388, blue: 0.922)
+    static let calendarCreateButtonFill = Color(
+        red: 59.0 / 255.0,
+        green: 130.0 / 255.0,
+        blue: 246.0 / 255.0
+    )
     static let calendarOperatorBar = Color.red.opacity(0.5)
     static let calendarNowIndicator = Color.red
     static let calendarResourceEditingDisallowed = Color(
@@ -91,6 +106,8 @@ enum PlannerPalette {
     ]
     static let mediaLibraryThumbnailScrim = color(hex: 0x020617)
 
+    static let mediaLibraryPreviewBadgeFill = color(hex: 0xFBBF24)
+    static let mediaLibraryPreviewBadgeContent = color(hex: 0x020617)
     static let mediaLibraryCountPillFill = color(hex: 0xF59E0B).opacity(0.8)
     static let mediaLibraryDurationPillFill = Color.black.opacity(0.55)
 

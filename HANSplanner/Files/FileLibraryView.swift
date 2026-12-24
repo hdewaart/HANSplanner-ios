@@ -344,6 +344,8 @@ struct FileLibraryView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var search = ""
+    @State private var detailsHeaderTitle: LocalizedStringKey?
+    @State private var detailsHeaderCount: Int?
     @State private var libraryWidth: CGFloat = 0
     @State private var submittedSearch = ""
     @State private var folderID: Int?
@@ -583,9 +585,7 @@ struct FileLibraryView: View {
                                 isCreateFolderPresented = true
                             }
                         } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 24, weight: .medium))
-                                .foregroundStyle(.white)
+                            PlannerAddIcon(color: .white)
                                 .frame(width: 56, height: 56)
                                 .background(
                                     PlannerPalette.primary,
@@ -602,7 +602,8 @@ struct FileLibraryView: View {
                     VStack(spacing: 0) {
                         if !hidesAppChromeForCompactLandscape {
                             PlannerAppHeader(
-                                title: Text("File Library"),
+                                title: Text(detailsHeaderTitle ?? "File Library"),
+                                titleBadge: detailsHeaderCount.map { $0 > 99 ? "99+" : String($0) },
                                 company: session.activeCompany,
                                 userName: session.user?.name ?? "HANSplanner",
                                 onSelectTab: onSelectTab
@@ -839,6 +840,10 @@ struct FileLibraryView: View {
                         commentsRefreshID: commentsRefreshID,
                         commentsRefreshItemIDs: commentsRefreshItemIDs,
                         onUpdated: { refreshID += 1 },
+                        onHeaderTitleChanged: { title, count in
+                            detailsHeaderTitle = title
+                            detailsHeaderCount = count
+                        },
                         onUploadVersion: { targetID in
                             versionUploadTargetID = targetID
                             isVersionPickerPresented = true
@@ -1535,6 +1540,10 @@ struct FileLibraryView: View {
                                 commentsRefreshID: commentsRefreshID,
                                 commentsRefreshItemIDs: commentsRefreshItemIDs,
                                 onUpdated: { refreshID += 1 },
+                                onHeaderTitleChanged: { title, count in
+                                    detailsHeaderTitle = title
+                                    detailsHeaderCount = count
+                                },
                                 onUploadVersion: { targetID in
                                     versionUploadTargetID = targetID
                                     isVersionPickerPresented = true

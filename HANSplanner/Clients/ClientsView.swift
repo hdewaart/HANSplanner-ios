@@ -68,8 +68,7 @@ struct ClientsView: View {
                 Button {
                     isCreatingClient = true
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.title3.weight(.semibold))
+                    PlannerAddIcon()
                         .frame(width: 48, height: 48)
                 }
                 .buttonStyle(.plain)

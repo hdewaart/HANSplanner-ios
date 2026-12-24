@@ -1419,7 +1419,8 @@ struct PlannerAPI {
     func deleteMediaLibraryItemsBulk(
         session: PlannerSession,
         companyID: Int,
-        itemIDs: [Int]
+        itemIDs: [Int],
+        deleteMode: String? = nil
     ) async throws {
         var request = try authenticatedMediaLibraryRequest(
             path: "api/v1/media-library/bulk-delete",
@@ -1428,7 +1429,11 @@ struct PlannerAPI {
         )
         request.httpMethod = "DELETE"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["item_ids": itemIDs])
+        var payload: [String: Any] = ["item_ids": itemIDs]
+        if let deleteMode {
+            payload["delete_mode"] = deleteMode
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         let reply: MediaLibraryBulkDeleteReply = try await perform(request)
         guard reply.count != nil else {
             throw PlannerAPIError.invalidResponse(reply.message ?? String(
@@ -1820,6 +1825,22 @@ struct PlannerAPI {
         )
         let envelope: PlannerMediaLibraryVersionsEnvelope = try await perform(request)
         return envelope.versions
+    }
+
+    func setMediaLibraryVersionActive(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/set-active",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("{}".utf8)
+        let _: [String: Bool] = try await perform(request)
     }
 
     func getMediaLibraryComments(

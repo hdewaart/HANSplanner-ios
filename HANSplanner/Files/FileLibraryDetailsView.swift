@@ -16,6 +16,79 @@ struct FileLibraryDetailsView: View {
             }
         }
 
+        private struct FileLibraryVersionThumbnail: View {
+            let item: PlannerMediaLibraryItem
+            let api: PlannerAPI
+            let session: PlannerSession
+            let companyID: Int?
+
+            @State private var image: UIImage?
+            @State private var isLoading = true
+
+            private var placeholderSymbol: String {
+                switch FileLibraryPreviewKind.resolve(for: item) {
+                case .image: "photo"
+                case .media: "play.rectangle"
+                case .document: "doc.text"
+                case .none: "doc"
+                }
+            }
+
+            var body: some View {
+                ZStack(alignment: .bottomTrailing) {
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
+                            .accessibilityLabel(Text(verbatim: item.downloadFilename))
+                    } else {
+                        Rectangle()
+                            .fill(FileLibraryPreviewCard.stageFill)
+                        if isLoading {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Image(systemName: placeholderSymbol)
+                                .font(.system(size: 28))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .accessibilityLabel("Thumbnail unavailable")
+                        }
+                    }
+
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .task(id: "\(companyID ?? 0):\(item.id)") {
+                    await loadThumbnail()
+                }
+            }
+
+            @MainActor
+            private func loadThumbnail() async {
+                image = nil
+                guard let companyID else {
+                    isLoading = false
+                    return
+                }
+                isLoading = true
+                defer { isLoading = false }
+                do {
+                    let data = try await api.getMediaLibraryThumbnail(
+                        session: session,
+                        companyID: companyID,
+                        itemID: item.id
+                    )
+                    guard !Task.isCancelled else { return }
+                    image = UIImage(data: data)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    image = nil
+                }
+            }
+        }
+
         var titleAccessibilityIdentifier: String {
             switch self {
             case .versions: "fileLibrary.versions.title"
@@ -40,6 +113,7 @@ struct FileLibraryDetailsView: View {
     let commentsRefreshID: Int
     let commentsRefreshItemIDs: Set<Int>
     let onUpdated: () -> Void
+    let onHeaderTitleChanged: (LocalizedStringKey?, Int?) -> Void
     let onUploadVersion: (Int) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -50,6 +124,7 @@ struct FileLibraryDetailsView: View {
     @State private var activeDetailsPage: DetailsPage?
     @State private var isEditDetailsPresented = false
     @State private var isFullscreenImagePresented = false
+    @State private var isComparePresented = false
     @State private var file: PlannerMediaLibraryItem?
     @State private var previewImage: UIImage?
     @State private var isLoading = true
@@ -58,6 +133,10 @@ struct FileLibraryDetailsView: View {
     @State private var versions: [PlannerMediaLibraryVersion] = []
     @State private var isLoadingVersions = true
     @State private var versionsError: String?
+    @State private var versionActionError: String?
+    @State private var settingActiveVersionID: Int?
+    @State private var versionPendingDeletion: PlannerMediaLibraryVersion?
+    @State private var deletingVersionID: Int?
     @State private var isPreviewLoading = false
     @State private var isDownloading = false
     @State private var errorMessage: String?
@@ -69,6 +148,7 @@ struct FileLibraryDetailsView: View {
     @State private var isSavingDetails = false
     @State private var isDeletingEditedFile = false
     @State private var comments: [PlannerMediaLibraryComment] = []
+    @State private var commentSearch = ""
     @State private var isLoadingComments = true
     @State private var commentsError: String?
     @State private var commentDraft = ""
@@ -83,6 +163,21 @@ struct FileLibraryDetailsView: View {
     @State private var commentPendingDeletion: PlannerMediaLibraryComment?
     @State private var commentActionError: String?
     @State private var isSavingComment = false
+    @State private var isAddCommentPresented = false
+
+    private var filteredComments: [PlannerMediaLibraryComment] {
+        let query = commentSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return comments }
+        return comments.filter {
+            $0.body.localizedCaseInsensitiveContains(query)
+                || ($0.displayName ?? "").localizedCaseInsensitiveContains(query)
+                || $0.visibility.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private var comparableVersions: [PlannerMediaLibraryVersion] {
+        versions.filter { FileLibraryPreviewKind.resolve(for: $0.item) != .none }
+    }
 
     private var itemID: Int { currentItemID ?? initialItemID }
 
@@ -151,6 +246,9 @@ struct FileLibraryDetailsView: View {
                 }
             }
         }
+        .sheet(isPresented: $isAddCommentPresented) {
+            addCommentSheet
+        }
         .confirmationDialog(
             "Delete this comment?",
             isPresented: Binding(
@@ -181,6 +279,30 @@ struct FileLibraryDetailsView: View {
         .onChange(of: commentsRefreshID) { _, _ in
             guard commentsRefreshItemIDs.contains(itemID) else { return }
             Task { await refreshCommentsFromRealtime() }
+        }
+        .onChange(of: activeDetailsPage) { _, _ in
+            updateHeaderTitle()
+        }
+        .onChange(of: isEditDetailsPresented) { _, _ in
+            updateHeaderTitle()
+        }
+        .onChange(of: comments.count) { _, _ in
+            updateHeaderTitle()
+        }
+        .onChange(of: versions.count) { _, _ in
+            updateHeaderTitle()
+        }
+        .onChange(of: isLoadingVersions) { _, _ in
+            updateHeaderTitle()
+        }
+        .onChange(of: versionsError) { _, _ in
+            updateHeaderTitle()
+        }
+        .onAppear {
+            updateHeaderTitle()
+        }
+        .onDisappear {
+            onHeaderTitleChanged(nil, nil)
         }
     }
 
@@ -269,6 +391,65 @@ struct FileLibraryDetailsView: View {
         .interactiveDismissDisabled(isSavingDetails || isDeletingEditedFile)
     }
 
+    private var addCommentSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Write a comment…", text: $commentDraft, axis: .vertical)
+                        .lineLimit(4...8)
+                        .disabled(isSavingComment)
+                        .focused($isCommentInputFocused)
+                        .onChange(of: commentDraft) { _, value in
+                            if value.unicodeScalars.count > 2000 {
+                                commentDraft = String(value.unicodeScalars.prefix(2000))
+                            }
+                        }
+                }
+                if replyToComment != nil {
+                    Section {
+                        Label("Replying", systemImage: "arrowshape.turn.up.left")
+                    }
+                } else {
+                    Section {
+                        Picker("Visibility", selection: $commentVisibility) {
+                            Text("Public").tag("public")
+                            Text("Internal").tag("internal")
+                        }
+                        .disabled(isSavingComment)
+                    }
+                }
+                if let commentActionError {
+                    Section {
+                        Text(verbatim: commentActionError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle(replyToComment == nil ? "Add comment" : "Reply")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        isAddCommentPresented = false
+                    }
+                    .disabled(isSavingComment)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        Task { await submitComment() }
+                    }
+                    .disabled(
+                        isSavingComment
+                            || commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(isSavingComment)
+    }
+
     private var previewTitle: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: file?.title ?? String(localized: "File details", locale: locale))
@@ -347,15 +528,6 @@ struct FileLibraryDetailsView: View {
     private var versionsScreen: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Button {
-                    dismissDetailsPage()
-                    onUploadVersion(itemID)
-                } label: {
-                    Label("Upload new version", systemImage: "arrow.up.doc")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-
                 if let downloadError {
                     Text(verbatim: downloadError)
                         .font(.footnote)
@@ -388,20 +560,90 @@ struct FileLibraryDetailsView: View {
 
     private func detailsPageScreen(_ page: DetailsPage) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: 4) {
                 Button {
                     dismissDetailsPage()
                 } label: {
-                    Label("Back", systemImage: "chevron.left")
+                    Image(systemName: "arrow.left")
+                        .font(.system(size: 24))
+                        .frame(width: 48, height: 48)
+                        .foregroundStyle(.primary)
                 }
                 .accessibilityIdentifier(page.closeAccessibilityIdentifier)
-                Text(page.title)
-                    .font(.headline)
-                    .accessibilityIdentifier(page.titleAccessibilityIdentifier)
-                Spacer(minLength: 0)
+                if page == .comments {
+                    PlannerInlineSearchField(
+                        prompt: "Search comments",
+                        text: $commentSearch,
+                        accessibilityIdentifier: "fileLibrary.comments.search"
+                    )
+                    Button {
+                        commentActionError = nil
+                        isAddCommentPresented = true
+                    } label: {
+                        PlannerAddIcon()
+                            .frame(width: 48, height: 48)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add comment")
+                    .accessibilityIdentifier("fileLibrary.comments.add")
+                } else {
+                    Spacer(minLength: 0)
+                    HStack(spacing: 8) {
+                        if !isLoadingVersions && versionsError == nil && comparableVersions.count > 1 {
+                            Button {
+                                isComparePresented = true
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.left.arrow.right")
+                                        .font(.system(size: 16, weight: .semibold))
+                                    Text("Compare")
+                                        .font(.caption.weight(.medium))
+                                }
+                                .foregroundStyle(.primary)
+                                .padding(.horizontal, 10)
+                                .frame(height: 40)
+                                .background(
+                                    PlannerPalette.cardFill(for: colorScheme),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(Color.primary.opacity(0.25), lineWidth: 1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Compare versions")
+                        }
+                        Button {
+                            dismissDetailsPage()
+                            onUploadVersion(itemID)
+                        } label: {
+                            HStack(spacing: 6) {
+                                PlannerAddIcon()
+                                    .frame(width: 20, height: 20)
+                                Text("Add version")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 10)
+                            .frame(height: 40)
+                            .background(
+                                PlannerPalette.cardFill(for: colorScheme),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(Color.primary.opacity(0.25), lineWidth: 1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSavingDetails)
+                    }
+                }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier(page.titleAccessibilityIdentifier)
 
             Divider()
 
@@ -416,104 +658,211 @@ struct FileLibraryDetailsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
+        .sheet(isPresented: $isComparePresented) {
+            FileLibraryVersionCompareView(
+                versions: comparableVersions,
+                api: api,
+                session: session,
+                companyID: companyID
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
     }
 
     private var versionsCard: some View {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Version history")
-                        .font(.headline)
-                        .foregroundStyle(PlannerPalette.primary)
-                    if isLoadingVersions {
-                        ProgressView()
-                    } else if let versionsError {
-                        Text(verbatim: versionsError)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                        Button("Try again") {
-                            Task { await loadVersions() }
-                        }
-                        .buttonStyle(.bordered)
-                    } else if versions.isEmpty {
-                        Text("No versions are available.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(versions) { version in
-                            HStack(alignment: .center, spacing: 12) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 8) {
-                                        Text("Version \(version.version)")
-                                            .font(.body.weight(.semibold))
-                                        if version.isLatest {
-                                            Text("Latest")
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(PlannerPalette.primary)
-                                        }
-                                    }
-                                    Text(verbatim: version.item.downloadFilename)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                    if let uploadedBy = version.item.uploadedBy, !uploadedBy.isEmpty {
-                                        Text(verbatim: uploadedBy)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    if let uploadedAt = PlannerDateFormatting.displayDate(
-                                        version.item.uploadedAt,
-                                        locale: locale
-                                    ) {
-                                        Text(verbatim: uploadedAt)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer(minLength: 4)
-                                Button {
-                                    Task { await download(version.item) }
-                                } label: {
-                                    if isDownloading {
-                                        ProgressView()
-                                    } else {
-                                        Label("Download version", systemImage: "arrow.down.to.line")
-                                    }
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(isDownloading)
-                            }
-                        }
+        VStack(alignment: .leading, spacing: 12) {
+            if let versionActionError {
+                Text(verbatim: versionActionError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            if isLoadingVersions {
+                ProgressView()
+            } else if let versionsError {
+                Text(verbatim: versionsError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                Button("Try again") {
+                    Task { await loadVersions() }
+                }
+                .buttonStyle(.bordered)
+            } else if versions.isEmpty {
+                Text("No versions are available.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(versions) { version in
+                    versionCard(version)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier(
+            isLoadingVersions
+                ? "fileLibrary.versions.loading"
+                : "fileLibrary.versions.loaded"
+        )
+        .confirmationDialog(
+            "Delete version",
+            isPresented: Binding(
+                get: { versionPendingDeletion != nil },
+                set: { isPresented in
+                    if !isPresented && deletingVersionID == nil {
+                        versionPendingDeletion = nil
                     }
                 }
-                .padding(16)
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                guard let version = versionPendingDeletion else { return }
+                Task { await deleteVersion(version) }
+            }
+            .disabled(deletingVersionID != nil)
+            Button("Cancel", role: .cancel) {
+                versionPendingDeletion = nil
+            }
+        } message: {
+            if let version = versionPendingDeletion {
+                Text(verbatim: versionDeletionConfirmation(for: version.item.title))
+            }
+        }
+    }
+
+    private func versionCard(_ version: PlannerMediaLibraryVersion) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                FileLibraryVersionThumbnail(
+                    item: version.item,
+                    api: api,
+                    session: session,
+                    companyID: companyID
+                )
+                .frame(width: 88, height: 108)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: version.item.title)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+
+                    if let uploadedAt = relativeUploadDate(version.item.uploadedAt) {
+                        Text(verbatim: uploadedAt)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    if let uploadedBy = version.item.uploadedBy, !uploadedBy.isEmpty {
+                        HStack(spacing: 4) {
+                            Text("Uploaded by")
+                                .foregroundStyle(.secondary)
+                            Text(verbatim: uploadedBy)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .font(.caption)
+                    }
+
+                    let duration = version.item.durationHuman?
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    HStack(spacing: 4) {
+                        Text("Duration")
+                            .foregroundStyle(.secondary)
+                        Text(verbatim: duration?.isEmpty == false ? duration ?? "-" : "-")
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .font(.caption)
+                }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    PlannerPalette.cardFill(for: colorScheme),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
-                .accessibilityIdentifier(
-                    isLoadingVersions
-                        ? "fileLibrary.versions.loading"
-                        : "fileLibrary.versions.loaded"
-                )
+            }
+            .padding(10)
+
+            Divider()
+                .overlay(PlannerPalette.outline(for: colorScheme))
+
+            HStack(spacing: 8) {
+                if version.isLatest {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checkmark")
+                            .font(.caption2.weight(.bold))
+                        Text("Current")
+                            .font(.caption.weight(.semibold))
+                        Text("v\(version.version)")
+                            .font(.caption.weight(.bold))
+                    }
+                    .foregroundStyle(PlannerPalette.confirmedText)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(PlannerPalette.confirmedFill, in: Capsule())
+                } else {
+                    Text("v\(version.version)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Button {
+                        Task { await setActiveVersion(version) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if settingActiveVersionID == version.item.id {
+                                ProgressView()
+                            }
+                            Label("Set active", systemImage: "checkmark")
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(settingActiveVersionID != nil)
+                }
+
+                Spacer(minLength: 4)
+                FileLibraryPreviewIconButton(
+                    systemName: "arrow.down.to.line",
+                    label: "Download version",
+                    isEnabled: !isDownloading
+                ) {
+                    Task { await download(version.item) }
+                }
+                FileLibraryPreviewIconButton(
+                    systemName: "trash",
+                    label: "Delete version",
+                    isEnabled: deletingVersionID == nil,
+                    tint: .red,
+                    isBusy: deletingVersionID == version.item.id
+                ) {
+                    versionPendingDeletion = version
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+        }
+        .background(
+            PlannerPalette.cardFill(for: colorScheme),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
+        }
+    }
+
+    private func relativeUploadDate(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let fractionalFormatter = ISO8601DateFormatter()
+        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = fractionalFormatter.date(from: value)
+                ?? ISO8601DateFormatter().date(from: value) else {
+            return PlannerDateFormatting.displayDate(value, locale: locale)
+        }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = locale
+        formatter.dateTimeStyle = .numeric
+        return formatter.localizedString(for: date, relativeTo: Date())
     }
 
     private var commentsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Comments")
-                    .font(.headline)
-                    .foregroundStyle(PlannerPalette.primary)
-                Spacer()
-                Text(verbatim: String(comments.count))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(
-                        PlannerPalette.surface(for: colorScheme),
-                        in: Capsule()
-                    )
-            }
             ScrollView {
                 if isLoadingComments {
                     ProgressView()
@@ -529,9 +878,13 @@ struct FileLibraryDetailsView: View {
                     Text("No comments yet.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                } else if filteredComments.isEmpty {
+                    Text("No matching comments.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 } else {
                     LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(comments) { comment in
+                        ForEach(filteredComments) { comment in
                             commentRow(comment)
                         }
                     }
@@ -540,69 +893,10 @@ struct FileLibraryDetailsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .scrollDismissesKeyboard(.interactively)
 
-            Rectangle()
-                .fill(PlannerPalette.primary.opacity(0.6))
-                .frame(height: 2)
-                .padding(.horizontal, -16)
-                .offset(y: 4)
-
-            TextField("Write a comment…", text: $commentDraft, axis: .vertical)
-                .lineLimit(2...5)
-                .disabled(isSavingComment)
-                .focused($isCommentInputFocused)
-                .onChange(of: commentDraft) { _, value in
-                    if value.unicodeScalars.count > 2000 {
-                        commentDraft = String(value.unicodeScalars.prefix(2000))
-                    }
-                }
-                .padding(8)
-                .background(
-                    PlannerPalette.commentInputFill(for: colorScheme),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
-                }
             if let commentActionError {
                 Text(verbatim: commentActionError)
                     .font(.footnote)
                     .foregroundStyle(.red)
-            }
-            HStack(spacing: 10) {
-                if replyToComment != nil {
-                    HStack(spacing: 6) {
-                        Text("Replying")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Button("Cancel") {
-                            replyToComment = nil
-                        }
-                        .disabled(isSavingComment)
-                    }
-                } else {
-                    Picker("Visibility", selection: $commentVisibility) {
-                        Text("Public").tag("public")
-                        Text("Internal").tag("internal")
-                    }
-                    .pickerStyle(.menu)
-                    .disabled(isSavingComment)
-                }
-                Spacer(minLength: 4)
-                Button {
-                    Task { await submitComment() }
-                } label: {
-                    if isSavingComment {
-                        ProgressView()
-                    } else {
-                        Label("Add comment", systemImage: "paperplane.fill")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(
-                    isSavingComment
-                        || commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                )
             }
         }
         .padding(16)
@@ -709,6 +1003,7 @@ struct FileLibraryDetailsView: View {
                     Button {
                         replyToComment = comment
                         commentActionError = nil
+                        isAddCommentPresented = true
                     } label: {
                         HStack(spacing: 3) {
                             Image(systemName: "arrowshape.turn.up.left")
@@ -831,6 +1126,29 @@ struct FileLibraryDetailsView: View {
         return comment.pageNumber.map { "#\($0)" }
     }
 
+    private func updateHeaderTitle() {
+        let title: LocalizedStringKey?
+        if isEditDetailsPresented {
+            title = "Edit media"
+        } else {
+            title = activeDetailsPage?.title
+        }
+        var count: Int?
+        if !isEditDetailsPresented {
+            if activeDetailsPage == .comments {
+                count = comments.count
+            } else if activeDetailsPage == .versions,
+                      !isLoadingVersions,
+                      versionsError == nil {
+                count = versions.count
+            }
+        }
+        onHeaderTitleChanged(
+            title,
+            count
+        )
+    }
+
     @MainActor
     private func loadComments() async {
         guard let companyID else {
@@ -841,6 +1159,7 @@ struct FileLibraryDetailsView: View {
             isLoadingComments = false
             return
         }
+
         isLoadingComments = true
         commentsError = nil
         defer { isLoadingComments = false }
@@ -903,6 +1222,7 @@ struct FileLibraryDetailsView: View {
             )
             commentDraft = ""
             replyToComment = nil
+            isAddCommentPresented = false
             onUpdated()
             await loadComments()
         } catch is CancellationError {
@@ -1160,6 +1480,7 @@ struct FileLibraryDetailsView: View {
             isLoadingVersions = false
             return
         }
+        versionActionError = nil
         isLoadingVersions = true
         versionsError = nil
         versions = []
@@ -1176,6 +1497,106 @@ struct FileLibraryDetailsView: View {
             return
         } catch {
             versionsError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func setActiveVersion(_ version: PlannerMediaLibraryVersion) async {
+        guard let companyID else {
+            versionActionError = String(
+                localized: "The version could not be activated.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        guard settingActiveVersionID == nil else { return }
+        settingActiveVersionID = version.item.id
+        versionActionError = nil
+        defer { settingActiveVersionID = nil }
+        do {
+            try await api.setMediaLibraryVersionActive(
+                session: session,
+                companyID: companyID,
+                itemID: version.item.id
+            )
+            onUpdated()
+            versions = try await api.getMediaLibraryVersions(
+                session: session,
+                companyID: companyID,
+                itemID: itemID
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            versionActionError = error.localizedDescription.isEmpty
+                ? String(
+                    localized: "The version could not be activated.",
+                    locale: PlannerApplicationLanguage.currentLocale
+                )
+                : error.localizedDescription
+        }
+    }
+
+    private func versionDeletionConfirmation(for title: String) -> String {
+        let format = String(
+            localized: "Move “%@” to Recently Deleted? You can restore it later.",
+            locale: PlannerApplicationLanguage.currentLocale
+        )
+        return String(
+            format: format,
+            locale: PlannerApplicationLanguage.currentLocale,
+            arguments: [title]
+        )
+    }
+
+    @MainActor
+    private func deleteVersion(_ version: PlannerMediaLibraryVersion) async {
+        guard let companyID else {
+            versionActionError = String(
+                localized: "The version could not be deleted.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        guard deletingVersionID == nil else { return }
+        deletingVersionID = version.item.id
+        versionActionError = nil
+        defer {
+            deletingVersionID = nil
+            versionPendingDeletion = nil
+        }
+        do {
+            try await api.deleteMediaLibraryItemsBulk(
+                session: session,
+                companyID: companyID,
+                itemIDs: [version.item.id],
+                deleteMode: "this"
+            )
+            onUpdated()
+            guard itemID != version.item.id else {
+                dismiss()
+                return
+            }
+            let remainingVersions = versions.filter { $0.item.id != version.item.id }
+            guard let remainingVersion = remainingVersions.first else {
+                versions = []
+                dismiss()
+                return
+            }
+            versions = try await api.getMediaLibraryVersions(
+                session: session,
+                companyID: companyID,
+                itemID: remainingVersion.item.id
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            versionActionError = error.localizedDescription.isEmpty
+                ? String(
+                    localized: "The version could not be deleted.",
+                    locale: PlannerApplicationLanguage.currentLocale
+                )
+                : error.localizedDescription
         }
     }
 

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PlannerAppHeader<Actions: View>: View {
     let title: Text
+    var titleBadge: String? = nil
     let company: PlannerCompany?
     let userName: String
     let onSelectTab: (String) -> Void
@@ -29,6 +30,17 @@ struct PlannerAppHeader<Actions: View>: View {
                 title
                     .font(.title.weight(.semibold))
                     .lineLimit(1)
+                if let titleBadge {
+                    Text(verbatim: titleBadge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(PlannerPalette.mediaLibraryPreviewBadgeContent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(
+                            PlannerPalette.mediaLibraryPreviewBadgeFill,
+                            in: Capsule()
+                        )
+                }
                 Spacer(minLength: 8)
                 actions()
                 PlannerCompanyHeader(company: company, fallbackName: userName)

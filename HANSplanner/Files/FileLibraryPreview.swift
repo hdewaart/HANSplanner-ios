@@ -5,7 +5,7 @@ import PDFKit
 import SwiftUI
 import WebKit
 
-enum FileLibraryPreviewKind {
+enum FileLibraryPreviewKind: Equatable {
     case image
     case media
     case document
@@ -39,19 +39,28 @@ struct FileLibraryPreviewIconButton: View {
     let label: LocalizedStringKey
     var badge: Int?
     var isEnabled = true
+    var tint: Color = .primary
+    var isBusy = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Group {
-                if let systemName {
-                    Image(systemName: systemName)
-                        .font(.system(size: 16, weight: .semibold))
+                if isBusy {
+                    ProgressView()
+                        .tint(tint)
+                } else if let systemName {
+                    if systemName == "plus" {
+                        PlannerAddIcon()
+                    } else {
+                        Image(systemName: systemName)
+                            .font(.system(size: 16, weight: .semibold))
+                    }
                 } else {
                     PlannerEditIcon(size: 16)
                 }
             }
-            .foregroundStyle(.primary)
+            .foregroundStyle(tint)
             .frame(width: 40, height: 40)
                 .overlay {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -61,17 +70,17 @@ struct FileLibraryPreviewIconButton: View {
                     if let badge, badge > 0 {
                         Text(verbatim: badge > 99 ? "99+" : String(badge))
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color(red: 0.008, green: 0.023, blue: 0.09))
+                            .foregroundStyle(PlannerPalette.mediaLibraryPreviewBadgeContent)
                             .padding(.horizontal, 5)
                             .frame(minWidth: 18, minHeight: 18)
-                            .background(Color(red: 0.984, green: 0.749, blue: 0.141), in: Capsule())
+                            .background(PlannerPalette.mediaLibraryPreviewBadgeFill, in: Capsule())
                             .offset(x: 6, y: -6)
                     }
                 }
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.4)
+        .opacity(isEnabled || isBusy ? 1 : 0.4)
         .accessibilityLabel(label)
     }
 }
@@ -143,7 +152,7 @@ struct FileLibraryPreviewCard: View {
 
     @Environment(\.locale) private var locale
 
-    private static let stageFill = Color(red: 0.059, green: 0.09, blue: 0.165)
+    static let stageFill = Color(red: 0.059, green: 0.09, blue: 0.165)
     private static let stageContent = Color(red: 0.886, green: 0.91, blue: 0.941)
 
     var body: some View {
