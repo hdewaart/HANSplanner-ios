@@ -50,30 +50,32 @@ struct FileLibraryDetailsView: View {
         }
 
         var body: some View {
-            ZStack(alignment: .bottomTrailing) {
-                if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-                        .accessibilityLabel(Text(verbatim: item.downloadFilename))
-                } else {
-                    Rectangle()
-                        .fill(FileLibraryPreviewCard.stageFill)
-                    if isLoading {
-                        ProgressView()
-                            .tint(.white)
+            GeometryReader { geometry in
+                ZStack(alignment: .bottomTrailing) {
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped()
+                            .accessibilityLabel(Text(verbatim: item.downloadFilename))
                     } else {
-                        Image(systemName: placeholderSymbol)
-                            .font(.system(size: 28))
-                            .foregroundStyle(.white.opacity(0.75))
-                            .accessibilityLabel("Thumbnail unavailable")
+                        Rectangle()
+                            .fill(FileLibraryPreviewCard.stageFill)
+                        if isLoading {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Image(systemName: placeholderSymbol)
+                                .font(.system(size: 28))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .accessibilityLabel("Thumbnail unavailable")
+                        }
                     }
                 }
-
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .task(id: "\(companyID ?? 0):\(item.id)") {
                 await loadThumbnail()
             }
@@ -652,8 +654,8 @@ struct FileLibraryDetailsView: View {
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 8)
-            .accessibilityIdentifier(page.titleAccessibilityIdentifier)
             .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(page.titleAccessibilityIdentifier)
 
             Divider()
 
@@ -749,7 +751,7 @@ struct FileLibraryDetailsView: View {
                     session: session,
                     companyID: companyID
                 )
-                .frame(width: 88, height: 108)
+                .frame(width: 72, height: 84)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: version.item.title)
@@ -788,6 +790,7 @@ struct FileLibraryDetailsView: View {
                     .font(.caption)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
             }
             .padding(10)
 
@@ -837,6 +840,13 @@ struct FileLibraryDetailsView: View {
                     Task { await download(version.item) }
                 }
                 FileLibraryPreviewIconButton(
+                    systemName: "square.and.arrow.up",
+                    label: "Share version",
+                    isEnabled: !isDownloading
+                ) {
+                    Task { await download(version.item) }
+                }
+                FileLibraryPreviewIconButton(
                     systemName: "trash",
                     label: "Delete version",
                     isEnabled: deletingVersionID == nil,
@@ -849,6 +859,7 @@ struct FileLibraryDetailsView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             PlannerPalette.cardFill(for: colorScheme),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)

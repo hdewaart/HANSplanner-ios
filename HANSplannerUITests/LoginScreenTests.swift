@@ -751,9 +751,6 @@ final class LoginScreenTests: XCTestCase {
         tapTab(named: "Settings", in: app)
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 5))
 
-        let languageSettingsLink = app.buttons["settings.language"]
-        XCTAssertTrue(languageSettingsLink.waitForExistence(timeout: 5))
-        languageSettingsLink.tap()
         let applicationLanguagePicker = app.descendants(matching: .any)
             .matching(identifier: "settings.applicationLanguage")
             .firstMatch
@@ -765,14 +762,13 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(dutchLanguage.waitForExistence(timeout: 5))
         dutchLanguage.tap()
         XCTAssertTrue(tabBar.buttons["tab.calendar"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Taal"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Instellingen"].waitForExistence(timeout: 5))
 
         tapTab(named: "Account", in: app)
         XCTAssertTrue(app.staticTexts["Sessie"].waitForExistence(timeout: 5))
         tapTab(named: "Instellingen", in: app)
 
-        XCTAssertTrue(languageSettingsLink.waitForExistence(timeout: 5))
-        languageSettingsLink.tap()
+        XCTAssertTrue(applicationLanguagePicker.waitForExistence(timeout: 5))
         applicationLanguagePicker.tap()
         let englishLanguage = app.descendants(matching: .any)
             .matching(identifier: "settings.applicationLanguage.en")
