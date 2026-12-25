@@ -578,7 +578,7 @@ struct FileLibraryDetailsView: View {
                     Image(systemName: "arrow.left")
                         .font(.system(size: 24))
                         .frame(width: 48, height: 48)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(.white)
                 }
                 .accessibilityIdentifier(page.closeAccessibilityIdentifier)
                 if page == .comments {

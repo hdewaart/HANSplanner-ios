@@ -1640,21 +1640,27 @@ struct FileLibraryView: View {
         private let gap: CGFloat = 2
 
         var body: some View {
-            ZStack(alignment: .bottomLeading) {
-                previewContent
-                LinearGradient(
-                    colors: [
-                        .clear,
-                        PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.55),
-                        PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.85)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .allowsHitTesting(false)
-                folderBadge
-                    .padding(.leading, 12)
-                    .padding(.bottom, 12)
+            GeometryReader { geometry in
+                ZStack(alignment: .bottomLeading) {
+                    previewContent
+                    LinearGradient(
+                        colors: [
+                            .clear,
+                            PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.55),
+                            PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.85)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: geometry.size.height * 0.2)
+                    .frame(maxWidth: .infinity)
+                    .allowsHitTesting(false)
+                    folderBadge
+                        .padding(.leading, 12)
+                        .padding(.bottom, 12)
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
             }
             .frame(maxWidth: .infinity)
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
