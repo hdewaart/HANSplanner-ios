@@ -26,6 +26,7 @@ struct ContentView: View {
     @State private var isAuthenticatingBiometric = false
     @State private var biometricUnlockError: String?
     @State private var selectedTab = "calendar"
+    @State private var fileLibraryTabActivationID = 0
     @State private var previousTab = "calendar"
     @State private var moreDestination: String?
     @State private var moreReturnTab = "more"
@@ -53,7 +54,7 @@ struct ContentView: View {
                         onSignOut: signOutFromBiometricLock
                     )
                 } else {
-                    TabView(selection: $selectedTab) {
+                    TabView(selection: tabSelection) {
                         PlannerCalendarView(
                             session: session,
                             defaultPeriod: PlannerCalendarPeriod(rawValue: defaultCalendarPeriod) ?? .day,
@@ -78,6 +79,7 @@ struct ContentView: View {
                         FileLibraryView(
                             session: session,
                             isVisible: selectedTab == "files",
+                            tabActivationID: fileLibraryTabActivationID,
                             sortOverride: fileLibrarySort,
                             sortByOverride: fileLibraryTableSortBy,
                             sortDirectionOverride: fileLibrarySortDirection,
@@ -130,8 +132,11 @@ struct ContentView: View {
                 }
             }
         }
-        .onChange(of: selectedTab) { oldValue, _ in
+        .onChange(of: selectedTab) { oldValue, newValue in
             previousTab = oldValue
+            if newValue == "files" {
+                fileLibraryTabActivationID += 1
+            }
         }
         .environment(\.locale, PlannerApplicationLanguage.locale(forPreference: applicationLanguage))
         .environment(
@@ -170,6 +175,18 @@ struct ContentView: View {
         default:
             return nil
         }
+    }
+
+    private var tabSelection: Binding<String> {
+        Binding(
+            get: { selectedTab },
+            set: { destination in
+                if destination == "files" && selectedTab == "files" {
+                    fileLibraryTabActivationID += 1
+                }
+                selectedTab = destination
+            }
+        )
     }
 
     private func normalizeFileLibrarySettings() {

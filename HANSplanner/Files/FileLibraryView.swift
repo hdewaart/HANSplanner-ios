@@ -334,6 +334,7 @@ private struct FileLibraryWidthPreferenceKey: PreferenceKey {
 struct FileLibraryView: View {
     let session: PlannerSession
     let isVisible: Bool
+    let tabActivationID: Int
     let sortOverride: String
     let sortByOverride: String
     let sortDirectionOverride: String
@@ -361,6 +362,7 @@ struct FileLibraryView: View {
     @State private var foldersExpanded = true
     @State private var filesExpanded = true
     @State private var refreshID = 0
+    @State private var lastHandledTabActivationID = 0
     @State private var versionItemChangeRevision = 0
     @State private var pendingVersionItemChanges: [PlannerMediaLibraryItemsChange] = []
     @State private var commentsRefreshID = 0
@@ -456,6 +458,7 @@ struct FileLibraryView: View {
 
     private var pageTaskID: String {
         "\(companyID ?? 0):\(submittedSearch):\(folderID ?? 0):\(refreshID):\(isVisible):\(scenePhase == .active)"
+            + ":\(tabActivationID)"
     }
 
     private var createFolderSheet: some View {
@@ -945,7 +948,15 @@ struct FileLibraryView: View {
         }
         .task(id: pageTaskID) {
             guard isVisible, scenePhase == .active else { return }
-            await loadPage()
+            let requestedPage: Int?
+            if lastHandledTabActivationID != tabActivationID {
+                lastHandledTabActivationID = tabActivationID
+                page = 1
+                requestedPage = 1
+            } else {
+                requestedPage = nil
+            }
+            await loadPage(requestedPage: requestedPage)
         }
         .task(id: realtimeTaskID) {
             guard isVisible, scenePhase == .active,
@@ -1163,6 +1174,7 @@ struct FileLibraryView: View {
                 }
                 .padding(16)
             }
+            .id(tabActivationID)
             .refreshable {
                 await loadPage(requestedPage: 1)
             }

@@ -54,9 +54,7 @@ struct FileLibraryDetailsView: View {
                 if let image {
                     Image(uiImage: image)
                         .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
+                        .scaledToFit()
                         .accessibilityLabel(Text(verbatim: item.downloadFilename))
                 } else {
                     Rectangle()
@@ -71,8 +69,11 @@ struct FileLibraryDetailsView: View {
                             .accessibilityLabel("Thumbnail unavailable")
                     }
                 }
-
             }
+            .frame(
+                width: image.map { 80 * $0.size.width / max($0.size.height, 1) } ?? 60,
+                height: 80
+            )
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .task(id: "\(companyID ?? 0):\(item.id)") {
                 await loadThumbnail()
@@ -742,6 +743,15 @@ struct FileLibraryDetailsView: View {
 
     private func versionCard(_ version: PlannerMediaLibraryVersion) -> some View {
         VStack(spacing: 0) {
+            Text(verbatim: version.item.title)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.top, 10)
+
             HStack(alignment: .top, spacing: 12) {
                 FileLibraryVersionThumbnail(
                     item: version.item,
@@ -749,15 +759,8 @@ struct FileLibraryDetailsView: View {
                     session: session,
                     companyID: companyID
                 )
-                .frame(width: 88, height: 108)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: version.item.title)
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-
                     if let uploadedAt = relativeUploadDate(version.item.uploadedAt) {
                         Text(verbatim: uploadedAt)
                             .font(.caption)
@@ -789,7 +792,9 @@ struct FileLibraryDetailsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(10)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
 
             Divider()
                 .overlay(PlannerPalette.outline(for: colorScheme))
