@@ -232,6 +232,52 @@ private enum FileLibraryImageCache {
     }
 }
 
+private final class FileLibraryTimelinePreviewTrackCacheEntry: NSObject {
+    let cues: [PlannerMediaLibraryTimelinePreviewCue]
+
+    init(cues: [PlannerMediaLibraryTimelinePreviewCue]) {
+        self.cues = cues
+    }
+}
+
+private enum FileLibraryTimelinePreviewCache {
+    private static let tracks: NSCache<NSString, FileLibraryTimelinePreviewTrackCacheEntry> = {
+        let cache = NSCache<NSString, FileLibraryTimelinePreviewTrackCacheEntry>()
+        cache.countLimit = 160
+        return cache
+    }()
+    private static let sheets: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 80
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
+
+    static func trackKey(companyID: Int, itemID: Int, updatedAt: String?) -> NSString {
+        "\(companyID):\(itemID):\(updatedAt ?? "")" as NSString
+    }
+
+    static func track(for key: NSString) -> [PlannerMediaLibraryTimelinePreviewCue]? {
+        tracks.object(forKey: key)?.cues
+    }
+
+    static func cacheTrack(
+        _ cues: [PlannerMediaLibraryTimelinePreviewCue],
+        for key: NSString
+    ) {
+        tracks.setObject(FileLibraryTimelinePreviewTrackCacheEntry(cues: cues), forKey: key)
+    }
+
+    static func sheet(for key: NSString) -> UIImage? {
+        sheets.object(forKey: key)
+    }
+
+    static func cacheSheet(_ image: UIImage, for key: NSString) {
+        let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        sheets.setObject(image, forKey: key, cost: cost)
+    }
+}
+
 @MainActor
 private final class SVGThumbnailRenderer: NSObject, WKNavigationDelegate {
     private let webView: WKWebView
@@ -1807,8 +1853,6 @@ struct FileLibraryView: View {
         @State private var scrubProgress: CGFloat = 0
         @State private var timelinePreviewTrack: [PlannerMediaLibraryTimelinePreviewCue] = []
         @State private var timelinePreviewTrackLoaded = false
-        @State private var cachedPreviewSheetURL: URL?
-        @State private var cachedPreviewSheetImage: UIImage?
         @State private var scrubPreviewImage: UIImage?
 
         private var taskID: String {
@@ -1846,6 +1890,16 @@ struct FileLibraryView: View {
             guard !timelinePreviewTrackLoaded,
                   isVideo,
                   let companyID else { return }
+            let cacheKey = FileLibraryTimelinePreviewCache.trackKey(
+                companyID: companyID,
+                itemID: file.id,
+                updatedAt: file.updatedAt
+            )
+            if let cachedTrack = FileLibraryTimelinePreviewCache.track(for: cacheKey) {
+                timelinePreviewTrack = cachedTrack
+                timelinePreviewTrackLoaded = true
+                return
+            }
             do {
                 let previewRequest = try api.mediaLibraryPreviewRequest(
                     session: session,
@@ -1860,6 +1914,7 @@ struct FileLibraryView: View {
                     throw URLError(.badServerResponse)
                 }
                 if httpResponse.statusCode == 404 {
+                    FileLibraryTimelinePreviewCache.cacheTrack([], for: cacheKey)
                     timelinePreviewTrackLoaded = true
                     return
                 }
@@ -1873,9 +1928,11 @@ struct FileLibraryView: View {
                         ]
                     )
                 }
-                timelinePreviewTrack = parseMediaLibraryTimelinePreviewVTT(
+                let cues = parseMediaLibraryTimelinePreviewVTT(
                     String(decoding: data, as: UTF8.self)
                 )
+                FileLibraryTimelinePreviewCache.cacheTrack(cues, for: cacheKey)
+                timelinePreviewTrack = cues
                 timelinePreviewTrackLoaded = true
             } catch is CancellationError {
                 return
@@ -1893,8 +1950,9 @@ struct FileLibraryView: View {
             guard let companyID else { return }
             do {
                 let sheetImage: UIImage
-                if cachedPreviewSheetURL == cue.sheetURL, let cachedPreviewSheetImage {
-                    sheetImage = cachedPreviewSheetImage
+                let sheetCacheKey = "\(companyID):\(cue.sheetURL.absoluteString)" as NSString
+                if let cachedImage = FileLibraryTimelinePreviewCache.sheet(for: sheetCacheKey) {
+                    sheetImage = cachedImage
                 } else {
                     let previewRequest = try api.mediaLibraryPreviewRequest(
                         session: session,
@@ -1917,8 +1975,7 @@ struct FileLibraryView: View {
                           let decoded = UIImage(data: data) else {
                         throw URLError(.cannotDecodeContentData)
                     }
-                    cachedPreviewSheetURL = cue.sheetURL
-                    cachedPreviewSheetImage = decoded
+                    FileLibraryTimelinePreviewCache.cacheSheet(decoded, for: sheetCacheKey)
                     sheetImage = decoded
                 }
                 scrubPreviewImage = cropTimelinePreview(sheetImage, cue: cue)
@@ -2187,8 +2244,6 @@ struct FileLibraryView: View {
                 timelinePreviewTrack = []
                 timelinePreviewTrackLoaded = false
                 scrubPreviewImage = nil
-                cachedPreviewSheetURL = nil
-                cachedPreviewSheetImage = nil
                 do {
                     image = try await FileLibraryImageCache.image(
                         updatedAt: file.updatedAt,
@@ -2205,11 +2260,6 @@ struct FileLibraryView: View {
             }
             .task(id: isScrubbing) {
                 guard isScrubbing, !timelinePreviewTrackLoaded else { return }
-                do {
-                    try await Task.sleep(for: .milliseconds(250))
-                } catch {
-                    return
-                }
                 await loadTimelinePreviewTrack()
             }
             .task(id: scrubCue) {
