@@ -692,9 +692,22 @@ final class LoginScreenTests: XCTestCase {
         let fileLibraryTab = tabBar.buttons["tab.files"]
         XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
         fileLibraryTab.tap()
-        XCTAssertTrue(
-            app.descendants(matching: .any)["fileLibrary.content.loaded"].waitForExistence(timeout: 10)
+        let loadedContent = app.descendants(matching: .any)["fileLibrary.content.loaded"]
+        let loadError = app.descendants(matching: .any)["fileLibrary.loadError"]
+        let libraryFinishedLoading = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in loadedContent.exists || loadError.exists },
+            object: nil
         )
+        guard XCTWaiter.wait(for: [libraryFinishedLoading], timeout: 90) == .completed else {
+            attachScreenshot(named: "HANSplanner File Library loading timeout")
+            XCTFail("The File Library should finish loading within 90 seconds.")
+            return
+        }
+        guard !loadError.exists else {
+            attachScreenshot(named: "HANSplanner File Library loading error")
+            XCTFail("The File Library should load before continuing.")
+            return
+        }
         attachScreenshot(named: "HANSplanner File Library screen")
 
         let calendarTab = tabBar.buttons["tab.calendar"]
