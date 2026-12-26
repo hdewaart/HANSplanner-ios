@@ -1655,21 +1655,23 @@ struct FileLibraryView: View {
             GeometryReader { geometry in
                 ZStack(alignment: .bottomLeading) {
                     previewContent
-                    LinearGradient(
-                        colors: [
-                            .clear,
-                            PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.55),
-                            PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.85)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: geometry.size.height * 0.2)
-                    .frame(maxWidth: .infinity)
-                    .allowsHitTesting(false)
                     folderBadge
-                        .padding(.leading, 12)
-                        .padding(.bottom, 12)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            LinearGradient(
+                                colors: [
+                                    .clear,
+                                    PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.55),
+                                    PlannerPalette.mediaLibraryThumbnailScrim.opacity(0.85)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    )
+                    .allowsHitTesting(false)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .clipped()
