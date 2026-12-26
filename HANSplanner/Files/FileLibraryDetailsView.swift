@@ -63,10 +63,17 @@ struct FileLibraryDetailsView: View {
                         ProgressView()
                             .tint(.white)
                     } else {
-                        Image(systemName: placeholderSymbol)
-                            .font(.system(size: 28))
-                            .foregroundStyle(.white.opacity(0.75))
-                            .accessibilityLabel("Thumbnail unavailable")
+                        Rectangle()
+                            .fill(FileLibraryPreviewCard.stageFill)
+                        if isLoading {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Image(systemName: placeholderSymbol)
+                                .font(.system(size: 28))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .accessibilityLabel("Thumbnail unavailable")
+                        }
                     }
                 }
             }
@@ -577,7 +584,7 @@ struct FileLibraryDetailsView: View {
                     Image(systemName: "arrow.left")
                         .font(.system(size: 24))
                         .frame(width: 48, height: 48)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(.white)
                 }
                 .accessibilityIdentifier(page.closeAccessibilityIdentifier)
                 if page == .comments {
@@ -653,8 +660,8 @@ struct FileLibraryDetailsView: View {
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 8)
-            .accessibilityIdentifier(page.titleAccessibilityIdentifier)
             .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(page.titleAccessibilityIdentifier)
 
             Divider()
 
@@ -791,6 +798,7 @@ struct FileLibraryDetailsView: View {
                     .font(.caption)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
             }
             .padding(.horizontal, 10)
             .padding(.top, 8)
@@ -842,6 +850,13 @@ struct FileLibraryDetailsView: View {
                     Task { await download(version.item) }
                 }
                 FileLibraryPreviewIconButton(
+                    systemName: "square.and.arrow.up",
+                    label: "Share version",
+                    isEnabled: !isDownloading
+                ) {
+                    Task { await download(version.item) }
+                }
+                FileLibraryPreviewIconButton(
                     systemName: "trash",
                     label: "Delete version",
                     isEnabled: deletingVersionID == nil,
@@ -854,6 +869,7 @@ struct FileLibraryDetailsView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             PlannerPalette.cardFill(for: colorScheme),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)

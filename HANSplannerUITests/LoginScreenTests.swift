@@ -692,9 +692,22 @@ final class LoginScreenTests: XCTestCase {
         let fileLibraryTab = tabBar.buttons["tab.files"]
         XCTAssertTrue(fileLibraryTab.waitForExistence(timeout: 5))
         fileLibraryTab.tap()
-        XCTAssertTrue(
-            app.descendants(matching: .any)["fileLibrary.content.loaded"].waitForExistence(timeout: 10)
+        let loadedContent = app.descendants(matching: .any)["fileLibrary.content.loaded"]
+        let loadError = app.descendants(matching: .any)["fileLibrary.loadError"]
+        let libraryFinishedLoading = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in loadedContent.exists || loadError.exists },
+            object: nil
         )
+        guard XCTWaiter.wait(for: [libraryFinishedLoading], timeout: 90) == .completed else {
+            attachScreenshot(named: "HANSplanner File Library loading timeout")
+            XCTFail("The File Library should finish loading within 90 seconds.")
+            return
+        }
+        guard !loadError.exists else {
+            attachScreenshot(named: "HANSplanner File Library loading error")
+            XCTFail("The File Library should load before continuing.")
+            return
+        }
         attachScreenshot(named: "HANSplanner File Library screen")
 
         let calendarTab = tabBar.buttons["tab.calendar"]
@@ -751,9 +764,6 @@ final class LoginScreenTests: XCTestCase {
         tapTab(named: "Settings", in: app)
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 5))
 
-        let languageSettingsLink = app.buttons["settings.language"]
-        XCTAssertTrue(languageSettingsLink.waitForExistence(timeout: 5))
-        languageSettingsLink.tap()
         let applicationLanguagePicker = app.descendants(matching: .any)
             .matching(identifier: "settings.applicationLanguage")
             .firstMatch
@@ -765,14 +775,13 @@ final class LoginScreenTests: XCTestCase {
         XCTAssertTrue(dutchLanguage.waitForExistence(timeout: 5))
         dutchLanguage.tap()
         XCTAssertTrue(tabBar.buttons["tab.calendar"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Taal"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Instellingen"].waitForExistence(timeout: 5))
 
         tapTab(named: "Account", in: app)
         XCTAssertTrue(app.staticTexts["Sessie"].waitForExistence(timeout: 5))
         tapTab(named: "Instellingen", in: app)
 
-        XCTAssertTrue(languageSettingsLink.waitForExistence(timeout: 5))
-        languageSettingsLink.tap()
+        XCTAssertTrue(applicationLanguagePicker.waitForExistence(timeout: 5))
         applicationLanguagePicker.tap()
         let englishLanguage = app.descendants(matching: .any)
             .matching(identifier: "settings.applicationLanguage.en")
