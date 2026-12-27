@@ -368,19 +368,19 @@ struct FileLibraryDetailsView: View {
     private var previewHeader: some View {
         let kind: FileLibraryPreviewKind = file.map { FileLibraryPreviewKind.resolve(for: $0) } ?? FileLibraryPreviewKind.none
         let versionCount = versions.isEmpty ? file?.versionsCount : versions.count
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                previewTitle
-                previewButtons(kind: kind, versionCount: versionCount)
+        return VStack(spacing: 0) {
+            AppDetailsHeader(
+                title: Text(verbatim: file?.title ?? String(localized: "File details", locale: locale)),
+                onBack: { dismiss() }
+            ) {
+                EmptyView()
             }
-            VStack(alignment: .leading, spacing: 8) {
-                previewTitle
-                previewButtons(kind: kind, versionCount: versionCount)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
+            previewButtons(kind: kind, versionCount: versionCount)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .background(PlannerPalette.background(for: colorScheme))
         .sheet(isPresented: $isEditDetailsPresented) {
             editDetailsSheet
         }
@@ -467,18 +467,6 @@ struct FileLibraryDetailsView: View {
         .interactiveDismissDisabled(isSavingComment)
     }
 
-    private var previewTitle: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: file?.title ?? String(localized: "File details", locale: locale))
-                .font(.headline)
-                .lineLimit(1)
-            Text("Preview")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private func previewButtons(kind: FileLibraryPreviewKind, versionCount: Int?) -> some View {
         HStack(spacing: 8) {
             if kind == .image, previewImage != nil {
@@ -536,9 +524,6 @@ struct FileLibraryDetailsView: View {
                 .accessibilityLabel("Edit file details")
                 .accessibilityIdentifier("fileLibrary.editDetails")
             }
-            FileLibraryPreviewIconButton(systemName: "xmark", label: "Close") {
-                dismiss()
-            }
         }
     }
 
@@ -577,22 +562,18 @@ struct FileLibraryDetailsView: View {
 
     private func detailsPageScreen(_ page: DetailsPage) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Button {
-                    dismissDetailsPage()
-                } label: {
-                    Image(systemName: "arrow.left")
-                        .font(.system(size: 24))
-                        .frame(width: 48, height: 48)
-                        .foregroundStyle(.white)
-                }
-                .accessibilityIdentifier(page.closeAccessibilityIdentifier)
+            AppDetailsHeader(
+                title: nil,
+                onBack: dismissDetailsPage,
+                backAccessibilityIdentifier: page.closeAccessibilityIdentifier
+            ) {
                 if page == .comments {
                     PlannerInlineSearchField(
                         prompt: "Search comments",
                         text: $commentSearch,
                         accessibilityIdentifier: "fileLibrary.comments.search"
                     )
+                    .frame(maxWidth: .infinity)
                     Button {
                         commentActionError = nil
                         isAddCommentPresented = true
@@ -604,8 +585,8 @@ struct FileLibraryDetailsView: View {
                     .accessibilityLabel("Add comment")
                     .accessibilityIdentifier("fileLibrary.comments.add")
                 } else {
-                    Spacer(minLength: 0)
                     HStack(spacing: 8) {
+                        Spacer(minLength: 0)
                         if !isLoadingVersions && versionsError == nil && comparableVersions.count > 1 {
                             Button {
                                 isComparePresented = true
@@ -658,8 +639,6 @@ struct FileLibraryDetailsView: View {
                     }
                 }
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 8)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(page.titleAccessibilityIdentifier)
 
@@ -1177,10 +1156,7 @@ struct FileLibraryDetailsView: View {
                 count = versions.count
             }
         }
-        onHeaderTitleChanged(
-            title,
-            count
-        )
+        onHeaderTitleChanged(title, count)
     }
 
     @MainActor

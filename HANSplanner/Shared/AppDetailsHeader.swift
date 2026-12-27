@@ -1,8 +1,9 @@
 import SwiftUI
 
 struct AppDetailsHeader<Actions: View>: View {
-    let title: Text
+    let title: Text?
     let onBack: () -> Void
+    var backAccessibilityIdentifier = "appDetailsHeader.back"
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
@@ -13,12 +14,15 @@ struct AppDetailsHeader<Actions: View>: View {
                     .frame(width: 48, height: 48)
             }
             .accessibilityLabel("Back")
+            .accessibilityIdentifier(backAccessibilityIdentifier)
 
-            title
-                .font(.title2.weight(.semibold))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 16)
+            if let title {
+                title
+                    .font(.title2.weight(.semibold))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 16)
+            }
 
             actions()
         }
