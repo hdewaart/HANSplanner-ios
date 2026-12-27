@@ -899,6 +899,10 @@ struct FileLibraryView: View {
                         companyID: companyID,
                         initialItemID: itemID,
                         siblingItemIDs: siblingFileIDs,
+                        canLoadMoreFiles: page < lastPage,
+                        onLoadNextSibling: { currentID in
+                            await loadNextSiblingItemID(after: currentID)
+                        },
                         versionItemChangeRevision: versionItemChangeRevision,
                         versionItemChanges: pendingVersionItemChanges,
                         onVersionItemChangesProcessed: { revision in
@@ -1295,6 +1299,22 @@ struct FileLibraryView: View {
         return sortedIDs.filter { selectedItemIDs.contains($0) }
     }
 
+    @MainActor
+    private func loadNextSiblingItemID(after currentID: Int) async -> (itemID: Int?, error: String?) {
+        guard isVisible, scenePhase == .active else { return (nil, nil) }
+        while page < lastPage {
+            await loadPage(requestedPage: page + 1)
+            if failedPage != nil {
+                return (nil, errorMessage)
+            }
+            if let currentIndex = siblingFileIDs.firstIndex(of: currentID),
+               currentIndex + 1 < siblingFileIDs.count {
+                return (siblingFileIDs[currentIndex + 1], nil)
+            }
+        }
+        return (nil, nil)
+    }
+
     private var fileSectionSummary: String {
         let count = filesTotal > 0 ? filesTotal : files.count
         let bytes = filesTotalBytes > 0 ? filesTotalBytes : files.reduce(0) { $0 + ($1.sizeBytes ?? 0) }
@@ -1689,6 +1709,10 @@ struct FileLibraryView: View {
                                 companyID: companyID,
                                 initialItemID: file.id,
                                 siblingItemIDs: siblingFileIDs,
+                                canLoadMoreFiles: page < lastPage,
+                                onLoadNextSibling: { currentID in
+                                    await loadNextSiblingItemID(after: currentID)
+                                },
                                 versionItemChangeRevision: versionItemChangeRevision,
                                 versionItemChanges: pendingVersionItemChanges,
                                 onVersionItemChangesProcessed: { revision in

@@ -117,6 +117,8 @@ struct FileLibraryDetailsView: View {
     let companyID: Int?
     let initialItemID: Int
     let siblingItemIDs: [Int]
+    let canLoadMoreFiles: Bool
+    let onLoadNextSibling: (Int) async -> (itemID: Int?, error: String?)
     let versionItemChangeRevision: Int
     let versionItemChanges: [PlannerMediaLibraryItemsChange]
     let onVersionItemChangesProcessed: (Int) -> Void
@@ -131,6 +133,8 @@ struct FileLibraryDetailsView: View {
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
     @State private var currentItemID: Int?
+    @State private var isLoadingNextSibling = false
+    @State private var nextNavigationError: String?
     @State private var activeDetailsPage: DetailsPage?
     @State private var isEditDetailsPresented = false
     @State private var isFullscreenImagePresented = false
@@ -330,6 +334,16 @@ struct FileLibraryDetailsView: View {
                 if isLoading && file == nil {
                     ProgressView("Loading file details…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let nextNavigationError {
+                    VStack(spacing: 12) {
+                        Text(verbatim: nextNavigationError)
+                            .foregroundStyle(.red)
+                        Button("Try again") {
+                            navigateNext()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let errorMessage, file == nil {
                     ContentUnavailableView {
                         Label("Couldn’t load file", systemImage: "exclamationmark.triangle")
@@ -487,9 +501,10 @@ struct FileLibraryDetailsView: View {
             FileLibraryPreviewIconButton(
                 systemName: "chevron.right",
                 label: "Next file",
-                isEnabled: nextItemID != nil
+                isEnabled: nextItemID != nil || canLoadMoreFiles,
+                isBusy: isLoadingNextSibling
             ) {
-                open(nextItemID)
+                navigateNext()
             }
             FileLibraryPreviewIconButton(
                 systemName: "square.stack.3d.up",
@@ -523,6 +538,25 @@ struct FileLibraryDetailsView: View {
                 .opacity(isSavingDetails || isDeletingEditedFile ? 0.4 : 1)
                 .accessibilityLabel("Edit file details")
                 .accessibilityIdentifier("fileLibrary.editDetails")
+            }
+        }
+    }
+
+    private func navigateNext() {
+        if let nextItemID {
+            open(nextItemID)
+            return
+        }
+        guard canLoadMoreFiles, !isLoadingNextSibling else { return }
+        isLoadingNextSibling = true
+        nextNavigationError = nil
+        Task {
+            let result = await onLoadNextSibling(itemID)
+            isLoadingNextSibling = false
+            if let nextItemID = result.itemID {
+                open(nextItemID)
+            } else {
+                nextNavigationError = result.error
             }
         }
     }
