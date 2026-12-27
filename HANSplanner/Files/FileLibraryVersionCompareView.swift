@@ -328,6 +328,8 @@ private struct VersionCompareVideoComparison: View {
 
     @State private var leftPlayer: AVPlayer?
     @State private var rightPlayer: AVPlayer?
+    @State private var leftVideoAspectRatio: CGFloat = 16.0 / 9.0
+    @State private var rightVideoAspectRatio: CGFloat = 16.0 / 9.0
     @State private var currentTime = 0.0
     @State private var duration = 0.0
     @State private var isPlaying = false
@@ -422,12 +424,32 @@ private struct VersionCompareVideoComparison: View {
         } else if let leftPlayer, let rightPlayer {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) {
-                    videoPane(title: leftLabel, player: leftPlayer, scrubImage: leftScrubImage)
-                    videoPane(title: rightLabel, player: rightPlayer, scrubImage: rightScrubImage)
+                    videoPane(
+                        title: leftLabel,
+                        player: leftPlayer,
+                        aspectRatio: leftVideoAspectRatio,
+                        scrubImage: leftScrubImage
+                    )
+                    videoPane(
+                        title: rightLabel,
+                        player: rightPlayer,
+                        aspectRatio: rightVideoAspectRatio,
+                        scrubImage: rightScrubImage
+                    )
                 }
                 VStack(spacing: 12) {
-                    videoPane(title: leftLabel, player: leftPlayer, scrubImage: leftScrubImage)
-                    videoPane(title: rightLabel, player: rightPlayer, scrubImage: rightScrubImage)
+                    videoPane(
+                        title: leftLabel,
+                        player: leftPlayer,
+                        aspectRatio: leftVideoAspectRatio,
+                        scrubImage: leftScrubImage
+                    )
+                    videoPane(
+                        title: rightLabel,
+                        player: rightPlayer,
+                        aspectRatio: rightVideoAspectRatio,
+                        scrubImage: rightScrubImage
+                    )
                 }
             }
         } else {
@@ -788,21 +810,28 @@ private struct VersionCompareVideoComparison: View {
                         }
                 )
             }
-            .frame(height: 340)
+            .aspectRatio(leftVideoAspectRatio, contentMode: .fit)
+            .frame(maxHeight: 340)
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 280)
         }
     }
 
-    private func videoPane(title: String, player: AVPlayer, scrubImage: UIImage?) -> some View {
+    private func videoPane(
+        title: String,
+        player: AVPlayer,
+        aspectRatio: CGFloat,
+        scrubImage: UIImage?
+    ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(PlannerPalette.primary)
                 .lineLimit(1)
             VersionComparePlayerSurface(player: player)
-                .frame(minHeight: 240, maxHeight: 330)
+                .aspectRatio(aspectRatio, contentMode: .fit)
+                .frame(maxHeight: 330)
                 .background(Color.black)
                 .overlay {
                     if isSeeking && isSurfaceScrub {
@@ -824,6 +853,24 @@ private struct VersionCompareVideoComparison: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .frame(minWidth: 260, maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func videoAspectRatio(for asset: AVAsset) async throws -> CGFloat? {
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        guard let track = tracks.first else { return nil }
+        async let naturalSize = track.load(.naturalSize)
+        async let preferredTransform = track.load(.preferredTransform)
+        let (size, transform) = try await (naturalSize, preferredTransform)
+        let orientedSize = size.applying(transform)
+        guard
+            orientedSize.width.isFinite,
+            orientedSize.height.isFinite,
+            orientedSize.width != 0,
+            orientedSize.height != 0
+        else {
+            return nil
+        }
+        return abs(orientedSize.width / orientedSize.height)
     }
 
     @MainActor
@@ -850,6 +897,10 @@ private struct VersionCompareVideoComparison: View {
         leftPlayer = left
         rightPlayer = right
         do {
+            leftVideoAspectRatio = try await videoAspectRatio(for: leftItem.asset)
+                ?? leftVideoAspectRatio
+            rightVideoAspectRatio = try await videoAspectRatio(for: rightItem.asset)
+                ?? rightVideoAspectRatio
             let leftDurationTime = try await leftItem.asset.load(.duration)
             let rightDurationTime = try await rightItem.asset.load(.duration)
             let leftDuration = leftDurationTime.seconds
@@ -1110,6 +1161,8 @@ private struct VersionCompareVideoComparison: View {
         rightPlayer = nil
         currentTime = 0
         duration = 0
+        leftVideoAspectRatio = 16.0 / 9.0
+        rightVideoAspectRatio = 16.0 / 9.0
         isPlaying = false
         isStartingPlayback = false
         isSeeking = false
