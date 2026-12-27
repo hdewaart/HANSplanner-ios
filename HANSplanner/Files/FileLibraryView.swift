@@ -1994,11 +1994,7 @@ struct FileLibraryView: View {
         }
 
         private var scrubCue: PlannerMediaLibraryTimelinePreviewCue? {
-            timelinePreviewTrack.first {
-                scrubTime >= $0.startSeconds && scrubTime < $0.endSeconds
-            } ?? timelinePreviewTrack.first {
-                scrubTime <= $0.endSeconds
-            } ?? timelinePreviewTrack.last
+            timelinePreviewTrack.cue(at: scrubTime)
         }
 
         private func updateScrub(at x: CGFloat, width: CGFloat) {
@@ -2027,31 +2023,7 @@ struct FileLibraryView: View {
                     companyID: companyID,
                     itemID: file.id
                 )
-                var request = URLRequest(url: previewRequest.timelinePreviewURL)
-                previewRequest.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
-                request.setValue("text/vtt", forHTTPHeaderField: "Accept")
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let httpResponse = response as? HTTPURLResponse else {
-                    throw URLError(.badServerResponse)
-                }
-                if httpResponse.statusCode == 404 {
-                    FileLibraryTimelinePreviewCache.cacheTrack([], for: cacheKey)
-                    timelinePreviewTrackLoaded = true
-                    return
-                }
-                guard (200..<300).contains(httpResponse.statusCode) else {
-                    throw NSError(
-                        domain: "FileLibraryTimelinePreview",
-                        code: httpResponse.statusCode,
-                        userInfo: [
-                            NSLocalizedDescriptionKey:
-                                "Timeline preview request failed with HTTP \(httpResponse.statusCode)."
-                        ]
-                    )
-                }
-                let cues = parseMediaLibraryTimelinePreviewVTT(
-                    String(decoding: data, as: UTF8.self)
-                )
+                let cues = try await TimelinePreviewLoader.loadTrack(for: previewRequest)
                 FileLibraryTimelinePreviewCache.cacheTrack(cues, for: cacheKey)
                 timelinePreviewTrack = cues
                 timelinePreviewTrackLoaded = true
@@ -2080,26 +2052,14 @@ struct FileLibraryView: View {
                         companyID: companyID,
                         itemID: file.id
                     )
-                    guard isSameTimelinePreviewOrigin(
-                        cue.sheetURL,
-                        previewRequest.timelinePreviewURL
-                    ) else {
-                        throw URLError(.badURL)
-                    }
-                    var request = URLRequest(url: cue.sheetURL)
-                    previewRequest.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
-                    request.setValue("image/*", forHTTPHeaderField: "Accept")
-                    let (data, response) = try await URLSession.shared.data(for: request)
-                    guard let httpResponse = response as? HTTPURLResponse,
-                          (200..<300).contains(httpResponse.statusCode),
-                          httpResponse.mimeType?.hasPrefix("image/") == true,
-                          let decoded = UIImage(data: data) else {
-                        throw URLError(.cannotDecodeContentData)
-                    }
+                    let decoded = try await TimelinePreviewLoader.loadSheet(
+                        for: cue,
+                        request: previewRequest
+                    )
                     FileLibraryTimelinePreviewCache.cacheSheet(decoded, for: sheetCacheKey)
                     sheetImage = decoded
                 }
-                scrubPreviewImage = cropTimelinePreview(sheetImage, cue: cue)
+                scrubPreviewImage = TimelinePreviewLoader.frame(from: sheetImage, cue: cue)
             } catch is CancellationError {
                 return
             } catch {
@@ -2110,59 +2070,6 @@ struct FileLibraryView: View {
                 )
                 scrubPreviewImage = nil
             }
-        }
-
-        private func cropTimelinePreview(
-            _ image: UIImage,
-            cue: PlannerMediaLibraryTimelinePreviewCue
-        ) -> UIImage? {
-            guard let cgImage = image.cgImage,
-                  let x = cue.x,
-                  let y = cue.y,
-                  let width = cue.width,
-                  let height = cue.height,
-                  x >= 0,
-                  y >= 0,
-                  width > 0,
-                  height > 0,
-                  x + width <= cgImage.width,
-                  y + height <= cgImage.height,
-                  let cropped = cgImage.cropping(to: CGRect(x: x, y: y, width: width, height: height)) else {
-                return image
-            }
-            return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
-        }
-
-        private func isSameTimelinePreviewOrigin(_ first: URL, _ second: URL) -> Bool {
-            guard let firstComponents = URLComponents(url: first, resolvingAgainstBaseURL: false),
-                  let secondComponents = URLComponents(url: second, resolvingAgainstBaseURL: false) else {
-                return false
-            }
-            func effectivePort(_ components: URLComponents) -> Int? {
-                components.port ?? (components.scheme == "https" ? 443 : 80)
-            }
-            return firstComponents.scheme?.lowercased() == secondComponents.scheme?.lowercased()
-                && firstComponents.host?.lowercased() == secondComponents.host?.lowercased()
-                && effectivePort(firstComponents) == effectivePort(secondComponents)
-        }
-
-        private func formatScrubTime(_ seconds: Double) -> String {
-            let boundedSeconds = seconds.isFinite ? max(0, seconds) : 0
-            let totalCentiseconds = Int(boundedSeconds * 100)
-            let hours = totalCentiseconds / 360_000
-            let minutes = (totalCentiseconds % 360_000) / 6_000
-            let wholeSeconds = (totalCentiseconds % 6_000) / 100
-            let centiseconds = totalCentiseconds % 100
-            if hours > 0 {
-                return String(
-                    format: "%d:%02d:%02d.%02d",
-                    hours,
-                    minutes,
-                    wholeSeconds,
-                    centiseconds
-                )
-            }
-            return String(format: "%d:%02d.%02d", minutes, wholeSeconds, centiseconds)
         }
 
         private func countPill(systemImage: String, count: Int) -> some View {
@@ -2264,7 +2171,7 @@ struct FileLibraryView: View {
                                     x: geometry.size.width * scrubProgress,
                                     y: geometry.size.height / 2
                                 )
-                            Text(verbatim: formatScrubTime(scrubTime))
+                            Text(verbatim: formatVideoScrubTime(scrubTime))
                                 .font(.caption2.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6)

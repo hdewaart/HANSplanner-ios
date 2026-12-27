@@ -333,6 +333,7 @@ private struct VersionCompareVideoComparison: View {
     @State private var isPlaying = false
     @State private var isStartingPlayback = false
     @State private var isSeeking = false
+    @State private var isSurfaceScrub = false
     @State private var resumeAfterSeeking = false
     @State private var playbackRate: Float = 1
     @State private var isLooping = false
@@ -346,10 +347,8 @@ private struct VersionCompareVideoComparison: View {
     @State private var playbackTask: Task<Void, Never>?
     @State private var leftTimelineTrack: [PlannerMediaLibraryTimelinePreviewCue] = []
     @State private var rightTimelineTrack: [PlannerMediaLibraryTimelinePreviewCue] = []
-    @State private var leftCachedSheetURL: URL?
-    @State private var rightCachedSheetURL: URL?
-    @State private var leftCachedSheetImage: UIImage?
-    @State private var rightCachedSheetImage: UIImage?
+    @State private var leftScrubFrameLoader = TimelineScrubFrameLoader()
+    @State private var rightScrubFrameLoader = TimelineScrubFrameLoader()
     @State private var leftScrubImage: UIImage?
     @State private var rightScrubImage: UIImage?
     @State private var scrubPreviewError: String?
@@ -423,12 +422,12 @@ private struct VersionCompareVideoComparison: View {
         } else if let leftPlayer, let rightPlayer {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 12) {
-                    videoPane(title: leftLabel, player: leftPlayer)
-                    videoPane(title: rightLabel, player: rightPlayer)
+                    videoPane(title: leftLabel, player: leftPlayer, scrubImage: leftScrubImage)
+                    videoPane(title: rightLabel, player: rightPlayer, scrubImage: rightScrubImage)
                 }
                 VStack(spacing: 12) {
-                    videoPane(title: leftLabel, player: leftPlayer)
-                    videoPane(title: rightLabel, player: rightPlayer)
+                    videoPane(title: leftLabel, player: leftPlayer, scrubImage: leftScrubImage)
+                    videoPane(title: rightLabel, player: rightPlayer, scrubImage: rightScrubImage)
                 }
             }
         } else {
@@ -445,26 +444,18 @@ private struct VersionCompareVideoComparison: View {
                !sources.contains(where: { $0.quality == source.quality }) {
                 sources.append(source)
             }
-
-            private var leftScrubCue: PlannerMediaLibraryTimelinePreviewCue? {
-                guard isSeeking else { return nil }
-                return leftTimelineTrack.first {
-                    currentTime >= $0.startSeconds && currentTime < $0.endSeconds
-                } ?? leftTimelineTrack.first {
-                    currentTime <= $0.endSeconds
-                } ?? leftTimelineTrack.last
-            }
-
-            private var rightScrubCue: PlannerMediaLibraryTimelinePreviewCue? {
-                guard isSeeking else { return nil }
-                return rightTimelineTrack.first {
-                    currentTime >= $0.startSeconds && currentTime < $0.endSeconds
-                } ?? rightTimelineTrack.first {
-                    currentTime <= $0.endSeconds
-                } ?? rightTimelineTrack.last
-            }
         }
         return sources.sorted { ($0.height ?? 0) < ($1.height ?? 0) }
+    }
+
+    private var leftScrubCue: PlannerMediaLibraryTimelinePreviewCue? {
+        guard isSeeking else { return nil }
+        return leftTimelineTrack.cue(at: currentTime)
+    }
+
+    private var rightScrubCue: PlannerMediaLibraryTimelinePreviewCue? {
+        guard isSeeking else { return nil }
+        return rightTimelineTrack.cue(at: currentTime)
     }
 
     private var playbackControls: some View {
@@ -475,15 +466,10 @@ private struct VersionCompareVideoComparison: View {
                         value: $currentTime,
                         in: 0...max(duration, 0.1),
                         onEditingChanged: { editing in
-                            isSeeking = editing
                             if editing {
-                                resumeAfterSeeking = isPlaying || isStartingPlayback
-                                playbackTask?.cancel()
-                                isStartingPlayback = false
-                                isPlaying = false
-                                leftPlayer?.pause()
-                                rightPlayer?.pause()
+                                beginSeeking(fromSurface: false)
                             } else {
+                                isSeeking = false
                                 Task { await finishSeeking() }
                             }
                         }
@@ -494,6 +480,7 @@ private struct VersionCompareVideoComparison: View {
                     .accessibilityLabel(LocalizedStringKey("Playback position"))
 
                     if isSeeking,
+                       !isSurfaceScrub,
                        leftScrubCue != nil || rightScrubCue != nil || scrubPreviewError != nil {
                         scrubPreviewCard(
                             position: currentTime,
@@ -654,8 +641,8 @@ private struct VersionCompareVideoComparison: View {
     @MainActor
     private func loadTimelinePreviewTracks() async {
         do {
-            async let leftTrack = loadTimelinePreviewTrack(for: leftRequest)
-            async let rightTrack = loadTimelinePreviewTrack(for: rightRequest)
+            async let leftTrack = TimelinePreviewLoader.loadTrack(for: leftRequest)
+            async let rightTrack = TimelinePreviewLoader.loadTrack(for: rightRequest)
             leftTimelineTrack = try await leftTrack
             rightTimelineTrack = try await rightTrack
             scrubPreviewError = nil
@@ -666,72 +653,19 @@ private struct VersionCompareVideoComparison: View {
         }
     }
 
-    private func loadTimelinePreviewTrack(
-        for request: PlannerMediaLibraryPreviewRequest
-    ) async throws -> [PlannerMediaLibraryTimelinePreviewCue] {
-        var urlRequest = URLRequest(url: request.timelinePreviewURL)
-        request.headers.forEach { urlRequest.setValue($1, forHTTPHeaderField: $0) }
-        urlRequest.setValue("text/vtt", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: urlRequest)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw URLError(.badServerResponse)
-        }
-        if httpResponse.statusCode == 404 {
-            return []
-        }
-        guard (200..<300).contains(httpResponse.statusCode) else {
-            throw NSError(
-                domain: "FileLibraryTimelinePreview",
-                code: httpResponse.statusCode,
-                userInfo: [
-                    NSLocalizedDescriptionKey:
-                        "Timeline preview request failed with HTTP \(httpResponse.statusCode)."
-                ]
-            )
-        }
-        return parseMediaLibraryTimelinePreviewVTT(String(decoding: data, as: UTF8.self))
-    }
-
     @MainActor
     private func loadScrubPreview(
         _ cue: PlannerMediaLibraryTimelinePreviewCue,
         request: PlannerMediaLibraryPreviewRequest,
         leftSide: Bool
     ) async {
+        let loader = leftSide ? leftScrubFrameLoader : rightScrubFrameLoader
         do {
-            let cachedURL = leftSide ? leftCachedSheetURL : rightCachedSheetURL
-            let cachedImage = leftSide ? leftCachedSheetImage : rightCachedSheetImage
-            let sheetImage: UIImage
-            if cachedURL == cue.sheetURL, let cachedImage {
-                sheetImage = cachedImage
-            } else {
-                guard isSameTimelinePreviewOrigin(cue.sheetURL, request.timelinePreviewURL) else {
-                    throw URLError(.badURL)
-                }
-                var urlRequest = URLRequest(url: cue.sheetURL)
-                request.headers.forEach { urlRequest.setValue($1, forHTTPHeaderField: $0) }
-                urlRequest.setValue("image/*", forHTTPHeaderField: "Accept")
-                let (data, response) = try await URLSession.shared.data(for: urlRequest)
-                guard let httpResponse = response as? HTTPURLResponse,
-                      (200..<300).contains(httpResponse.statusCode),
-                      httpResponse.mimeType?.hasPrefix("image/") == true,
-                      let decoded = UIImage(data: data) else {
-                    throw URLError(.cannotDecodeContentData)
-                }
-                sheetImage = decoded
-                if leftSide {
-                    leftCachedSheetURL = cue.sheetURL
-                    leftCachedSheetImage = decoded
-                } else {
-                    rightCachedSheetURL = cue.sheetURL
-                    rightCachedSheetImage = decoded
-                }
-            }
-            let cropped = cropTimelinePreview(sheetImage, cue: cue)
+            let frame = try await loader.frame(for: cue, request: request)
             if leftSide {
-                leftScrubImage = cropped
+                leftScrubImage = frame
             } else {
-                rightScrubImage = cropped
+                rightScrubImage = frame
             }
             scrubPreviewError = nil
         } catch is CancellationError {
@@ -744,40 +678,6 @@ private struct VersionCompareVideoComparison: View {
             }
             scrubPreviewError = error.localizedDescription
         }
-    }
-
-    private func cropTimelinePreview(
-        _ image: UIImage,
-        cue: PlannerMediaLibraryTimelinePreviewCue
-    ) -> UIImage? {
-        guard let cgImage = image.cgImage,
-              let x = cue.x,
-              let y = cue.y,
-              let width = cue.width,
-              let height = cue.height,
-              x >= 0,
-              y >= 0,
-              width > 0,
-              height > 0,
-              x + width <= cgImage.width,
-              y + height <= cgImage.height,
-              let cropped = cgImage.cropping(to: CGRect(x: x, y: y, width: width, height: height)) else {
-            return image
-        }
-        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
-    }
-
-    private func isSameTimelinePreviewOrigin(_ first: URL, _ second: URL) -> Bool {
-        guard let firstComponents = URLComponents(url: first, resolvingAgainstBaseURL: false),
-              let secondComponents = URLComponents(url: second, resolvingAgainstBaseURL: false) else {
-            return false
-        }
-        func effectivePort(_ components: URLComponents) -> Int? {
-            components.port ?? (components.scheme == "https" ? 443 : 80)
-        }
-        return firstComponents.scheme?.lowercased() == secondComponents.scheme?.lowercased()
-            && firstComponents.host?.lowercased() == secondComponents.host?.lowercased()
-            && effectivePort(firstComponents) == effectivePort(secondComponents)
     }
 
     private func scrubPreviewX(width: CGFloat) -> CGFloat {
@@ -895,7 +795,7 @@ private struct VersionCompareVideoComparison: View {
         }
     }
 
-    private func videoPane(title: String, player: AVPlayer) -> some View {
+    private func videoPane(title: String, player: AVPlayer, scrubImage: UIImage?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
@@ -904,6 +804,23 @@ private struct VersionCompareVideoComparison: View {
             VersionComparePlayerSurface(player: player)
                 .frame(minHeight: 240, maxHeight: 330)
                 .background(Color.black)
+                .overlay {
+                    if isSeeking && isSurfaceScrub {
+                        VideoScrubOverlay(
+                            progress: duration > 0 ? currentTime / duration : 0,
+                            seconds: currentTime,
+                            image: scrubImage
+                        )
+                    }
+                }
+                .videoSurfaceScrub(
+                    onStart: { beginSeeking(fromSurface: true) },
+                    onScrub: { progress in
+                        guard duration > 0 else { return }
+                        currentTime = progress * duration
+                    },
+                    onEnd: { Task { await finishSeeking() } }
+                )
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .frame(minWidth: 260, maxWidth: .infinity, alignment: .leading)
@@ -1048,10 +965,22 @@ private struct VersionCompareVideoComparison: View {
         isPlaying = true
     }
 
+    private func beginSeeking(fromSurface: Bool) {
+        isSurfaceScrub = fromSurface
+        isSeeking = true
+        resumeAfterSeeking = isPlaying || isStartingPlayback
+        playbackTask?.cancel()
+        isStartingPlayback = false
+        isPlaying = false
+        leftPlayer?.pause()
+        rightPlayer?.pause()
+    }
+
     @MainActor
     private func finishSeeking() async {
         seekPlayers(to: currentTime)
         isSeeking = false
+        isSurfaceScrub = false
         if resumeAfterSeeking {
             beginSynchronizedPlayback(from: currentTime)
         }
@@ -1164,9 +1093,8 @@ private struct VersionCompareVideoComparison: View {
         let nonnegativeSeconds = max(seconds, 0)
         let target = duration > 0 ? min(nonnegativeSeconds, duration) : nonnegativeSeconds
         currentTime = target
-        let time = CMTime(seconds: target, preferredTimescale: 600)
-        leftPlayer?.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
-        rightPlayer?.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        leftPlayer?.scrubSeek(to: target)
+        rightPlayer?.scrubSeek(to: target)
     }
 
     private func releasePlayers() {

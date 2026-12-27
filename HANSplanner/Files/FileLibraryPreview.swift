@@ -238,13 +238,13 @@ private struct FileLibraryMediaPlayer: View {
     @State private var playbackFailed = false
     @State private var isFullscreenPresented = false
     @State private var isSeeking = false
+    @State private var isSurfaceScrub = false
     @State private var seekPosition = 0.0
-    @State private var lastScrubSeekUptime = 0.0
+    @State private var scrubSeekThrottle = VideoScrubSeekThrottle()
     @State private var resumeAfterSeeking = false
     @State private var timelinePreviewTrack: [PlannerMediaLibraryTimelinePreviewCue] = []
     @State private var timelinePreviewError: String?
-    @State private var cachedPreviewSheetURL: URL?
-    @State private var cachedPreviewSheetImage: UIImage?
+    @State private var scrubFrameLoader = TimelineScrubFrameLoader()
     @State private var scrubPreviewImage: UIImage?
     @State private var playbackRate: Float = 1
     @State private var isLooping = false
@@ -282,6 +282,26 @@ private struct FileLibraryMediaPlayer: View {
                             .accessibilityIdentifier("fileLibrary.videoPlayer")
                             .frame(width: videoWidth, height: videoHeight)
                             .background(Color.black)
+                            .overlay {
+                                if isSeeking && isSurfaceScrub {
+                                    VideoScrubOverlay(
+                                        progress: Double(progress(seekPosition, playbackDuration(player))),
+                                        seconds: seekPosition,
+                                        image: scrubPreviewImage
+                                    )
+                                }
+                            }
+                            .videoSurfaceScrub(
+                                onStart: {
+                                    beginScrubbing(
+                                        player,
+                                        from: playbackPosition(player),
+                                        fromSurface: true
+                                    )
+                                },
+                                onScrub: { scrubVideoSurface(player, progress: $0) },
+                                onEnd: { endScrubbing(player) }
+                            )
                         playbackControls(player)
                             .frame(width: videoWidth)
                     }
@@ -321,11 +341,39 @@ private struct FileLibraryMediaPlayer: View {
 
     private var selectedTimelinePreviewCue: PlannerMediaLibraryTimelinePreviewCue? {
         guard isSeeking else { return nil }
-        return timelinePreviewTrack.first {
-            seekPosition >= $0.startSeconds && seekPosition < $0.endSeconds
-        } ?? timelinePreviewTrack.first {
-            seekPosition <= $0.endSeconds
-        } ?? timelinePreviewTrack.last
+        return timelinePreviewTrack.cue(at: seekPosition)
+    }
+
+    private func beginScrubbing(_ player: AVPlayer, from position: Double, fromSurface: Bool) {
+        seekPosition = position
+        scrubSeekThrottle.reset()
+        resumeAfterSeeking = player.timeControlStatus == .playing
+        if resumeAfterSeeking {
+            player.pause()
+        }
+        isSurfaceScrub = fromSurface
+        isSeeking = true
+    }
+
+    private func endScrubbing(_ player: AVPlayer) {
+        isSeeking = false
+        isSurfaceScrub = false
+        player.seek(to: CMTime(seconds: seekPosition, preferredTimescale: 600)) { _ in
+            if self.resumeAfterSeeking {
+                player.play()
+            }
+            self.resumeAfterSeeking = false
+        }
+        scrubSeekThrottle.reset()
+    }
+
+    private func scrubVideoSurface(_ player: AVPlayer, progress: Double) {
+        let duration = playbackDuration(player)
+        guard duration > 0 else { return }
+        seekPosition = progress * duration
+        if scrubSeekThrottle.shouldSeek(minimumInterval: 0.3) {
+            player.scrubSeek(to: seekPosition, tolerance: 0.5)
+        }
     }
 
     private var qualitySources: [PlannerMediaLibraryPreviewSource] {
@@ -350,30 +398,8 @@ private struct FileLibraryMediaPlayer: View {
     private func loadTimelinePreviewTrack() async {
         timelinePreviewTrack = []
         timelinePreviewError = nil
-        var urlRequest = URLRequest(url: request.timelinePreviewURL)
-        request.headers.forEach { urlRequest.setValue($1, forHTTPHeaderField: $0) }
-        urlRequest.setValue("text/vtt", forHTTPHeaderField: "Accept")
         do {
-            let (data, response) = try await URLSession.shared.data(for: urlRequest)
-            guard let httpResponse = response as? HTTPURLResponse else {
-                throw URLError(.badServerResponse)
-            }
-            if httpResponse.statusCode == 404 {
-                return
-            }
-            guard (200..<300).contains(httpResponse.statusCode) else {
-                throw NSError(
-                    domain: "FileLibraryTimelinePreview",
-                    code: httpResponse.statusCode,
-                    userInfo: [
-                        NSLocalizedDescriptionKey:
-                            "Timeline preview request failed with HTTP \(httpResponse.statusCode)."
-                    ]
-                )
-            }
-            timelinePreviewTrack = parseMediaLibraryTimelinePreviewVTT(
-                String(decoding: data, as: UTF8.self)
-            )
+            timelinePreviewTrack = try await TimelinePreviewLoader.loadTrack(for: request)
         } catch is CancellationError {
             return
         } catch {
@@ -383,28 +409,7 @@ private struct FileLibraryMediaPlayer: View {
 
     private func loadScrubPreview(for cue: PlannerMediaLibraryTimelinePreviewCue) async {
         do {
-            let sheetImage: UIImage
-            if cachedPreviewSheetURL == cue.sheetURL, let cachedPreviewSheetImage {
-                sheetImage = cachedPreviewSheetImage
-            } else {
-                guard isSameTimelinePreviewOrigin(cue.sheetURL, request.timelinePreviewURL) else {
-                    throw URLError(.badURL)
-                }
-                var urlRequest = URLRequest(url: cue.sheetURL)
-                request.headers.forEach { urlRequest.setValue($1, forHTTPHeaderField: $0) }
-                urlRequest.setValue("image/*", forHTTPHeaderField: "Accept")
-                let (data, response) = try await URLSession.shared.data(for: urlRequest)
-                guard let httpResponse = response as? HTTPURLResponse,
-                      (200..<300).contains(httpResponse.statusCode),
-                      httpResponse.mimeType?.hasPrefix("image/") == true,
-                      let decoded = UIImage(data: data) else {
-                    throw URLError(.cannotDecodeContentData)
-                }
-                cachedPreviewSheetURL = cue.sheetURL
-                cachedPreviewSheetImage = decoded
-                sheetImage = decoded
-            }
-            scrubPreviewImage = cropTimelinePreview(sheetImage, cue: cue)
+            scrubPreviewImage = try await scrubFrameLoader.frame(for: cue, request: request)
             timelinePreviewError = nil
         } catch is CancellationError {
             return
@@ -412,40 +417,6 @@ private struct FileLibraryMediaPlayer: View {
             scrubPreviewImage = nil
             timelinePreviewError = error.localizedDescription
         }
-    }
-
-    private func cropTimelinePreview(
-        _ image: UIImage,
-        cue: PlannerMediaLibraryTimelinePreviewCue
-    ) -> UIImage? {
-        guard let cgImage = image.cgImage,
-              let x = cue.x,
-              let y = cue.y,
-              let width = cue.width,
-              let height = cue.height,
-              x >= 0,
-              y >= 0,
-              width > 0,
-              height > 0,
-              x + width <= cgImage.width,
-              y + height <= cgImage.height,
-              let cropped = cgImage.cropping(to: CGRect(x: x, y: y, width: width, height: height)) else {
-            return image
-        }
-        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
-    }
-
-    private func isSameTimelinePreviewOrigin(_ first: URL, _ second: URL) -> Bool {
-        guard let firstComponents = URLComponents(url: first, resolvingAgainstBaseURL: false),
-              let secondComponents = URLComponents(url: second, resolvingAgainstBaseURL: false) else {
-            return false
-        }
-        func effectivePort(_ components: URLComponents) -> Int? {
-            components.port ?? (components.scheme == "https" ? 443 : 80)
-        }
-        return firstComponents.scheme?.lowercased() == secondComponents.scheme?.lowercased()
-            && firstComponents.host?.lowercased() == secondComponents.host?.lowercased()
-            && effectivePort(firstComponents) == effectivePort(secondComponents)
     }
 
     private func scrubPreviewCard(
@@ -524,38 +495,17 @@ private struct FileLibraryMediaPlayer: View {
                                 set: { newValue in
                                     seekPosition = newValue
                                     guard isSeeking else { return }
-                                    let now = ProcessInfo.processInfo.systemUptime
-                                    if now - lastScrubSeekUptime >= 0.3 {
-                                        player.seek(
-                                            to: CMTime(seconds: newValue, preferredTimescale: 600),
-                                            toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600),
-                                            toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)
-                                        )
-                                        lastScrubSeekUptime = now
+                                    if scrubSeekThrottle.shouldSeek(minimumInterval: 0.3) {
+                                        player.scrubSeek(to: newValue, tolerance: 0.5)
                                     }
                                 }
                             ),
                             in: 0...duration,
                             onEditingChanged: { editing in
                                 if editing {
-                                    seekPosition = position
-                                    lastScrubSeekUptime = 0
-                                    resumeAfterSeeking = player.timeControlStatus == .playing
-                                    if resumeAfterSeeking {
-                                        player.pause()
-                                    }
-                                    isSeeking = true
+                                    beginScrubbing(player, from: position, fromSurface: false)
                                 } else {
-                                    isSeeking = false
-                                    player.seek(
-                                        to: CMTime(seconds: seekPosition, preferredTimescale: 600)
-                                    ) { _ in
-                                        if self.resumeAfterSeeking {
-                                            player.play()
-                                        }
-                                        self.resumeAfterSeeking = false
-                                    }
-                                    lastScrubSeekUptime = 0
+                                    endScrubbing(player)
                                 }
                             }
                         )
@@ -567,6 +517,7 @@ private struct FileLibraryMediaPlayer: View {
                         .zIndex(1)
 
                         if isSeeking,
+                           !isSurfaceScrub,
                            selectedTimelinePreviewCue != nil || timelinePreviewError != nil {
                             let cardWidth: CGFloat = 156
                             let sliderPosition = progress(position, duration) * geometry.size.width
