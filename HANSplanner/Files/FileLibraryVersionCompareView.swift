@@ -1016,7 +1016,7 @@ private struct VersionCompareVideoComparison: View {
         isMuted = volume == 0
     }
 
-    private func stepFrames(_ count: Int32) {
+    private func stepFrames(_ count: Int) {
         guard let leftPlayer, let rightPlayer else { return }
         playbackTask?.cancel()
         isStartingPlayback = false
