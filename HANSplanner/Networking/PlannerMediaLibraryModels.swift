@@ -743,6 +743,7 @@ struct PlannerMediaLibraryVersion: Decodable, Identifiable {
 
 struct PlannerMediaLibraryComment: Decodable, Identifiable {
     struct Author: Decodable {
+        let id: Int?
         let name: String?
     }
 

@@ -5,6 +5,24 @@ import UniformTypeIdentifiers
 import WebKit
 
 struct FileLibraryDetailsView: View {
+    private enum CommentSortOrder: String, CaseIterable {
+        case timecode
+        case oldest
+        case newest
+        case commenter
+        case completed
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .timecode: "Timecode (Default)"
+            case .oldest: "Oldest"
+            case .newest: "Newest"
+            case .commenter: "Commenter"
+            case .completed: "Completed"
+            }
+        }
+    }
+
     private enum DetailsPage: String {
         case versions
         case comments
@@ -165,6 +183,7 @@ struct FileLibraryDetailsView: View {
     @State private var isDeletingEditedFile = false
     @State private var comments: [PlannerMediaLibraryComment] = []
     @State private var commentSearch = ""
+    @State private var commentSortOrder = CommentSortOrder.timecode
     @State private var isLoadingComments = true
     @State private var commentsError: String?
     @State private var commentDraft = ""
@@ -181,14 +200,172 @@ struct FileLibraryDetailsView: View {
     @State private var isSavingComment = false
     @State private var isAddCommentPresented = false
 
-    private var filteredComments: [PlannerMediaLibraryComment] {
-        let query = commentSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return comments }
-        return comments.filter {
-            $0.body.localizedCaseInsensitiveContains(query)
-                || ($0.displayName ?? "").localizedCaseInsensitiveContains(query)
-                || $0.visibility.localizedCaseInsensitiveContains(query)
+    private struct CommentRow: Identifiable {
+        let comment: PlannerMediaLibraryComment
+        let depth: Int
+
+        var id: Int { comment.id }
+    }
+
+    private var orderedCommentRows: [CommentRow] {
+        let commentsByID = Dictionary(uniqueKeysWithValues: comments.map { ($0.id, $0) })
+        let groupedChildren = Dictionary(
+            grouping: comments.compactMap { comment -> (Int, PlannerMediaLibraryComment)? in
+                guard let parentID = comment.parentID else { return nil }
+                return (parentID, comment)
+            },
+            by: { $0.0 }
+        )
+        let childrenByParentID = groupedChildren.mapValues {
+            sortComments($0.map { $0.1 }, by: .oldest)
         }
+        var rows: [CommentRow] = []
+        var visited = Set<Int>()
+
+        func append(_ comment: PlannerMediaLibraryComment, depth: Int) {
+            guard visited.insert(comment.id).inserted else { return }
+            rows.append(CommentRow(comment: comment, depth: depth))
+            for child in childrenByParentID[comment.id] ?? [] {
+                append(child.1, depth: depth + 1)
+            }
+        }
+
+        let roots = comments.filter {
+            $0.parentID.map { commentsByID[$0] == nil } ?? true
+        }
+        for comment in sortComments(roots, by: commentSortOrder) {
+            append(comment, depth: 0)
+        }
+        for comment in comments where !visited.contains(comment.id) {
+            append(comment, depth: 0)
+        }
+        return rows
+    }
+
+    private func sortComments(
+        _ comments: [PlannerMediaLibraryComment],
+        by order: CommentSortOrder
+    ) -> [PlannerMediaLibraryComment] {
+        comments.sorted { first, second in
+            let comparison: ComparisonResult
+            switch order {
+            case .timecode:
+                comparison = compareCommentTimecode(first, second)
+            case .oldest:
+                comparison = compareCommentCreationTime(first, second)
+            case .newest:
+                comparison = compareCommentCreationTime(second, first)
+            case .commenter:
+                let nameComparison = (first.displayName ?? "").compare(
+                    second.displayName ?? "",
+                    options: [.caseInsensitive, .diacriticInsensitive],
+                    locale: .current
+                )
+                comparison = nameComparison == .orderedSame
+                    ? compareCommentTimecode(first, second)
+                    : nameComparison
+            case .completed:
+                comparison = first.isCompleted == second.isCompleted
+                    ? compareCommentTimecode(first, second)
+                    : (first.isCompleted ? .orderedAscending : .orderedDescending)
+            }
+            return comparison == .orderedAscending
+        }
+    }
+
+    private func compareCommentTimecode(
+        _ first: PlannerMediaLibraryComment,
+        _ second: PlannerMediaLibraryComment
+    ) -> ComparisonResult {
+        let firstTime = first.timeSeconds.flatMap { $0.isFinite ? $0 : nil }
+        let secondTime = second.timeSeconds.flatMap { $0.isFinite ? $0 : nil }
+        switch (firstTime, secondTime) {
+        case let (firstTime?, secondTime?) where firstTime != secondTime:
+            return firstTime < secondTime ? .orderedAscending : .orderedDescending
+        case (_?, nil):
+            return .orderedAscending
+        case (nil, _?):
+            return .orderedDescending
+        default:
+            return compareCommentID(first, second)
+        }
+    }
+
+    private func compareCommentCreationTime(
+        _ first: PlannerMediaLibraryComment,
+        _ second: PlannerMediaLibraryComment
+    ) -> ComparisonResult {
+        let firstDate = commentCreationDate(first.createdAt)
+        let secondDate = commentCreationDate(second.createdAt)
+        switch (firstDate, secondDate) {
+        case let (firstDate?, secondDate?) where firstDate != secondDate:
+            return firstDate < secondDate ? .orderedAscending : .orderedDescending
+        case (_?, nil):
+            return .orderedAscending
+        case (nil, _?):
+            return .orderedDescending
+        default:
+            return compareCommentID(first, second)
+        }
+    }
+
+    private func compareCommentID(
+        _ first: PlannerMediaLibraryComment,
+        _ second: PlannerMediaLibraryComment
+    ) -> ComparisonResult {
+        if first.id == second.id { return .orderedSame }
+        return first.id < second.id ? .orderedAscending : .orderedDescending
+    }
+
+    private func commentCreationDate(_ value: String?) -> Date? {
+        guard let value else { return nil }
+        let fractionalFormatter = ISO8601DateFormatter()
+        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractionalFormatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+    }
+
+    private var filteredComments: [CommentRow] {
+        let query = commentSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return orderedCommentRows }
+        return orderedCommentRows.filter { row in
+            row.comment.body.localizedCaseInsensitiveContains(query)
+                || (row.comment.displayName ?? "").localizedCaseInsensitiveContains(query)
+                || row.comment.visibility.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private var commentAuthorColors: [String: Color] {
+        let authorKeys = Set(comments.map { commentAuthorKey($0) }).sorted { first, second in
+            first.compare(
+                second,
+                options: [.caseInsensitive, .diacriticInsensitive, .numeric],
+                locale: .current
+            ) == .orderedAscending
+        }
+        return Dictionary(uniqueKeysWithValues: authorKeys.enumerated().map { index, key in
+            let hue = (Double(index) * 137.508)
+                .truncatingRemainder(dividingBy: 360)
+                .rounded(.toNearestOrAwayFromZero)
+                .truncatingRemainder(dividingBy: 360)
+            return (
+                key,
+                Color(
+                    hue: hue / 360,
+                    saturation: 17.0 / 36.0,
+                    brightness: 0.864
+                )
+            )
+        })
+    }
+
+    private func commentAuthorKey(_ comment: PlannerMediaLibraryComment) -> String {
+        if let authorID = comment.user?.id {
+            return "id:\(authorID)"
+        }
+        let name = comment.user?.name?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased(with: .current) ?? ""
+        return name.isEmpty ? "unknown" : "name:\(name)"
     }
 
     private var comparableVersions: [PlannerMediaLibraryVersion] {
@@ -582,14 +759,6 @@ struct FileLibraryDetailsView: View {
 
     private var commentsScreen: some View {
         commentsSection
-            .padding(.top, 16)
-            .padding(
-                .bottom,
-                (isCommentInputFocused || isEditingCommentFocused)
-                    && isCommentKeyboardVisible
-                    ? 0
-                    : 16
-            )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
     }
@@ -608,6 +777,30 @@ struct FileLibraryDetailsView: View {
                         accessibilityIdentifier: "fileLibrary.comments.search"
                     )
                     .frame(maxWidth: .infinity)
+                    Menu {
+                        Section("Sort thread by...") {
+                            ForEach(CommentSortOrder.allCases, id: \.self) { order in
+                                Button {
+                                    commentSortOrder = order
+                                } label: {
+                                    HStack {
+                                        Text(order.title)
+                                        Spacer()
+                                        if commentSortOrder == order {
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease")
+                            .foregroundStyle(.primary)
+                            .frame(width: 48, height: 48)
+                            .offset(x: 12)
+                    }
+                    .accessibilityLabel(Text("Sort comments"))
+                    .accessibilityIdentifier("fileLibrary.comments.sort")
                     Button {
                         commentActionError = nil
                         isAddCommentPresented = true
@@ -910,35 +1103,43 @@ struct FileLibraryDetailsView: View {
 
     private var commentsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ScrollView {
-                if isLoadingComments {
-                    ProgressView()
-                } else if let commentsError {
-                    Text(verbatim: commentsError)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                    Button("Try again") {
-                        Task { await loadComments() }
-                    }
-                    .buttonStyle(.bordered)
-                } else if comments.isEmpty {
-                    Text("No comments yet.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else if filteredComments.isEmpty {
-                    Text("No matching comments.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(filteredComments) { comment in
-                            commentRow(comment)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if isLoadingComments {
+                        ProgressView()
+                    } else if let commentsError {
+                        Text(verbatim: commentsError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                        Button("Try again") {
+                            Task { await loadComments() }
+                        }
+                        .buttonStyle(.bordered)
+                    } else if comments.isEmpty {
+                        Text("No comments yet.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else if filteredComments.isEmpty {
+                        Text("No matching comments.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            ForEach(filteredComments) { row in
+                                commentRow(row.comment, depth: row.depth)
+                            }
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: commentSortOrder) { _, _ in
+                    guard let firstComment = filteredComments.first else { return }
+                    withAnimation {
+                        proxy.scrollTo(firstComment.id, anchor: .top)
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .scrollDismissesKeyboard(.interactively)
 
             if let commentActionError {
                 Text(verbatim: commentActionError)
@@ -946,12 +1147,8 @@ struct FileLibraryDetailsView: View {
                     .foregroundStyle(.red)
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(
-            PlannerPalette.fileCommentsPanelFill(for: colorScheme),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-        )
         .accessibilityIdentifier(
             isLoadingComments
                 ? "fileLibrary.comments.loading"
@@ -959,7 +1156,7 @@ struct FileLibraryDetailsView: View {
         )
     }
 
-    private func commentRow(_ comment: PlannerMediaLibraryComment) -> some View {
+    private func commentRow(_ comment: PlannerMediaLibraryComment, depth: Int) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if let displayName = comment.displayName, !displayName.isEmpty {
@@ -992,7 +1189,9 @@ struct FileLibraryDetailsView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(
-                    PlannerPalette.surface(for: colorScheme),
+                    comment.visibility == "internal"
+                        ? PlannerPalette.fileCommentCompletedColor(for: colorScheme).opacity(0.55)
+                        : PlannerPalette.surface(for: colorScheme),
                     in: Capsule()
                 )
             }
@@ -1033,11 +1232,18 @@ struct FileLibraryDetailsView: View {
                     if let marker = commentMarker(comment) {
                         Text(verbatim: marker)
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(PlannerPalette.primary)
+                            .foregroundStyle(
+                                Color(red: 15.0 / 255, green: 23.0 / 255, blue: 42.0 / 255)
+                            )
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(
-                                PlannerPalette.primary.opacity(0.12),
+                                commentAuthorColors[commentAuthorKey(comment)]
+                                    ?? Color(
+                                        hue: 0,
+                                        saturation: 17.0 / 36.0,
+                                        brightness: 0.864
+                                    ),
                                 in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                             )
                     }
@@ -1097,8 +1303,6 @@ struct FileLibraryDetailsView: View {
                             HStack(spacing: 3) {
                                 PlannerEditIcon(size: 20)
                                     .frame(width: 28, height: 28)
-                                Text("Edit")
-                                    .font(.system(size: 13))
                             }
                         }
                         .accessibilityLabel("Edit")
@@ -1113,9 +1317,6 @@ struct FileLibraryDetailsView: View {
                                     .font(.system(size: 18))
                                     .foregroundStyle(.red)
                                     .frame(width: 28, height: 28)
-                                Text("Delete")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.red)
                             }
                         }
                         .accessibilityLabel("Delete")
@@ -1137,13 +1338,13 @@ struct FileLibraryDetailsView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(
-                    comment.parentID == nil
+                    depth == 0
                         ? PlannerPalette.outline(for: colorScheme)
                         : PlannerPalette.primary.opacity(0.6),
                     lineWidth: 1
                 )
         }
-        .padding(.leading, comment.parentID == nil ? 0 : 14)
+        .padding(.leading, CGFloat(depth) * 14)
     }
 
     private func commentCreatedAtLabel(_ value: String?) -> String? {

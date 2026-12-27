@@ -152,6 +152,13 @@
 "Public" = "Público";
 "Reply" = "Responder";
 "Replying" = "Respondiendo";
+"Sort comments" = "Ordenar comentarios";
+"Sort thread by..." = "Ordenar conversación por...";
+"Timecode (Default)" = "Código de tiempo (predeterminado)";
+"Oldest" = "Más antiguos";
+"Newest" = "Más recientes";
+"Commenter" = "Autor del comentario";
+"Completed" = "Completados";
 "Reopen" = "Reabrir";
 "Try again" = "Reintentar";
 "Visibility" = "Visibilidad";

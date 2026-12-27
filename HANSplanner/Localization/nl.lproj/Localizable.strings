@@ -152,6 +152,13 @@
 "Public" = "Openbaar";
 "Reply" = "Beantwoorden";
 "Replying" = "Beantwoorden";
+"Sort comments" = "Reacties sorteren";
+"Sort thread by..." = "Discussie sorteren op...";
+"Timecode (Default)" = "Tijdcode (standaard)";
+"Oldest" = "Oudste";
+"Newest" = "Nieuwste";
+"Commenter" = "Reageerder";
+"Completed" = "Voltooid";
 "Reopen" = "Heropenen";
 "Try again" = "Opnieuw proberen";
 "Visibility" = "Zichtbaarheid";
