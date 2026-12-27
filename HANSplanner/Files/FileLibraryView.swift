@@ -377,6 +377,14 @@ private struct FileLibraryWidthPreferenceKey: PreferenceKey {
     }
 }
 
+private struct FileLibraryVideoThumbnailBoundsPreferenceKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
 struct FileLibraryView: View {
     let session: PlannerSession
     let isVisible: Bool
@@ -446,6 +454,11 @@ struct FileLibraryView: View {
     @State private var transferMessage: String?
     @State private var selectedItemIDs: Set<Int> = []
     @State private var selectedEmptyFolderIDs: Set<Int> = []
+    @State private var activeThumbnailScrubFileID: Int?
+    @State private var activeThumbnailScrubProgress: CGFloat = 0
+    @State private var activeThumbnailScrubIsDrag = false
+    @State private var videoScrubGestureAxisIsHorizontal: Bool?
+    @State private var videoThumbnailFrames: [Int: CGRect] = [:]
 
     private var isSelectingItems: Bool { selectionCount > 0 }
     private var selectionCount: Int { selectedItemIDs.count + activeSelectedEmptyFolderIDs.count }
@@ -1220,6 +1233,48 @@ struct FileLibraryView: View {
                 }
                 .padding(16)
             }
+            .coordinateSpace(name: "fileLibraryScroll")
+            .onPreferenceChange(FileLibraryVideoThumbnailBoundsPreferenceKey.self) {
+                videoThumbnailFrames = $0
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12, coordinateSpace: .named("fileLibraryScroll"))
+                    .onChanged { value in
+                        if videoScrubGestureAxisIsHorizontal == nil {
+                            videoScrubGestureAxisIsHorizontal =
+                                abs(value.translation.width) > abs(value.translation.height)
+                        }
+                        guard videoScrubGestureAxisIsHorizontal == true else {
+                            activeThumbnailScrubFileID = nil
+                            activeThumbnailScrubIsDrag = false
+                            return
+                        }
+                        if let (fileID, frame) = videoThumbnailFrames.first(where: {
+                            $0.value.contains(value.location)
+                        }) {
+                            activeThumbnailScrubFileID = fileID
+                            activeThumbnailScrubProgress = min(
+                                max((value.location.x - frame.minX) / max(frame.width, 1), 0),
+                                1
+                            )
+                            activeThumbnailScrubIsDrag = true
+                        } else if activeThumbnailScrubIsDrag,
+                                  let fileID = activeThumbnailScrubFileID,
+                                  let frame = videoThumbnailFrames[fileID] {
+                            activeThumbnailScrubProgress = min(
+                                max((value.location.x - frame.minX) / max(frame.width, 1), 0),
+                                1
+                            )
+                        }
+                    }
+                    .onEnded { _ in
+                        videoScrubGestureAxisIsHorizontal = nil
+                        if activeThumbnailScrubIsDrag {
+                            activeThumbnailScrubFileID = nil
+                            activeThumbnailScrubIsDrag = false
+                        }
+                    }
+            )
             .id(tabActivationID)
             .refreshable {
                 await loadPage(requestedPage: 1)
@@ -1523,7 +1578,40 @@ struct FileLibraryView: View {
                     file: file,
                     api: api,
                     session: session,
-                    companyID: companyID
+                    companyID: companyID,
+                    isScrubbing: Binding(
+                        get: { activeThumbnailScrubFileID == file.id },
+                        set: { isActive in
+                            if isActive {
+                                activeThumbnailScrubFileID = file.id
+                            } else if activeThumbnailScrubFileID == file.id {
+                                activeThumbnailScrubFileID = nil
+                                activeThumbnailScrubIsDrag = false
+                            }
+                        }
+                    ),
+                    isDragScrubbing: Binding(
+                        get: { activeThumbnailScrubFileID == file.id && activeThumbnailScrubIsDrag },
+                        set: { isActive in
+                            if isActive {
+                                activeThumbnailScrubFileID = file.id
+                                activeThumbnailScrubIsDrag = true
+                            } else if activeThumbnailScrubFileID == file.id {
+                                activeThumbnailScrubIsDrag = false
+                            }
+                        }
+                    ),
+                    scrubProgress: Binding(
+                        get: {
+                            activeThumbnailScrubFileID == file.id
+                                ? activeThumbnailScrubProgress
+                                : 0
+                        },
+                        set: {
+                            activeThumbnailScrubFileID = file.id
+                            activeThumbnailScrubProgress = $0
+                        }
+                    )
                 )
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 12) {
@@ -1849,11 +1937,31 @@ struct FileLibraryView: View {
 
         @Environment(\.colorScheme) private var colorScheme
         @State private var image: UIImage?
-        @State private var isScrubbing = false
-        @State private var scrubProgress: CGFloat = 0
+        @Binding private var isScrubbing: Bool
+        @Binding private var isDragScrubbing: Bool
+        @Binding private var scrubProgress: CGFloat
+        @State private var previousHoverLocation: CGPoint? = nil
         @State private var timelinePreviewTrack: [PlannerMediaLibraryTimelinePreviewCue] = []
         @State private var timelinePreviewTrackLoaded = false
         @State private var scrubPreviewImage: UIImage?
+
+        init(
+            file: PlannerMediaLibraryItem,
+            api: PlannerAPI,
+            session: PlannerSession,
+            companyID: Int?,
+            isScrubbing: Binding<Bool>,
+            isDragScrubbing: Binding<Bool>,
+            scrubProgress: Binding<CGFloat>
+        ) {
+            self.file = file
+            self.api = api
+            self.session = session
+            self.companyID = companyID
+            self._isScrubbing = isScrubbing
+            self._isDragScrubbing = isDragScrubbing
+            self._scrubProgress = scrubProgress
+        }
 
         private var taskID: String {
             "\(file.id):\(file.updatedAt ?? ""):\(companyID ?? 0)"
@@ -1862,6 +1970,19 @@ struct FileLibraryView: View {
         private var isVideo: Bool {
             file.mediaType?.lowercased() == "video"
                 || file.mimeType?.lowercased().hasPrefix("video/") == true
+        }
+
+        private var isIcoImage: Bool {
+            let fileExtension = (
+                file.fileExtension ?? URL(fileURLWithPath: file.downloadFilename).pathExtension
+            )
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                .lowercased()
+            let mimeType = file.mimeType?.lowercased()
+            return fileExtension == "ico"
+                || mimeType == "image/x-icon"
+                || mimeType == "image/vnd.microsoft.icon"
         }
 
         private var scrubDuration: Double {
@@ -2086,9 +2207,17 @@ struct FileLibraryView: View {
         var body: some View {
             Group {
                 if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
+                    if isIcoImage {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: image.size.width, maxHeight: image.size.height)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                    }
                 } else {
                     Image(systemName: fileLibraryIconName(for: file))
                         .font(.title3)
@@ -2098,6 +2227,18 @@ struct FileLibraryView: View {
             }
             .frame(maxWidth: .infinity)
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .background {
+                GeometryReader { geometry in
+                    if isVideo {
+                        Color.clear.preference(
+                            key: FileLibraryVideoThumbnailBoundsPreferenceKey.self,
+                            value: [
+                                file.id: geometry.frame(in: .named("fileLibraryScroll"))
+                            ]
+                        )
+                    }
+                }
+            }
             .background(
                 LinearGradient(
                     colors: PlannerPalette.mediaLibraryThumbnailFrameColors,
@@ -2137,20 +2278,23 @@ struct FileLibraryView: View {
                     .onContinuousHover(coordinateSpace: .local) { phase in
                         switch phase {
                         case .active(let location):
-                            updateScrub(at: location.x, width: geometry.size.width)
-                        case .ended:
-                            isScrubbing = false
-                        }
-                    }
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                            .onChanged { value in
-                                updateScrub(at: value.location.x, width: geometry.size.width)
+                            if let previous = previousHoverLocation {
+                                let deltaX = location.x - previous.x
+                                let deltaY = location.y - previous.y
+                                if abs(deltaX) > 0 && abs(deltaX) > abs(deltaY) {
+                                    updateScrub(at: location.x, width: geometry.size.width)
+                                } else {
+                                    isScrubbing = false
+                                }
                             }
-                            .onEnded { _ in
+                            previousHoverLocation = location
+                        case .ended:
+                            previousHoverLocation = nil
+                            if !isDragScrubbing {
                                 isScrubbing = false
                             }
-                    )
+                        }
+                    }
                 }
             }
             .overlay(alignment: .topTrailing) {
