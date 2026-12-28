@@ -189,6 +189,7 @@ struct FileLibraryDetailsView: View {
     @State private var commentsError: String?
     @State private var commentDraft = ""
     @State private var commentTimecodeDraft: String?
+    @State private var commentDraftAnnotations: [PlannerMediaLibraryCommentAnnotation] = []
     @FocusState private var isCommentInputFocused: Bool
     @FocusState private var isEditingCommentFocused: Bool
     @State private var isCommentKeyboardVisible = false
@@ -570,9 +571,33 @@ struct FileLibraryDetailsView: View {
             onAddComment: { seconds in
                 replyToComment = nil
                 commentDraft = ""
+                commentDraftAnnotations = []
                 commentTimecodeDraft = fileLibraryVideoTimecode(seconds)
                 commentActionError = nil
                 isAddCommentPresented = true
+            },
+            onAddCommentWithAnnotations: { seconds, annotations in
+                replyToComment = nil
+                commentDraft = ""
+                commentDraftAnnotations = annotations
+                commentTimecodeDraft = fileLibraryVideoTimecode(seconds)
+                commentActionError = nil
+                isAddCommentPresented = true
+            },
+            onUpdateCommentAnnotation: { commentID, annotations in
+                guard let companyID else {
+                    throw PlannerAPIError.requestFailed("Choose an active company to update annotations.")
+                }
+                let updatedComment = try await api.updateMediaLibraryComment(
+                    session: session,
+                    companyID: companyID,
+                    itemID: file.id,
+                    commentID: commentID,
+                    annotation: annotations
+                )
+                if let index = comments.firstIndex(where: { $0.id == commentID }) {
+                    comments[index] = updatedComment
+                }
             },
             onImageTap: { isFullscreenImagePresented = true }
         )
@@ -689,6 +714,14 @@ struct FileLibraryDetailsView: View {
                                 .foregroundStyle(.red)
                         }
                     }
+                    if !commentDraftAnnotations.isEmpty {
+                        Section {
+                            Label(
+                                "Annotation attached",
+                                systemImage: "pencil.tip.crop.circle"
+                            )
+                        }
+                    }
                 }
                 if replyToComment != nil {
                     Section {
@@ -718,6 +751,7 @@ struct FileLibraryDetailsView: View {
                     Button("Cancel") {
                         isAddCommentPresented = false
                         commentTimecodeDraft = nil
+                        commentDraftAnnotations = []
                     }
                     .disabled(isSavingComment)
                 }
@@ -890,6 +924,7 @@ struct FileLibraryDetailsView: View {
                     Button {
                         commentActionError = nil
                         replyToComment = nil
+                        commentDraftAnnotations = []
                         commentTimecodeDraft = nil
                         isAddCommentPresented = true
                     } label: {
@@ -1352,6 +1387,7 @@ struct FileLibraryDetailsView: View {
                 HStack(alignment: .center, spacing: 10) {
                     Button {
                         replyToComment = comment
+                        commentDraftAnnotations = []
                         commentTimecodeDraft = nil
                         commentActionError = nil
                         isAddCommentPresented = true
@@ -1572,10 +1608,12 @@ struct FileLibraryDetailsView: View {
                 body: body,
                 visibility: replyToComment?.visibility ?? commentVisibility,
                 parentID: replyToComment?.id,
-                timeSeconds: replyToComment == nil ? timeSeconds : nil
+                timeSeconds: replyToComment == nil ? timeSeconds : nil,
+                annotation: commentDraftAnnotations
             )
             commentDraft = ""
             commentTimecodeDraft = nil
+            commentDraftAnnotations = []
             replyToComment = nil
             isAddCommentPresented = false
             onUpdated()

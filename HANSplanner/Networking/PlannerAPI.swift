@@ -1864,7 +1864,8 @@ struct PlannerAPI {
         body: String,
         visibility: String,
         parentID: Int?,
-        timeSeconds: Double? = nil
+        timeSeconds: Double? = nil,
+        annotation: [PlannerMediaLibraryCommentAnnotation] = []
     ) async throws -> PlannerMediaLibraryComment {
         var request = try authenticatedMediaLibraryRequest(
             path: "api/v1/media-library/\(itemID)/comments",
@@ -1882,6 +1883,16 @@ struct PlannerAPI {
         } else if let timeSeconds {
             payload["time_seconds"] = timeSeconds
         }
+        if !annotation.isEmpty {
+            payload["annotation"] = annotation.map { shape in
+                [
+                    "type": shape.type,
+                    "color": shape.color,
+                    "filled": shape.filled,
+                    "points": shape.points.map { ["x": $0.x, "y": $0.y] as [String: Double] }
+                ] as [String: Any]
+            }
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         let envelope: PlannerMediaLibraryCommentEnvelope = try await perform(request)
         return envelope.comment
@@ -1894,7 +1905,8 @@ struct PlannerAPI {
         commentID: Int,
         body: String? = nil,
         visibility: String? = nil,
-        isCompleted: Bool? = nil
+        isCompleted: Bool? = nil,
+        annotation: [PlannerMediaLibraryCommentAnnotation]? = nil
     ) async throws -> PlannerMediaLibraryComment {
         var request = try authenticatedMediaLibraryRequest(
             path: "api/v1/media-library/\(itemID)/comments/\(commentID)",
@@ -1912,6 +1924,16 @@ struct PlannerAPI {
         }
         if let isCompleted {
             payload["is_completed"] = isCompleted
+        }
+        if let annotation {
+            payload["annotation"] = annotation.map { shape in
+                [
+                    "type": shape.type,
+                    "color": shape.color,
+                    "filled": shape.filled,
+                    "points": shape.points.map { ["x": $0.x, "y": $0.y] as [String: Double] }
+                ] as [String: Any]
+            }
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         let envelope: PlannerMediaLibraryCommentEnvelope = try await perform(request)
