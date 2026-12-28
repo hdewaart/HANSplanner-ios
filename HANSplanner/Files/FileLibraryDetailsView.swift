@@ -229,7 +229,7 @@ struct FileLibraryDetailsView: View {
             guard visited.insert(comment.id).inserted else { return }
             rows.append(CommentRow(comment: comment, depth: depth))
             for child in childrenByParentID[comment.id] ?? [] {
-                append(child.1, depth: depth + 1)
+                append(child, depth: depth + 1)
             }
         }
 

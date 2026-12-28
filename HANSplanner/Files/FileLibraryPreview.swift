@@ -1821,6 +1821,7 @@ private struct FileLibraryMediaPlayer: View {
                     Color.black
                 }
             }
+            }
         }
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
