@@ -235,6 +235,133 @@ struct FileLibraryPreviewCard: View {
     }
 }
 
+private struct FileLibraryCommentAnnotationOverlay: View {
+    let player: AVPlayer
+    let comments: [PlannerMediaLibraryComment]
+    let selectedCommentID: Int?
+    let isSeeking: Bool
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            let currentTime = player.currentTime().seconds
+            let isPlaying = player.timeControlStatus == .playing
+            Canvas { context, size in
+                guard !isPlaying, !isSeeking, currentTime.isFinite else { return }
+                let selectedComment = comments.first { $0.id == selectedCommentID }
+                let selectedTime = selectedComment.flatMap { comment -> Double? in
+                    var threadComment = comment
+                    var visited = Set<Int>()
+                    while threadComment.timeSeconds == nil,
+                          let parentID = threadComment.parentID,
+                          visited.insert(threadComment.id).inserted,
+                          let parent = comments.first(where: { $0.id == parentID }) {
+                        threadComment = parent
+                    }
+                    return threadComment.timeSeconds
+                }
+                let matchingComments: [PlannerMediaLibraryComment]
+                if let selectedComment,
+                   let selectedTime,
+                   abs(selectedTime - currentTime) <= 0.04 {
+                    matchingComments = [selectedComment]
+                } else {
+                    matchingComments = comments.filter { comment in
+                        guard let time = comment.timeSeconds, time.isFinite else { return false }
+                        return abs(time - currentTime) <= 0.04
+                    }
+                }
+                let strokeStyle = StrokeStyle(
+                    lineWidth: size.width * 0.004,
+                    lineCap: .round,
+                    lineJoin: .round
+                )
+                for annotation in matchingComments.flatMap({ $0.annotation ?? [] }) {
+                    guard annotation.points.count >= 2,
+                          let color = fileLibraryAnnotationColor(annotation.color) else { continue }
+                    let points = annotation.points.map {
+                        CGPoint(x: size.width * CGFloat($0.x), y: size.height * CGFloat($0.y))
+                    }
+                    guard points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { continue }
+                    let first = points[0]
+                    let last = points[points.count - 1]
+                    var path = Path()
+                    switch annotation.type {
+                    case "arrow":
+                        path.move(to: first)
+                        path.addLine(to: last)
+                        context.stroke(path, with: .color(color), style: strokeStyle)
+                        let angle = atan2(last.y - first.y, last.x - first.x)
+                        let headLength = size.width * 0.018
+                        var arrow = Path()
+                        arrow.move(to: last)
+                        arrow.addLine(to: CGPoint(
+                            x: last.x - headLength * cos(angle - .pi / 6),
+                            y: last.y - headLength * sin(angle - .pi / 6)
+                        ))
+                        arrow.addLine(to: CGPoint(
+                            x: last.x - headLength * cos(angle + .pi / 6),
+                            y: last.y - headLength * sin(angle + .pi / 6)
+                        ))
+                        arrow.closeSubpath()
+                        context.fill(arrow, with: .color(color))
+                    case "line":
+                        path.move(to: first)
+                        path.addLine(to: last)
+                        context.stroke(path, with: .color(color), style: strokeStyle)
+                    case "box":
+                        let rect = CGRect(
+                            x: min(first.x, last.x),
+                            y: min(first.y, last.y),
+                            width: abs(last.x - first.x),
+                            height: abs(last.y - first.y)
+                        )
+                        path.addRect(rect)
+                        if annotation.filled {
+                            context.fill(path, with: .color(color.opacity(0.25)))
+                        }
+                        context.stroke(path, with: .color(color), style: strokeStyle)
+                    case "circle":
+                        let rect = CGRect(
+                            x: min(first.x, last.x),
+                            y: min(first.y, last.y),
+                            width: abs(last.x - first.x),
+                            height: abs(last.y - first.y)
+                        )
+                        path.addEllipse(in: rect)
+                        if annotation.filled {
+                            context.fill(path, with: .color(color.opacity(0.25)))
+                        }
+                        context.stroke(path, with: .color(color), style: strokeStyle)
+                    case "freehand":
+                        path.move(to: first)
+                        for point in points.dropFirst() {
+                            path.addLine(to: point)
+                        }
+                        if annotation.filled {
+                            path.closeSubpath()
+                            context.fill(path, with: .color(color.opacity(0.25)))
+                        }
+                        context.stroke(path, with: .color(color), style: strokeStyle)
+                    default:
+                        continue
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+private func fileLibraryAnnotationColor(_ value: String) -> Color? {
+    guard value.count == 7, value.first == "#",
+          let rgb = UInt64(value.dropFirst(), radix: 16) else { return nil }
+    return Color(
+        red: Double((rgb >> 16) & 0xFF) / 255,
+        green: Double((rgb >> 8) & 0xFF) / 255,
+        blue: Double(rgb & 0xFF) / 255
+    )
+}
+
 private struct FileLibraryMediaPlayer: View {
     let request: PlannerMediaLibraryPreviewRequest
     let comments: [PlannerMediaLibraryComment]
@@ -394,6 +521,14 @@ private struct FileLibraryMediaPlayer: View {
                         .frame(width: videoWidth, height: videoHeight)
                         .background(Color.black)
                         .overlay {
+                            FileLibraryCommentAnnotationOverlay(
+                                player: player,
+                                comments: comments,
+                                selectedCommentID: selectedTimelineCommentID,
+                                isSeeking: isSeeking
+                            )
+                        }
+                        .overlay {
                             if isSeeking && isSurfaceScrub {
                                 VideoScrubOverlay(
                                     progress: Double(progress(seekPosition, playbackDuration(player))),
@@ -498,6 +633,8 @@ private struct FileLibraryMediaPlayer: View {
             if let player {
                 FileLibraryFullscreenMediaPlayer(
                     player: player,
+                    comments: comments,
+                    selectedCommentID: selectedTimelineCommentID,
                     controlsVisible: playbackControlsVisible,
                     onDismiss: {
                         showPlaybackControls()
@@ -1322,6 +1459,8 @@ private func fileLibraryCommentAge(_ createdAt: String?) -> String? {
 
 private struct FileLibraryFullscreenMediaPlayer<Controls: View, CenterPlaybackButton: View>: View {
     let player: AVPlayer
+    let comments: [PlannerMediaLibraryComment]
+    let selectedCommentID: Int?
     let controlsVisible: Bool
     let onDismiss: () -> Void
     let onSurfaceTap: () -> Void
@@ -1340,6 +1479,14 @@ private struct FileLibraryFullscreenMediaPlayer<Controls: View, CenterPlaybackBu
                 Color.black.ignoresSafeArea()
                 FileLibraryPlayerSurface(player: player)
                     .frame(width: videoWidth, height: videoHeight)
+                    .overlay {
+                        FileLibraryCommentAnnotationOverlay(
+                            player: player,
+                            comments: comments,
+                            selectedCommentID: selectedCommentID,
+                            isSeeking: false
+                        )
+                    }
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onSurfaceTap)
                 if controlsVisible {

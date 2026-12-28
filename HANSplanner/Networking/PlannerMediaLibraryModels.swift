@@ -753,6 +753,7 @@ struct PlannerMediaLibraryComment: Decodable, Identifiable {
     let visibility: String
     let timeSeconds: Double?
     let pageNumber: Int?
+    let annotation: [PlannerMediaLibraryCommentAnnotation]?
     let isCompleted: Bool
     let user: Author?
     let authorName: String?
@@ -772,6 +773,7 @@ struct PlannerMediaLibraryComment: Decodable, Identifiable {
         case visibility
         case timeSeconds = "time_seconds"
         case pageNumber = "page_number"
+        case annotation
         case isCompleted = "is_completed"
         case user
         case authorName = "author_name"
@@ -780,6 +782,18 @@ struct PlannerMediaLibraryComment: Decodable, Identifiable {
         case canEdit = "can_edit"
         case canDelete = "can_delete"
     }
+}
+
+struct PlannerMediaLibraryCommentAnnotation: Decodable {
+    struct Point: Decodable {
+        let x: Double
+        let y: Double
+    }
+
+    let type: String
+    let color: String
+    let filled: Bool
+    let points: [Point]
 }
 
 struct PlannerMediaLibraryCommentsEnvelope: Decodable {
