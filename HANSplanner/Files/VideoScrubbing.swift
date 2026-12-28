@@ -57,6 +57,7 @@ private struct VideoSurfaceScrubModifier: ViewModifier {
     let onStart: () -> Void
     let onScrub: (Double) -> Void
     let onEnd: () -> Void
+    let onTap: (() -> Void)?
 
     @State private var width: CGFloat = 0
     @State private var isScrubbing = false
@@ -92,6 +93,12 @@ private struct VideoSurfaceScrubModifier: ViewModifier {
                         onEnd()
                     }
             )
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    guard isEnabled else { return }
+                    onTap?()
+                }
+            )
     }
 }
 
@@ -100,13 +107,15 @@ extension View {
         isEnabled: Bool = true,
         onStart: @escaping () -> Void,
         onScrub: @escaping (Double) -> Void,
-        onEnd: @escaping () -> Void
+        onEnd: @escaping () -> Void,
+        onTap: (() -> Void)? = nil
     ) -> some View {
         modifier(VideoSurfaceScrubModifier(
             isEnabled: isEnabled,
             onStart: onStart,
             onScrub: onScrub,
-            onEnd: onEnd
+            onEnd: onEnd,
+            onTap: onTap
         ))
     }
 }

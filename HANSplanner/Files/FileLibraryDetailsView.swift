@@ -358,6 +358,15 @@ struct FileLibraryDetailsView: View {
         })
     }
 
+    private var timelineCommentColorsByID: [Int: Color] {
+        Dictionary(uniqueKeysWithValues: comments.map { comment in
+            (
+                comment.id,
+                commentAuthorColors[commentAuthorKey(comment)] ?? Color.accentColor
+            )
+        })
+    }
+
     private func commentAuthorKey(_ comment: PlannerMediaLibraryComment) -> String {
         if let authorID = comment.user?.id {
             return "id:\(authorID)"
@@ -550,26 +559,38 @@ struct FileLibraryDetailsView: View {
             mediaRequest: mediaPreviewRequest,
             isLoading: isPreviewLoading,
             error: previewError,
+            timelineComments: comments,
+            timelineCommentColors: timelineCommentColorsByID,
             onImageTap: { isFullscreenImagePresented = true }
         )
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+        .padding(.horizontal, FileLibraryPreviewKind.resolve(for: file) == .media ? 0 : 16)
+        .padding(
+            .bottom,
+            FileLibraryPreviewKind.resolve(for: file) == .media && verticalSizeClass == .compact
+                ? 0
+                : 16
+        )
     }
 
     private var previewHeader: some View {
         let kind: FileLibraryPreviewKind = file.map { FileLibraryPreviewKind.resolve(for: $0) } ?? FileLibraryPreviewKind.none
         let versionCount = versions.isEmpty ? file?.versionsCount : versions.count
+        let isLandscape = verticalSizeClass == .compact
         return VStack(spacing: 0) {
             AppDetailsHeader(
                 title: Text(verbatim: file?.title ?? String(localized: "File details", locale: locale)),
                 onBack: { dismiss() }
             ) {
-                EmptyView()
+                if isLandscape {
+                    previewButtons(kind: kind, versionCount: versionCount, compact: true)
+                }
             }
-            previewButtons(kind: kind, versionCount: versionCount)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+            if !isLandscape {
+                previewButtons(kind: kind, versionCount: versionCount)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+            }
         }
         .background(PlannerPalette.background(for: colorScheme))
         .sheet(isPresented: $isEditDetailsPresented) {
@@ -658,7 +679,11 @@ struct FileLibraryDetailsView: View {
         .interactiveDismissDisabled(isSavingComment)
     }
 
-    private func previewButtons(kind: FileLibraryPreviewKind, versionCount: Int?) -> some View {
+    private func previewButtons(
+        kind: FileLibraryPreviewKind,
+        versionCount: Int?,
+        compact: Bool = false
+    ) -> some View {
         HStack(spacing: 8) {
             if kind == .image, previewImage != nil {
                 FileLibraryPreviewIconButton(
@@ -697,7 +722,9 @@ struct FileLibraryDetailsView: View {
             ) {
                 presentDetailsPage(.comments)
             }
-            Spacer(minLength: 0)
+            if !compact {
+                Spacer(minLength: 0)
+            }
             if let file {
                 Button {
                     beginEditing(file)

@@ -23,6 +23,7 @@ enum FileLibraryPreviewKind: Equatable {
         if type == "image" || mime.hasPrefix("image/") {
             return .image
         }
+
         if type == "video" || type == "audio" || mime.hasPrefix("video/") || mime.hasPrefix("audio/") {
             return .media
         }
@@ -148,6 +149,8 @@ struct FileLibraryPreviewCard: View {
     let mediaRequest: PlannerMediaLibraryPreviewRequest?
     let isLoading: Bool
     let error: String?
+    var timelineComments: [PlannerMediaLibraryComment] = []
+    var timelineCommentColors: [Int: Color] = [:]
     var onImageTap: () -> Void = {}
 
     @Environment(\.locale) private var locale
@@ -187,8 +190,11 @@ struct FileLibraryPreviewCard: View {
             .padding(24)
             .accessibilityIdentifier("fileLibrary.preview.ready")
         } else if kind == .media, let mediaRequest {
-            FileLibraryMediaPlayer(request: mediaRequest)
-                .padding(8)
+            FileLibraryMediaPlayer(
+                request: mediaRequest,
+                comments: timelineComments,
+                commentColors: timelineCommentColors
+            )
                 .accessibilityIdentifier("fileLibrary.preview.ready")
         } else if let image {
             Image(uiImage: image)
@@ -231,15 +237,21 @@ struct FileLibraryPreviewCard: View {
 
 private struct FileLibraryMediaPlayer: View {
     let request: PlannerMediaLibraryPreviewRequest
+    let comments: [PlannerMediaLibraryComment]
+    let commentColors: [Int: Color]
 
     @Environment(\.locale) private var locale
     @State private var player: AVPlayer?
     @State private var isPreparing = true
     @State private var playbackFailed = false
     @State private var isFullscreenPresented = false
+    @State private var playbackControlsVisible = true
+    @State private var isPlaybackControlsInteracting = false
+    @State private var playbackControlsHideTask: Task<Void, Never>?
     @State private var isSeeking = false
     @State private var isSurfaceScrub = false
     @State private var seekPosition = 0.0
+    @State private var selectedTimelineCommentID: Int?
     @State private var scrubSeekThrottle = VideoScrubSeekThrottle()
     @State private var resumeAfterSeeking = false
     @State private var timelinePreviewTrack: [PlannerMediaLibraryTimelinePreviewCue] = []
@@ -255,6 +267,102 @@ private struct FileLibraryMediaPlayer: View {
     @State private var qualitySwitchTask: Task<Void, Never>?
     @State private var loopObserver: NSObjectProtocol?
 
+    private var timelineCommentNumbersByCreationTime: [Int: Int] {
+        Dictionary(
+            uniqueKeysWithValues: comments
+                .sorted {
+                    let firstDate = fileLibraryCommentDate($0.createdAt)
+                    let secondDate = fileLibraryCommentDate($1.createdAt)
+                    switch (firstDate, secondDate) {
+                    case let (first?, second?) where first != second:
+                        return first < second
+                    case (_?, nil):
+                        return true
+                    case (nil, _?):
+                        return false
+                    default:
+                        return $0.id < $1.id
+                    }
+                }
+                .enumerated()
+                .map { ($0.element.id, $0.offset + 1) }
+        )
+    }
+
+    private func timelineCommentPopover(
+        comment: PlannerMediaLibraryComment,
+        markerName: String,
+        markerColor: Color,
+        time: Double,
+        number: Int,
+        width: CGFloat
+    ) -> some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(verbatim: fileLibraryTimelineCommentInitials(markerName))
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Color(red: 0.06, green: 0.09, blue: 0.17))
+                        .frame(width: 24, height: 24)
+                        .background(markerColor, in: Circle())
+                    Text(verbatim: markerName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let age = fileLibraryCommentAge(comment.createdAt) {
+                        Text(verbatim: age)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color(red: 0.58, green: 0.64, blue: 0.72))
+                            .fixedSize()
+                    }
+                    Spacer(minLength: 0)
+                    Text("#\(number)")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color(red: 0.58, green: 0.64, blue: 0.72))
+                    Image(systemName: comment.visibility == "internal" ? "person.2.fill" : "globe")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color(red: 0.58, green: 0.64, blue: 0.72))
+                        .accessibilityLabel(
+                            comment.visibility == "internal"
+                                ? LocalizedStringKey("Internal")
+                                : LocalizedStringKey("Public")
+                        )
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    Text(verbatim: formattedPlaybackTime(time, format: timeFormat))
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color(red: 0.06, green: 0.09, blue: 0.17))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(markerColor, in: RoundedRectangle(cornerRadius: 3))
+                    Text(verbatim: comment.body)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color(red: 0.95, green: 0.96, blue: 0.98))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(width: width, alignment: .leading)
+            .background(Color(red: 0.12, green: 0.16, blue: 0.22))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(Color(red: 0.2, green: 0.25, blue: 0.33), lineWidth: 1)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+            Rectangle()
+                .fill(Color(red: 0.12, green: 0.16, blue: 0.22))
+                .frame(width: 8, height: 8)
+                .rotationEffect(.degrees(45))
+                .offset(y: -4)
+        }
+        .frame(width: width)
+        .accessibilityElement(children: .combine)
+    }
+
     var body: some View {
         Group {
             if playbackFailed {
@@ -269,43 +377,97 @@ private struct FileLibraryMediaPlayer: View {
                     .frame(maxWidth: .infinity, minHeight: 140)
             } else if let player {
                 GeometryReader { geometry in
-                    let controlsHeight: CGFloat = 44
-                    let availableVideoHeight = max(geometry.size.height - controlsHeight, 0)
+                    let controlsHeight: CGFloat = 70
+                    let isLandscape = geometry.size.width > geometry.size.height
+                    let availableVideoHeight = max(
+                        geometry.size.height - (isLandscape ? 0 : controlsHeight),
+                        0
+                    )
                     let previewAspectRatio: CGFloat = 16.0 / 9.0
                     let videoWidth = min(
                         geometry.size.width,
                         availableVideoHeight * previewAspectRatio
                     )
                     let videoHeight = videoWidth / previewAspectRatio
-                    VStack(spacing: 0) {
-                        FileLibraryPlayerSurface(player: player)
-                            .accessibilityIdentifier("fileLibrary.videoPlayer")
-                            .frame(width: videoWidth, height: videoHeight)
-                            .background(Color.black)
-                            .overlay {
-                                if isSeeking && isSurfaceScrub {
-                                    VideoScrubOverlay(
-                                        progress: Double(progress(seekPosition, playbackDuration(player))),
-                                        seconds: seekPosition,
-                                        image: scrubPreviewImage
-                                    )
+                    let videoSurface = FileLibraryPlayerSurface(player: player)
+                        .accessibilityIdentifier("fileLibrary.videoPlayer")
+                        .frame(width: videoWidth, height: videoHeight)
+                        .background(Color.black)
+                        .overlay {
+                            if isSeeking && isSurfaceScrub {
+                                VideoScrubOverlay(
+                                    progress: Double(progress(seekPosition, playbackDuration(player))),
+                                    seconds: seekPosition,
+                                    image: scrubPreviewImage
+                                )
+                            }
+                        }
+                        .videoSurfaceScrub(
+                            onStart: {
+                                beginScrubbing(
+                                    player,
+                                    from: playbackPosition(player),
+                                    fromSurface: true
+                                )
+                            },
+                            onScrub: { scrubVideoSurface(player, progress: $0) },
+                            onEnd: { endScrubbing(player) },
+                            onTap: { handleVideoSurfaceTap(player) }
+                        )
+                    let videoSurfaceWithFullscreenButton = videoSurface
+                        .overlay(alignment: .topTrailing) {
+                            if playbackControlsVisible {
+                                fullscreenToggleButton(isFullscreen: false)
+                                    .padding(8)
+                                    .background(Color.black.opacity(0.45), in: Circle())
+                                    .transition(.opacity)
+                            }
+                        }
+                        .overlay {
+                            if playbackControlsVisible {
+                                centerPlaybackButton(player)
+                                    .transition(.opacity)
+                            }
+                        }
+                    Group {
+                        if isLandscape {
+                            ZStack(alignment: .bottom) {
+                                videoSurfaceWithFullscreenButton
+                                if playbackControlsVisible {
+                                        playbackControls(
+                                            player,
+                                            isOverlay: true,
+                                            showsFullscreenButton: false
+                                        )
+                                        .frame(width: videoWidth)
+                                        .transition(.opacity)
                                 }
                             }
-                            .videoSurfaceScrub(
-                                onStart: {
-                                    beginScrubbing(
-                                        player,
-                                        from: playbackPosition(player),
-                                        fromSurface: true
-                                    )
-                                },
-                                onScrub: { scrubVideoSurface(player, progress: $0) },
-                                onEnd: { endScrubbing(player) }
-                            )
-                        playbackControls(player)
-                            .frame(width: videoWidth)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .animation(.easeInOut(duration: 0.25), value: playbackControlsVisible)
+                        } else {
+                            VStack(spacing: 0) {
+                                videoSurfaceWithFullscreenButton
+                                ZStack {
+                                        if playbackControlsVisible {
+                                            playbackControls(
+                                                player,
+                                                showsFullscreenButton: false
+                                            )
+                                            .frame(width: videoWidth)
+                                            .transition(.opacity)
+                                        }
+                                }
+                                .frame(width: videoWidth)
+                                .frame(height: controlsHeight)
+                                .animation(
+                                        .easeInOut(duration: 0.25),
+                                        value: playbackControlsVisible
+                                )
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                        }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .background(Color.black)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -315,6 +477,7 @@ private struct FileLibraryMediaPlayer: View {
             }
         }
         .task(id: request.url) {
+            selectedTimelineCommentID = nil
             await preparePlayer()
         }
         .task(id: request.timelinePreviewURL) {
@@ -322,6 +485,7 @@ private struct FileLibraryMediaPlayer: View {
         }
         .onDisappear {
             if !isFullscreenPresented {
+                playbackControlsHideTask?.cancel()
                 qualitySwitchTask?.cancel()
                 player?.pause()
                 if let loopObserver {
@@ -332,8 +496,27 @@ private struct FileLibraryMediaPlayer: View {
         }
         .fullScreenCover(isPresented: $isFullscreenPresented) {
             if let player {
-                FileLibraryFullscreenMediaPlayer(player: player) {
-                    playbackControls(player, isFullscreen: true)
+                FileLibraryFullscreenMediaPlayer(
+                    player: player,
+                    controlsVisible: playbackControlsVisible,
+                    onDismiss: {
+                        showPlaybackControls()
+                        isFullscreenPresented = false
+                    },
+                    onSurfaceTap: { handleVideoSurfaceTap(player) },
+                    centerPlaybackButton: { centerPlaybackButton(player) }
+                ) {
+                    Group {
+                        if playbackControlsVisible {
+                            playbackControls(
+                                player,
+                                isFullscreen: true,
+                                showsFullscreenButton: false
+                            )
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.25), value: playbackControlsVisible)
                 }
             }
         }
@@ -344,7 +527,55 @@ private struct FileLibraryMediaPlayer: View {
         return timelinePreviewTrack.cue(at: seekPosition)
     }
 
+    private func showPlaybackControls() {
+        withAnimation(.easeInOut(duration: 0.25)) {
+            playbackControlsVisible = true
+        }
+        playbackControlsHideTask?.cancel()
+        guard !isPlaybackControlsInteracting, player != nil else { return }
+        playbackControlsHideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard
+                !Task.isCancelled,
+                !isPlaybackControlsInteracting,
+                player?.timeControlStatus == .playing
+            else {
+                return
+            }
+            withAnimation(.easeInOut(duration: 0.3)) {
+                playbackControlsVisible = false
+            }
+        }
+    }
+
+    private func hidePlaybackControlsImmediately() {
+        playbackControlsHideTask?.cancel()
+        playbackControlsHideTask = nil
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            playbackControlsVisible = false
+        }
+    }
+
+    private func handleVideoSurfaceTap(_ player: AVPlayer) {
+        if player.timeControlStatus == .playing {
+            player.pause()
+            showPlaybackControls()
+        } else {
+            hidePlaybackControlsImmediately()
+            if playbackDuration(player) > 1 &&
+                playbackPosition(player) >= playbackDuration(player) - 0.05 {
+                player.seek(to: .zero) { _ in player.play() }
+            } else {
+                player.play()
+            }
+        }
+    }
+
     private func beginScrubbing(_ player: AVPlayer, from position: Double, fromSurface: Bool) {
+        selectedTimelineCommentID = nil
+        showPlaybackControls()
         seekPosition = position
         scrubSeekThrottle.reset()
         resumeAfterSeeking = player.timeControlStatus == .playing
@@ -365,6 +596,7 @@ private struct FileLibraryMediaPlayer: View {
             self.resumeAfterSeeking = false
         }
         scrubSeekThrottle.reset()
+        showPlaybackControls()
     }
 
     private func scrubVideoSurface(_ player: AVPlayer, progress: Double) {
@@ -481,11 +713,15 @@ private struct FileLibraryMediaPlayer: View {
         return CGFloat(min(max(position / duration, 0), 1))
     }
 
-    private func playbackControls(_ player: AVPlayer, isFullscreen: Bool = false) -> some View {
+    private func playbackControls(
+        _ player: AVPlayer,
+        isFullscreen: Bool = false,
+        isOverlay: Bool = false,
+        showsFullscreenButton: Bool = true
+    ) -> some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             let duration = playbackDuration(player)
             let position = isSeeking ? seekPosition : playbackPosition(player)
-            let isAtEnd = duration > 1 && position >= duration - 0.05
             VStack(spacing: 0) {
                 GeometryReader { geometry in
                     ZStack(alignment: .topLeading) {
@@ -532,14 +768,98 @@ private struct FileLibraryMediaPlayer: View {
                             )
                             .zIndex(2)
                         }
+                        Rectangle()
+                            .fill(Color.white.opacity(0.12))
+                            .frame(height: 1)
+                            .position(x: geometry.size.width / 2, y: geometry.size.height - 2.5)
+                        if duration > 0 {
+                            ForEach(comments) { comment in
+                                if let time = comment.timeSeconds,
+                                   time.isFinite,
+                                   time >= 0,
+                                   time <= duration {
+                                    let authorName = comment.displayName?.trimmingCharacters(
+                                        in: .whitespacesAndNewlines
+                                    ) ?? ""
+                                    let markerName = authorName.isEmpty
+                                        ? String(localized: "Unknown", locale: locale)
+                                        : authorName
+                                    let markerColor = commentColors[comment.id] ?? Color.accentColor
+                                    let x = min(
+                                        max(progress(time, duration) * geometry.size.width, 9),
+                                        max(geometry.size.width - 9, 9)
+                                    )
+                                    Rectangle()
+                                        .fill(markerColor)
+                                        .frame(width: 1, height: 10)
+                                        .position(x: x, y: 12)
+                                        .zIndex(3)
+                                    Button {
+                                        selectedTimelineCommentID = selectedTimelineCommentID == comment.id
+                                            ? nil
+                                            : comment.id
+                                        player.seek(
+                                            to: CMTime(seconds: time, preferredTimescale: 600)
+                                        )
+                                    } label: {
+                                        Text(verbatim: fileLibraryTimelineCommentInitials(markerName))
+                                            .font(.system(size: 7, weight: .bold))
+                                            .foregroundStyle(Color(red: 0.06, green: 0.09, blue: 0.17))
+                                            .frame(width: 18, height: 18)
+                                            .background(markerColor, in: Circle())
+                                            .overlay {
+                                                Circle().stroke(Color.black.opacity(0.55), lineWidth: 1)
+                                            }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(Text(verbatim: "\(markerName), \(comment.body)"))
+                                    .position(x: x, y: 26)
+                                    .zIndex(4)
+                                }
+                            }
+                            if let comment = comments.first(where: {
+                                $0.id == selectedTimelineCommentID
+                            }),
+                               let time = comment.timeSeconds,
+                               time.isFinite,
+                               time >= 0,
+                               time <= duration {
+                                let authorName = comment.displayName?
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                                let markerName = authorName.flatMap {
+                                    $0.isEmpty ? nil : $0
+                                } ?? String(localized: "Unknown", locale: locale)
+                                let markerColor = commentColors[comment.id] ?? Color.accentColor
+                                let cardWidth = min(280, max(geometry.size.width - 16, 0))
+                                let x = min(
+                                    max(progress(time, duration) * geometry.size.width, 9),
+                                    max(geometry.size.width - 9, 9)
+                                )
+                                let left = min(
+                                    max(x - cardWidth / 2, 8),
+                                    max(geometry.size.width - cardWidth - 8, 8)
+                                )
+                                timelineCommentPopover(
+                                    comment: comment,
+                                    markerName: markerName,
+                                    markerColor: markerColor,
+                                    time: time,
+                                    number: timelineCommentNumbersByCreationTime[comment.id] ?? 1,
+                                    width: cardWidth
+                                )
+                                .offset(x: left, y: -80)
+                                .zIndex(5)
+                            }
+                        }
                     }
                 }
-                .frame(height: 12)
+                .frame(height: 36)
                 .task(id: isSeeking ? selectedTimelinePreviewCue : nil) {
                     guard isSeeking, let cue = selectedTimelinePreviewCue else {
                         scrubPreviewImage = nil
                         return
                     }
+
                     await loadScrubPreview(for: cue)
                 }
 
@@ -626,44 +946,27 @@ private struct FileLibraryMediaPlayer: View {
                             player.pause()
                             player.currentItem?.step(byCount: -1)
                         } label: {
-                            Image(systemName: "backward.frame")
-                                .font(.system(size: 14, weight: .medium))
-                                .frame(width: 28, height: 28)
+                            HStack(spacing: 1) {
+                                Image(systemName: "backward.frame")
+                                    .font(.system(size: 17, weight: .medium))
+                                Text(verbatim: "-1")
+                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            }
+                            .frame(width: 56, height: 32)
                         }
                         .accessibilityLabel(LocalizedStringKey("Previous frame"))
-
-                        Button {
-                            if player.timeControlStatus == .playing {
-                                player.pause()
-                            } else if isAtEnd {
-                                player.seek(to: .zero) { _ in player.play() }
-                            } else {
-                                player.play()
-                            }
-                        } label: {
-                            Image(
-                                systemName: player.timeControlStatus == .playing
-                                    ? "pause.fill"
-                                    : (isAtEnd ? "arrow.counterclockwise" : "play.fill")
-                            )
-                                .font(.system(size: 18, weight: .semibold))
-                                .frame(width: 28, height: 28)
-                        }
-                        .accessibilityLabel(
-                            LocalizedStringKey(
-                                player.timeControlStatus == .playing
-                                    ? "Pause"
-                                    : (isAtEnd ? "Replay" : "Play")
-                            )
-                        )
 
                         Button {
                             player.pause()
                             player.currentItem?.step(byCount: 1)
                         } label: {
-                            Image(systemName: "forward.frame")
-                                .font(.system(size: 14, weight: .medium))
-                                .frame(width: 28, height: 28)
+                            HStack(spacing: 1) {
+                                Image(systemName: "forward.frame")
+                                    .font(.system(size: 17, weight: .medium))
+                                Text(verbatim: "+1")
+                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            }
+                            .frame(width: 56, height: 32)
                         }
                         .accessibilityLabel(LocalizedStringKey("Next frame"))
                     }
@@ -703,20 +1006,9 @@ private struct FileLibraryMediaPlayer: View {
                             .accessibilityLabel(LocalizedStringKey("Video quality"))
                         }
 
-                        Button {
-                            isFullscreenPresented = !isFullscreen
-                        } label: {
-                            Image(
-                                systemName: isFullscreen
-                                    ? "xmark"
-                                    : "arrow.up.left.and.arrow.down.right"
-                            )
-                                .font(.system(size: 13, weight: .medium))
-                                .frame(width: 24, height: 28)
+                        if showsFullscreenButton {
+                            fullscreenToggleButton(isFullscreen: isFullscreen)
                         }
-                        .accessibilityLabel(
-                            LocalizedStringKey(isFullscreen ? "Close" : "Full screen")
-                        )
 
                         Menu {
                             Button("Standard") { timeFormat = "standard" }
@@ -739,16 +1031,92 @@ private struct FileLibraryMediaPlayer: View {
                         .frame(minWidth: 368)
                         .foregroundStyle(.white)
                         .buttonStyle(.plain)
-                        .frame(height: 28)
+                        .frame(height: 32)
                         .onAppear {
                             proxy.scrollTo("playerTransportControls", anchor: .center)
                         }
                     }
-                    .frame(height: 28)
+                    .frame(height: 32)
             }
-            .padding(.vertical, 2)
-            .background(isFullscreen ? Color.clear : Color.black)
+            .padding(.top, 2)
+            .background {
+                if isFullscreen || isOverlay {
+                    GeometryReader { geometry in
+                        Color.clear.overlay(alignment: .bottom) {
+                            Color.black.opacity(0.45)
+                                .frame(height: max(geometry.size.height - 8, 0))
+                        }
+                    }
+                } else {
+                    Color.black
+                }
             }
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    if !isPlaybackControlsInteracting {
+                        isPlaybackControlsInteracting = true
+                        showPlaybackControls()
+                    }
+                }
+                .onEnded { _ in
+                    isPlaybackControlsInteracting = false
+                    showPlaybackControls()
+                }
+        )
+    }
+
+    private func fullscreenToggleButton(isFullscreen: Bool) -> some View {
+        Button {
+            isFullscreenPresented = !isFullscreen
+        } label: {
+            Image(
+                systemName: isFullscreen
+                    ? "xmark"
+                    : "arrow.up.left.and.arrow.down.right"
+            )
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 28, height: 28)
+        }
+        .accessibilityLabel(LocalizedStringKey(isFullscreen ? "Close" : "Full screen"))
+    }
+
+    private func centerPlaybackButton(_ player: AVPlayer) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let isPlaying = player.timeControlStatus == .playing
+            let isAtEnd = playbackDuration(player) > 1 &&
+                playbackPosition(player) >= playbackDuration(player) - 0.05
+            Button {
+                if isPlaying {
+                    showPlaybackControls()
+                    player.pause()
+                } else {
+                    hidePlaybackControlsImmediately()
+                    if isAtEnd {
+                        player.seek(to: .zero) { _ in player.play() }
+                    } else {
+                        player.play()
+                    }
+                }
+            } label: {
+                Image(
+                    systemName: isPlaying
+                        ? "pause.fill"
+                        : (isAtEnd ? "arrow.counterclockwise" : "play.fill")
+                )
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 68, height: 68)
+                .background(Color.black.opacity(0.55), in: Circle())
+                .overlay {
+                    Circle().stroke(Color.white.opacity(0.35), lineWidth: 1)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                LocalizedStringKey(isPlaying ? "Pause" : (isAtEnd ? "Replay" : "Play"))
+            )
         }
     }
 
@@ -905,6 +1273,7 @@ private struct FileLibraryPlayerSurface: UIViewRepresentable {
 
     func updateUIView(_ view: FileLibraryPlayerLayerView, context: Context) {
         view.playerLayer.player = player
+        view.playerLayer.videoGravity = .resizeAspect
     }
 }
 
@@ -916,30 +1285,100 @@ private final class FileLibraryPlayerLayerView: UIView {
     }
 }
 
-private struct FileLibraryFullscreenMediaPlayer<Controls: View>: View {
+private func fileLibraryTimelineCommentInitials(_ name: String) -> String {
+    let parts = name.split(whereSeparator: \.isWhitespace)
+    guard let first = parts.first else { return "?" }
+    if parts.count == 1 {
+        return String(first.prefix(2)).uppercased()
+    }
+    guard let last = parts.last else { return "?" }
+    return "\(first.prefix(1))\(last.prefix(1))".uppercased()
+}
+
+private func fileLibraryCommentDate(_ value: String?) -> Date? {
+    guard let value else { return nil }
+    let fractionalFormatter = ISO8601DateFormatter()
+    fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return fractionalFormatter.date(from: value)
+        ?? ISO8601DateFormatter().date(from: value)
+}
+
+private func fileLibraryCommentAge(_ createdAt: String?) -> String? {
+    guard let date = fileLibraryCommentDate(createdAt) else { return nil }
+    let ageSeconds = max(0, Int(Date().timeIntervalSince(date)))
+    let units: [(seconds: Int, suffix: String)] = [
+        (31_536_000, "y"),
+        (2_592_000, "mo"),
+        (604_800, "w"),
+        (86_400, "d"),
+        (3_600, "h"),
+        (60, "m")
+    ]
+    guard let unit = units.first(where: { ageSeconds >= $0.seconds }) else {
+        return "now"
+    }
+    return "\(ageSeconds / unit.seconds)\(unit.suffix)"
+}
+
+private struct FileLibraryFullscreenMediaPlayer<Controls: View, CenterPlaybackButton: View>: View {
     let player: AVPlayer
+    let controlsVisible: Bool
+    let onDismiss: () -> Void
+    let onSurfaceTap: () -> Void
+    @ViewBuilder let centerPlaybackButton: () -> CenterPlaybackButton
     @ViewBuilder let controls: () -> Controls
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            FileLibraryPlayerSurface(player: player)
-                .ignoresSafeArea()
-            VStack(spacing: 0) {
-                Spacer()
-                controls()
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background {
-                        LinearGradient(
-                            colors: [.clear, .black.opacity(0.72)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+        GeometryReader { geometry in
+            let videoAspectRatio: CGFloat = 16.0 / 9.0
+            let videoWidth = min(
+                geometry.size.width,
+                geometry.size.height * videoAspectRatio
+            )
+            let videoHeight = videoWidth / videoAspectRatio
+            ZStack {
+                Color.black.ignoresSafeArea()
+                FileLibraryPlayerSurface(player: player)
+                    .frame(width: videoWidth, height: videoHeight)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onSurfaceTap)
+                if controlsVisible {
+                    centerPlaybackButton()
+                        .frame(width: videoWidth, height: videoHeight)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .transition(.opacity)
+                }
+                VStack(spacing: 0) {
+                    Spacer()
+                    controls()
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background {
+                            LinearGradient(
+                                colors: [.clear, .black.opacity(0.72)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
+                }
+                if controlsVisible {
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .medium))
+                            .frame(width: 28, height: 28)
+                            .foregroundStyle(.white)
                     }
+                    .padding(8)
+                    .background(Color.black.opacity(0.45), in: Circle())
+                    .frame(width: videoWidth, height: videoHeight, alignment: .topTrailing)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                }
             }
+            .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         }
+        .ignoresSafeArea()
         .preferredColorScheme(.dark)
     }
 }
