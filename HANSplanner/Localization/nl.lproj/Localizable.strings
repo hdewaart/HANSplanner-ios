@@ -674,3 +674,4 @@
 "%lld selected items" = "%lld geselecteerde items";
 "Delete selected items" = "Geselecteerde items verwijderen";
 "Selected items will be moved to Recently Deleted. You can restore them later." = "De geselecteerde items worden naar Onlangs verwijderd verplaatst. Je kunt ze later herstellen.";
+"Enter a valid timecode (HH:MM:SS:FF)." = "Voer een geldige tijdcode in (HH:MM:SS:FF).";

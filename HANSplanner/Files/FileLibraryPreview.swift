@@ -35,6 +35,40 @@ enum FileLibraryPreviewKind: Equatable {
     }
 }
 
+func fileLibraryVideoTimecode(_ seconds: Double) -> String {
+    let totalFrames = Int64((max(seconds.isFinite ? seconds : 0, 0) * 25).rounded())
+    let hours = totalFrames / (25 * 3600)
+    let minutes = totalFrames / (25 * 60) % 60
+    let remainingSeconds = totalFrames / 25 % 60
+    let frames = totalFrames % 25
+    return String(
+        format: "%02lld:%02lld:%02lld:%02lld",
+        hours,
+        minutes,
+        remainingSeconds,
+        frames
+    )
+}
+
+func fileLibraryVideoTimecodeSeconds(_ value: String) -> Double? {
+    let parts = value.split(separator: ":")
+    guard value.count <= 11, parts.count == 4 else { return nil }
+    let values = parts.compactMap { Int64($0) }
+    guard values.count == 4,
+          values.allSatisfy({ $0 >= 0 }),
+          values[1] <= 59,
+          values[2] <= 59,
+          values[3] < 25 else { return nil }
+    return Double(values[0] * 3600 + values[1] * 60 + values[2]) +
+        Double(values[3]) / 25
+}
+
+func stepFileLibraryVideoTimecode(_ value: String, frames: Int) -> String? {
+    guard let seconds = fileLibraryVideoTimecodeSeconds(value) else { return nil }
+    let totalFrames = max(Int64((seconds * 25).rounded()) + Int64(frames), 0)
+    return fileLibraryVideoTimecode(Double(totalFrames) / 25)
+}
+
 struct FileLibraryPreviewIconButton: View {
     let systemName: String?
     let label: LocalizedStringKey
@@ -151,6 +185,8 @@ struct FileLibraryPreviewCard: View {
     let error: String?
     var timelineComments: [PlannerMediaLibraryComment] = []
     var timelineCommentColors: [Int: Color] = [:]
+    @Binding var selectedCommentID: Int?
+    var onAddComment: (Double) -> Void = { _ in }
     var onImageTap: () -> Void = {}
 
     @Environment(\.locale) private var locale
@@ -193,7 +229,9 @@ struct FileLibraryPreviewCard: View {
             FileLibraryMediaPlayer(
                 request: mediaRequest,
                 comments: timelineComments,
-                commentColors: timelineCommentColors
+                commentColors: timelineCommentColors,
+                selectedTimelineCommentID: $selectedCommentID,
+                onAddComment: onAddComment
             )
                 .accessibilityIdentifier("fileLibrary.preview.ready")
         } else if let image {
@@ -235,6 +273,22 @@ struct FileLibraryPreviewCard: View {
     }
 }
 
+func fileLibraryCommentThreadTime(
+    _ comment: PlannerMediaLibraryComment,
+    comments: [PlannerMediaLibraryComment]
+) -> Double? {
+    var threadComment = comment
+    var visited = Set<Int>()
+    while threadComment.timeSeconds == nil,
+          let parentID = threadComment.parentID,
+          visited.insert(threadComment.id).inserted,
+          let parent = comments.first(where: { $0.id == parentID }) {
+        threadComment = parent
+    }
+    guard let time = threadComment.timeSeconds, time.isFinite, time >= 0 else { return nil }
+    return time
+}
+
 private struct FileLibraryCommentAnnotationOverlay: View {
     let player: AVPlayer
     let comments: [PlannerMediaLibraryComment]
@@ -248,21 +302,14 @@ private struct FileLibraryCommentAnnotationOverlay: View {
             Canvas { context, size in
                 guard !isPlaying, !isSeeking, currentTime.isFinite else { return }
                 let selectedComment = comments.first { $0.id == selectedCommentID }
-                let selectedTime = selectedComment.flatMap { comment -> Double? in
-                    var threadComment = comment
-                    var visited = Set<Int>()
-                    while threadComment.timeSeconds == nil,
-                          let parentID = threadComment.parentID,
-                          visited.insert(threadComment.id).inserted,
-                          let parent = comments.first(where: { $0.id == parentID }) {
-                        threadComment = parent
-                    }
-                    return threadComment.timeSeconds
+                let selectedTime = selectedComment.flatMap {
+                    fileLibraryCommentThreadTime($0, comments: comments)
                 }
+                let selectedCommentMatchesFrame = selectedTime.map {
+                    abs($0 - currentTime) <= 0.04
+                } ?? true
                 let matchingComments: [PlannerMediaLibraryComment]
-                if let selectedComment,
-                   let selectedTime,
-                   abs(selectedTime - currentTime) <= 0.04 {
+                if let selectedComment, selectedCommentMatchesFrame {
                     matchingComments = [selectedComment]
                 } else {
                     matchingComments = comments.filter { comment in
@@ -366,6 +413,8 @@ private struct FileLibraryMediaPlayer: View {
     let request: PlannerMediaLibraryPreviewRequest
     let comments: [PlannerMediaLibraryComment]
     let commentColors: [Int: Color]
+    @Binding var selectedTimelineCommentID: Int?
+    let onAddComment: (Double) -> Void
 
     @Environment(\.locale) private var locale
     @State private var player: AVPlayer?
@@ -378,7 +427,7 @@ private struct FileLibraryMediaPlayer: View {
     @State private var isSeeking = false
     @State private var isSurfaceScrub = false
     @State private var seekPosition = 0.0
-    @State private var selectedTimelineCommentID: Int?
+    @State private var isTimelineCommentPopoverDismissed = false
     @State private var scrubSeekThrottle = VideoScrubSeekThrottle()
     @State private var resumeAfterSeeking = false
     @State private var timelinePreviewTrack: [PlannerMediaLibraryTimelinePreviewCue] = []
@@ -394,34 +443,11 @@ private struct FileLibraryMediaPlayer: View {
     @State private var qualitySwitchTask: Task<Void, Never>?
     @State private var loopObserver: NSObjectProtocol?
 
-    private var timelineCommentNumbersByCreationTime: [Int: Int] {
-        Dictionary(
-            uniqueKeysWithValues: comments
-                .sorted {
-                    let firstDate = fileLibraryCommentDate($0.createdAt)
-                    let secondDate = fileLibraryCommentDate($1.createdAt)
-                    switch (firstDate, secondDate) {
-                    case let (first?, second?) where first != second:
-                        return first < second
-                    case (_?, nil):
-                        return true
-                    case (nil, _?):
-                        return false
-                    default:
-                        return $0.id < $1.id
-                    }
-                }
-                .enumerated()
-                .map { ($0.element.id, $0.offset + 1) }
-        )
-    }
-
     private func timelineCommentPopover(
         comment: PlannerMediaLibraryComment,
         markerName: String,
         markerColor: Color,
         time: Double,
-        number: Int,
         width: CGFloat
     ) -> some View {
         VStack(spacing: 0) {
@@ -437,24 +463,18 @@ private struct FileLibraryMediaPlayer: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if let age = fileLibraryCommentAge(comment.createdAt) {
-                        Text(verbatim: age)
-                            .font(.system(size: 10))
-                            .foregroundStyle(Color(red: 0.58, green: 0.64, blue: 0.72))
-                            .fixedSize()
-                    }
                     Spacer(minLength: 0)
-                    Text("#\(number)")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color(red: 0.58, green: 0.64, blue: 0.72))
-                    Image(systemName: comment.visibility == "internal" ? "person.2.fill" : "globe")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color(red: 0.58, green: 0.64, blue: 0.72))
-                        .accessibilityLabel(
-                            comment.visibility == "internal"
-                                ? LocalizedStringKey("Internal")
-                                : LocalizedStringKey("Public")
-                        )
+                    Button {
+                        isTimelineCommentPopoverDismissed = true
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.8))
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(LocalizedStringKey("Close"))
                 }
                 HStack(alignment: .top, spacing: 8) {
                     Text(verbatim: formattedPlaybackTime(time, format: timeFormat))
@@ -504,7 +524,7 @@ private struct FileLibraryMediaPlayer: View {
                     .frame(maxWidth: .infinity, minHeight: 140)
             } else if let player {
                 GeometryReader { geometry in
-                    let controlsHeight: CGFloat = 70
+                    let controlsHeight: CGFloat = 78
                     let isLandscape = geometry.size.width > geometry.size.height
                     let availableVideoHeight = max(
                         geometry.size.height - (isLandscape ? 0 : controlsHeight),
@@ -612,8 +632,12 @@ private struct FileLibraryMediaPlayer: View {
             }
         }
         .task(id: request.url) {
-            selectedTimelineCommentID = nil
             await preparePlayer()
+            seekToSelectedComment()
+        }
+        .onChange(of: selectedTimelineCommentID) { _, _ in
+            isTimelineCommentPopoverDismissed = false
+            seekToSelectedComment()
         }
         .task(id: request.timelinePreviewURL) {
             await loadTimelinePreviewTrack()
@@ -708,6 +732,28 @@ private struct FileLibraryMediaPlayer: View {
                 player.play()
             }
         }
+    }
+
+    private func addComment(at seconds: Double) {
+        guard isFullscreenPresented else {
+            onAddComment(seconds)
+            return
+        }
+        isFullscreenPresented = false
+        Task { @MainActor in
+            await Task.yield()
+            onAddComment(seconds)
+        }
+    }
+
+    private func seekToSelectedComment() {
+        guard let player,
+              let comment = comments.first(where: { $0.id == selectedTimelineCommentID }),
+              let time = fileLibraryCommentThreadTime(comment, comments: comments) else {
+            return
+        }
+        player.pause()
+        player.seek(to: CMTime(seconds: time, preferredTimescale: 600))
     }
 
     private func beginScrubbing(_ player: AVPlayer, from position: Double, fromSurface: Bool) {
@@ -932,6 +978,7 @@ private struct FileLibraryMediaPlayer: View {
                                         .position(x: x, y: 12)
                                         .zIndex(3)
                                     Button {
+                                        isTimelineCommentPopoverDismissed = false
                                         selectedTimelineCommentID = selectedTimelineCommentID == comment.id
                                             ? nil
                                             : comment.id
@@ -957,7 +1004,10 @@ private struct FileLibraryMediaPlayer: View {
                             if let comment = comments.first(where: {
                                 $0.id == selectedTimelineCommentID
                             }),
-                               let time = comment.timeSeconds,
+                               let time = fileLibraryCommentThreadTime(
+                                   comment,
+                                   comments: comments
+                               ),
                                time.isFinite,
                                time >= 0,
                                time <= duration {
@@ -981,7 +1031,6 @@ private struct FileLibraryMediaPlayer: View {
                                     markerName: markerName,
                                     markerColor: markerColor,
                                     time: time,
-                                    number: timelineCommentNumbersByCreationTime[comment.id] ?? 1,
                                     width: cardWidth
                                 )
                                 .offset(x: left, y: -80)
@@ -1081,15 +1130,36 @@ private struct FileLibraryMediaPlayer: View {
                     HStack(spacing: 0) {
                         Button {
                             player.pause()
+                            addComment(at: isSeeking ? seekPosition : playbackPosition(player))
+                        } label: {
+                            ZStack(alignment: .bottomTrailing) {
+                                Image(systemName: "bubble.left")
+                                    .font(.system(size: 18, weight: .regular))
+                                    .foregroundStyle(.white)
+                                Image(systemName: "plus")
+                                    .font(.system(size: 7, weight: .bold))
+                                    .foregroundStyle(.black)
+                                    .frame(width: 10, height: 10)
+                                    .background(.white, in: Circle())
+                                    .offset(x: 2, y: 1)
+                            }
+                                .frame(width: 32, height: 32)
+                        }
+                        .accessibilityLabel(LocalizedStringKey("Add comment"))
+
+                        Button {
+                            player.pause()
                             player.currentItem?.step(byCount: -1)
                         } label: {
                             HStack(spacing: 1) {
-                                Image(systemName: "backward.frame")
-                                    .font(.system(size: 17, weight: .medium))
                                 Text(verbatim: "-1")
-                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.65))
+                                Image(systemName: "backward.frame")
+                                    .font(.system(size: 20, weight: .medium))
                             }
-                            .frame(width: 56, height: 32)
+                            .padding(.horizontal, 1)
+                            .frame(width: 48, height: 40, alignment: .trailing)
                         }
                         .accessibilityLabel(LocalizedStringKey("Previous frame"))
 
@@ -1099,11 +1169,13 @@ private struct FileLibraryMediaPlayer: View {
                         } label: {
                             HStack(spacing: 1) {
                                 Image(systemName: "forward.frame")
-                                    .font(.system(size: 17, weight: .medium))
+                                    .font(.system(size: 20, weight: .medium))
                                 Text(verbatim: "+1")
-                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.white.opacity(0.65))
                             }
-                            .frame(width: 56, height: 32)
+                            .padding(.horizontal, 1)
+                            .frame(width: 48, height: 40, alignment: .leading)
                         }
                         .accessibilityLabel(LocalizedStringKey("Next frame"))
                     }
@@ -1148,32 +1220,58 @@ private struct FileLibraryMediaPlayer: View {
                         }
 
                         Menu {
-                            Button("Standard") { timeFormat = "standard" }
-                            Button("Frames") { timeFormat = "frames" }
-                            Button("Timecode") { timeFormat = "timecode" }
+                            Button {
+                                timeFormat = "standard"
+                            } label: {
+                                if timeFormat == "standard" {
+                                    Label("Standard", systemImage: "checkmark")
+                                } else {
+                                    Text("Standard")
+                                }
+                            }
+                            Button {
+                                timeFormat = "frames"
+                            } label: {
+                                if timeFormat == "frames" {
+                                    Label("Frames", systemImage: "checkmark")
+                                } else {
+                                    Text("Frames")
+                                }
+                            }
+                            Button {
+                                timeFormat = "timecode"
+                            } label: {
+                                if timeFormat == "timecode" {
+                                    Label("Timecode", systemImage: "checkmark")
+                                } else {
+                                    Text("Timecode")
+                                }
+                            }
                         } label: {
                             Text(
-                                "\(formattedPlaybackTime(position, format: timeFormat)) / \(formattedPlaybackTime(duration, format: timeFormat))"
+                                timeFormat == "timecode"
+                                    ? formattedPlaybackTime(position, format: timeFormat)
+                                    : "\(formattedPlaybackTime(position, format: timeFormat)) / \(formattedPlaybackTime(duration, format: timeFormat))"
                             )
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.white.opacity(0.85))
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
-                            .frame(minWidth: 74)
+                            .frame(width: timeFormat == "timecode" ? 96 : 74)
                         }
                         .accessibilityLabel(LocalizedStringKey("Time format"))
                     }
-                    .frame(width: 142, alignment: .trailing)
+                    .frame(width: timeFormat == "timecode" ? 168 : 142, alignment: .trailing)
                         }
                         .frame(minWidth: 368)
                         .foregroundStyle(.white)
                         .buttonStyle(.plain)
-                        .frame(height: 32)
+                        .frame(height: 40)
                         .onAppear {
                             proxy.scrollTo("playerTransportControls", anchor: .center)
                         }
                     }
-                    .frame(height: 32)
+                    .frame(height: 40)
             }
             .padding(.top, 2)
             .background {
@@ -1430,31 +1528,6 @@ private func fileLibraryTimelineCommentInitials(_ name: String) -> String {
     }
     guard let last = parts.last else { return "?" }
     return "\(first.prefix(1))\(last.prefix(1))".uppercased()
-}
-
-private func fileLibraryCommentDate(_ value: String?) -> Date? {
-    guard let value else { return nil }
-    let fractionalFormatter = ISO8601DateFormatter()
-    fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return fractionalFormatter.date(from: value)
-        ?? ISO8601DateFormatter().date(from: value)
-}
-
-private func fileLibraryCommentAge(_ createdAt: String?) -> String? {
-    guard let date = fileLibraryCommentDate(createdAt) else { return nil }
-    let ageSeconds = max(0, Int(Date().timeIntervalSince(date)))
-    let units: [(seconds: Int, suffix: String)] = [
-        (31_536_000, "y"),
-        (2_592_000, "mo"),
-        (604_800, "w"),
-        (86_400, "d"),
-        (3_600, "h"),
-        (60, "m")
-    ]
-    guard let unit = units.first(where: { ageSeconds >= $0.seconds }) else {
-        return "now"
-    }
-    return "\(ageSeconds / unit.seconds)\(unit.suffix)"
 }
 
 private struct FileLibraryFullscreenMediaPlayer<Controls: View, CenterPlaybackButton: View>: View {

@@ -182,11 +182,13 @@ struct FileLibraryDetailsView: View {
     @State private var isSavingDetails = false
     @State private var isDeletingEditedFile = false
     @State private var comments: [PlannerMediaLibraryComment] = []
+    @State private var selectedPreviewCommentID: Int?
     @State private var commentSearch = ""
     @State private var commentSortOrder = CommentSortOrder.timecode
     @State private var isLoadingComments = true
     @State private var commentsError: String?
     @State private var commentDraft = ""
+    @State private var commentTimecodeDraft: String?
     @FocusState private var isCommentInputFocused: Bool
     @FocusState private var isEditingCommentFocused: Bool
     @State private var isCommentKeyboardVisible = false
@@ -487,6 +489,9 @@ struct FileLibraryDetailsView: View {
             guard commentsRefreshItemIDs.contains(itemID) else { return }
             Task { await refreshCommentsFromRealtime() }
         }
+        .onChange(of: itemID) { _, _ in
+            selectedPreviewCommentID = nil
+        }
         .onChange(of: activeDetailsPage) { _, _ in
             updateHeaderTitle()
         }
@@ -561,6 +566,14 @@ struct FileLibraryDetailsView: View {
             error: previewError,
             timelineComments: comments,
             timelineCommentColors: timelineCommentColorsByID,
+            selectedCommentID: $selectedPreviewCommentID,
+            onAddComment: { seconds in
+                replyToComment = nil
+                commentDraft = ""
+                commentTimecodeDraft = fileLibraryVideoTimecode(seconds)
+                commentActionError = nil
+                isAddCommentPresented = true
+            },
             onImageTap: { isFullscreenImagePresented = true }
         )
         .padding(.horizontal, FileLibraryPreviewKind.resolve(for: file) == .media ? 0 : 16)
@@ -634,6 +647,49 @@ struct FileLibraryDetailsView: View {
                             }
                         }
                 }
+                if let commentTimecodeDraft {
+                    Section("Timecode") {
+                        HStack(spacing: 8) {
+                            Button {
+                                self.commentTimecodeDraft = stepFileLibraryVideoTimecode(
+                                    commentTimecodeDraft,
+                                    frames: -1
+                                ) ?? commentTimecodeDraft
+                            } label: {
+                                Image(systemName: "backward.frame")
+                            }
+                            .accessibilityLabel("Previous frame")
+                            .disabled(isSavingComment)
+                            TextField(
+                                "Timecode",
+                                text: Binding(
+                                    get: { self.commentTimecodeDraft ?? "" },
+                                    set: { self.commentTimecodeDraft = String($0.prefix(11)) }
+                                )
+                            )
+                            .font(.system(.body, design: .monospaced))
+                            .keyboardType(.numbersAndPunctuation)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .disabled(isSavingComment)
+                            Button {
+                                self.commentTimecodeDraft = stepFileLibraryVideoTimecode(
+                                    commentTimecodeDraft,
+                                    frames: 1
+                                ) ?? commentTimecodeDraft
+                            } label: {
+                                Image(systemName: "forward.frame")
+                            }
+                            .accessibilityLabel("Next frame")
+                            .disabled(isSavingComment)
+                        }
+                        if fileLibraryVideoTimecodeSeconds(commentTimecodeDraft) == nil {
+                            Text("Enter a valid timecode (HH:MM:SS:FF).")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
                 if replyToComment != nil {
                     Section {
                         Label("Replying", systemImage: "arrowshape.turn.up.left")
@@ -661,6 +717,7 @@ struct FileLibraryDetailsView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
                         isAddCommentPresented = false
+                        commentTimecodeDraft = nil
                     }
                     .disabled(isSavingComment)
                 }
@@ -671,6 +728,8 @@ struct FileLibraryDetailsView: View {
                     .disabled(
                         isSavingComment
                             || commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || (commentTimecodeDraft != nil &&
+                                fileLibraryVideoTimecodeSeconds(commentTimecodeDraft ?? "") == nil)
                     )
                 }
             }
@@ -830,6 +889,8 @@ struct FileLibraryDetailsView: View {
                     .accessibilityIdentifier("fileLibrary.comments.sort")
                     Button {
                         commentActionError = nil
+                        replyToComment = nil
+                        commentTimecodeDraft = nil
                         isAddCommentPresented = true
                     } label: {
                         PlannerAddIcon()
@@ -1278,10 +1339,20 @@ struct FileLibraryDetailsView: View {
                         .font(.body)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            selectedPreviewCommentID = comment.id
+                        }
+                        .onTapGesture(count: 2) {
+                            selectedPreviewCommentID = comment.id
+                            dismissDetailsPage()
+                        }
+                        .accessibilityAddTraits(.isButton)
                 }
                 HStack(alignment: .center, spacing: 10) {
                     Button {
                         replyToComment = comment
+                        commentTimecodeDraft = nil
                         commentActionError = nil
                         isAddCommentPresented = true
                     } label: {
@@ -1365,10 +1436,12 @@ struct FileLibraryDetailsView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(
-                    depth == 0
-                        ? PlannerPalette.outline(for: colorScheme)
-                        : PlannerPalette.primary.opacity(0.6),
-                    lineWidth: 1
+                    selectedPreviewCommentID == comment.id
+                        ? PlannerPalette.mediaLibrarySelectionAccent
+                        : depth == 0
+                            ? PlannerPalette.outline(for: colorScheme)
+                            : PlannerPalette.primary.opacity(0.6),
+                    lineWidth: selectedPreviewCommentID == comment.id ? 2 : 1
                 )
         }
         .padding(.leading, CGFloat(depth) * 14)
@@ -1480,6 +1553,14 @@ struct FileLibraryDetailsView: View {
         }
         let body = commentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, !isSavingComment else { return }
+        let timeSeconds = commentTimecodeDraft.flatMap(fileLibraryVideoTimecodeSeconds)
+        guard commentTimecodeDraft == nil || timeSeconds != nil else {
+            commentActionError = String(
+                localized: "Enter a valid timecode (HH:MM:SS:FF).",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
         isSavingComment = true
         commentActionError = nil
         defer { isSavingComment = false }
@@ -1490,9 +1571,11 @@ struct FileLibraryDetailsView: View {
                 itemID: itemID,
                 body: body,
                 visibility: replyToComment?.visibility ?? commentVisibility,
-                parentID: replyToComment?.id
+                parentID: replyToComment?.id,
+                timeSeconds: replyToComment == nil ? timeSeconds : nil
             )
             commentDraft = ""
+            commentTimecodeDraft = nil
             replyToComment = nil
             isAddCommentPresented = false
             onUpdated()

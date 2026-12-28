@@ -674,3 +674,4 @@
 "%lld selected items" = "%lld elementos seleccionados";
 "Delete selected items" = "Eliminar elementos seleccionados";
 "Selected items will be moved to Recently Deleted. You can restore them later." = "Los elementos seleccionados se moverán a Eliminados recientemente. Podrás restaurarlos más tarde.";
+"Enter a valid timecode (HH:MM:SS:FF)." = "Introduce un código de tiempo válido (HH:MM:SS:FF).";

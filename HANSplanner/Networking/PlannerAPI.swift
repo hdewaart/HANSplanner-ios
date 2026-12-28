@@ -1863,7 +1863,8 @@ struct PlannerAPI {
         itemID: Int,
         body: String,
         visibility: String,
-        parentID: Int?
+        parentID: Int?,
+        timeSeconds: Double? = nil
     ) async throws -> PlannerMediaLibraryComment {
         var request = try authenticatedMediaLibraryRequest(
             path: "api/v1/media-library/\(itemID)/comments",
@@ -1878,6 +1879,8 @@ struct PlannerAPI {
         ]
         if let parentID {
             payload["parent_id"] = parentID
+        } else if let timeSeconds {
+            payload["time_seconds"] = timeSeconds
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         let envelope: PlannerMediaLibraryCommentEnvelope = try await perform(request)

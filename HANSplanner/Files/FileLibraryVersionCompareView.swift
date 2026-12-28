@@ -201,7 +201,8 @@ struct FileLibraryVersionCompareView: View {
                 document: state.document,
                 mediaRequest: state.mediaRequest,
                 isLoading: state.isLoading,
-                error: state.error
+                error: state.error,
+                selectedCommentID: .constant(nil)
             )
             .frame(minHeight: 240, maxHeight: 330)
         }

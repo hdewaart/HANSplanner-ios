@@ -2,6 +2,57 @@ import XCTest
 @testable import HANSplanner
 
 final class PlannerMediaLibraryTests: XCTestCase {
+    func testVideoCommentTimecodeRoundTripsAndStepsByFrame() {
+        XCTAssertEqual(fileLibraryVideoTimecode(62.48), "00:01:02:12")
+        XCTAssertEqual(
+            fileLibraryVideoTimecodeSeconds("00:01:02:12") ?? -1,
+            62.48,
+            accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            stepFileLibraryVideoTimecode("00:01:02:12", frames: -1),
+            "00:01:02:11"
+        )
+        XCTAssertNil(fileLibraryVideoTimecodeSeconds("00:00:00:25"))
+        XCTAssertNil(fileLibraryVideoTimecodeSeconds("01:75:00:00"))
+    }
+
+    func testReplyUsesParentVideoTimeWhenSelected() throws {
+        let json = """
+        [
+          {
+            "id": 1,
+            "parent_id": null,
+            "body": "Root",
+            "visibility": "public",
+            "time_seconds": 2.5,
+            "is_completed": false,
+            "is_edited": false,
+            "can_edit": false,
+            "can_delete": false
+          },
+          {
+            "id": 2,
+            "parent_id": 1,
+            "body": "Reply",
+            "visibility": "public",
+            "time_seconds": null,
+            "is_completed": false,
+            "is_edited": false,
+            "can_edit": false,
+            "can_delete": false
+          }
+        ]
+        """.data(using: .utf8)!
+        let comments = try JSONDecoder().decode([PlannerMediaLibraryComment].self, from: json)
+
+        XCTAssertEqual(
+            fileLibraryCommentThreadTime(comments[1], comments: comments) ?? -1,
+            2.5,
+            accuracy: 0.0001
+        )
+    }
+
     func testDecodesMediaLibraryPageAndFolderNavigation() throws {
         let json = """
         {
