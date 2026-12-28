@@ -1262,6 +1262,16 @@ struct FileLibraryDetailsView: View {
                         proxy.scrollTo(firstComment.id, anchor: .top)
                     }
                 }
+                .onAppear {
+                    scrollToSelectedComment(using: proxy)
+                }
+                .onChange(of: activeDetailsPage) { _, page in
+                    guard page == .comments else { return }
+                    scrollToSelectedComment(using: proxy)
+                }
+                .onChange(of: comments.map(\.id)) { _, _ in
+                    scrollToSelectedComment(using: proxy)
+                }
             }
 
             if let commentActionError {
@@ -1277,6 +1287,17 @@ struct FileLibraryDetailsView: View {
                 ? "fileLibrary.comments.loading"
                 : "fileLibrary.comments.loaded"
         )
+    }
+
+    private func scrollToSelectedComment(using proxy: ScrollViewProxy) {
+        guard activeDetailsPage == .comments,
+              let selectedPreviewCommentID,
+              filteredComments.contains(where: { $0.id == selectedPreviewCommentID }) else {
+            return
+        }
+        withAnimation {
+            proxy.scrollTo(selectedPreviewCommentID, anchor: .center)
+        }
     }
 
     private func commentRow(_ comment: PlannerMediaLibraryComment, depth: Int) -> some View {
@@ -1473,7 +1494,7 @@ struct FileLibraryDetailsView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(
                     selectedPreviewCommentID == comment.id
-                        ? PlannerPalette.mediaLibrarySelectionAccent
+                        ? PlannerPalette.mediaLibraryCommentSelectionAccent(for: colorScheme)
                         : depth == 0
                             ? PlannerPalette.outline(for: colorScheme)
                             : PlannerPalette.primary.opacity(0.6),

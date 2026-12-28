@@ -105,6 +105,9 @@ enum PlannerPalette {
     static let mediaLibraryCountPillFill = color(hex: 0xF59E0B).opacity(0.8)
     static let mediaLibraryDurationPillFill = Color.black.opacity(0.55)
 
+    static func mediaLibraryCommentSelectionAccent(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? color(hex: 0xFCD34D) : color(hex: 0xFBBF24)
+    }
     static let mediaLibrarySelectionAccent = color(hex: 0xF59E0B)
     static let mediaLibrarySelectionCardFill = color(hex: 0xFCD34D).opacity(0.24)
     static let mediaLibrarySelectionThumbnailOverlay = color(hex: 0x2563EB).opacity(0.1)
