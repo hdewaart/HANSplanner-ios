@@ -293,6 +293,32 @@ func fileLibraryCommentThreadTime(
     return time
 }
 
+private func fileLibraryTimelineNavigationComments(
+    _ comments: [PlannerMediaLibraryComment],
+    duration: Double
+) -> [PlannerMediaLibraryComment] {
+    comments.enumerated()
+        .compactMap { entry -> (
+            comment: PlannerMediaLibraryComment,
+            time: Double,
+            order: Int
+        )? in
+            guard let time = fileLibraryCommentThreadTime(
+                entry.element,
+                comments: comments
+            ), time <= duration else {
+                return nil
+            }
+            return (entry.element, time, entry.offset)
+        }
+        .sorted { first, second in
+            first.time == second.time
+                ? first.order < second.order
+                : first.time < second.time
+        }
+        .map { $0.comment }
+}
+
 private struct FileLibraryCommentAnnotationOverlay: View {
     let player: AVPlayer
     let comments: [PlannerMediaLibraryComment]
@@ -934,16 +960,15 @@ private struct FileLibraryMediaPlayer: View {
         markerName: String,
         markerColor: Color,
         time: Double,
-        width: CGFloat
+        width: CGFloat,
+        pointerOffset: CGFloat,
+        previousComment: PlannerMediaLibraryComment?,
+        nextComment: PlannerMediaLibraryComment?,
+        onSelectComment: (PlannerMediaLibraryComment) -> Void
     ) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Text(verbatim: fileLibraryTimelineCommentInitials(markerName))
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Color(red: 0.06, green: 0.09, blue: 0.17))
-                        .frame(width: 24, height: 24)
-                        .background(markerColor, in: Circle())
                     Text(verbatim: markerName)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
@@ -962,6 +987,10 @@ private struct FileLibraryMediaPlayer: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(LocalizedStringKey("Close"))
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 12)
+                .padding(.vertical, 6)
+                .background(Color(red: 0.16, green: 0.21, blue: 0.28))
                 HStack(alignment: .top, spacing: 8) {
                     Text(verbatim: formattedPlaybackTime(time, format: timeFormat))
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -969,15 +998,59 @@ private struct FileLibraryMediaPlayer: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(markerColor, in: RoundedRectangle(cornerRadius: 3))
-                    Text(verbatim: comment.body)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color(red: 0.95, green: 0.96, blue: 0.98))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                    ScrollView(.vertical) {
+                        Text(verbatim: comment.body)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color(red: 0.95, green: 0.96, blue: 0.98))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 120, alignment: .top)
+                    .scrollIndicators(.visible)
                 }
+                .padding(.horizontal, 12)
+                HStack(spacing: 4) {
+                    Button {
+                        if let previousComment {
+                            onSelectComment(previousComment)
+                        }
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(
+                                previousComment.map { _ in Color.white }
+                                    ?? Color.white.opacity(0.35)
+                            )
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(previousComment.map { _ in false } ?? true)
+                    .accessibilityLabel(Text("Previous comment"))
+
+                    Spacer(minLength: 0)
+
+                    Button {
+                        if let nextComment {
+                            onSelectComment(nextComment)
+                        }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(
+                                nextComment.map { _ in Color.white }
+                                    ?? Color.white.opacity(0.35)
+                            )
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(nextComment.map { _ in false } ?? true)
+                    .accessibilityLabel(Text("Next comment"))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+                .background(Color(red: 0.16, green: 0.21, blue: 0.28))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
             .frame(width: width, alignment: .leading)
             .background(Color(red: 0.12, green: 0.16, blue: 0.22))
             .overlay {
@@ -990,10 +1063,10 @@ private struct FileLibraryMediaPlayer: View {
                 .fill(Color(red: 0.12, green: 0.16, blue: 0.22))
                 .frame(width: 8, height: 8)
                 .rotationEffect(.degrees(45))
-                .offset(y: -4)
+                .offset(x: pointerOffset - width / 2, y: -4)
         }
         .frame(width: width)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     var body: some View {
@@ -1521,14 +1594,41 @@ private struct FileLibraryMediaPlayer: View {
                                     max(x - cardWidth / 2, 8),
                                     max(geometry.size.width - cardWidth - 8, 8)
                                 )
+                                let pointerOffset = min(
+                                    max(x - left, 8),
+                                    max(cardWidth - 8, 8)
+                                )
+                                let navigableTimelineComments =
+                                    fileLibraryTimelineNavigationComments(
+                                        comments,
+                                        duration: duration
+                                    )
+                                let selectedCommentIndex = navigableTimelineComments.firstIndex {
+                                    $0.id == comment.id
+                                }
+                                let previousTimelineComment = selectedCommentIndex.flatMap { index in
+                                    index > 0 ? navigableTimelineComments[index - 1] : nil
+                                }
+                                let nextTimelineComment = selectedCommentIndex.flatMap { index in
+                                    index + 1 < navigableTimelineComments.count
+                                        ? navigableTimelineComments[index + 1]
+                                        : nil
+                                }
                                 timelineCommentPopover(
                                     comment: comment,
                                     markerName: markerName,
                                     markerColor: markerColor,
                                     time: time,
-                                    width: cardWidth
+                                    width: cardWidth,
+                                    pointerOffset: pointerOffset,
+                                    previousComment: previousTimelineComment,
+                                    nextComment: nextTimelineComment,
+                                    onSelectComment: { selectedTimelineCommentID = $0.id }
                                 )
-                                .offset(x: left, y: -80)
+                                .alignmentGuide(.top) { dimensions in
+                                    dimensions.height - 26
+                                }
+                                .offset(x: left)
                                 .zIndex(5)
                             }
                         }

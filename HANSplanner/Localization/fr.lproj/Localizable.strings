@@ -235,6 +235,7 @@
 "Search by booking number or details" = "Rechercher par numéro ou détails de réservation";
 "Search by project number or details" = "Rechercher par numéro ou détails du projet";
 "Search events" = "Rechercher des événements";
+"Previous" = "Précédent";
 "Next" = "Suivant";
 "Search projects" = "Rechercher des projets";
 "Select at least one resource." = "Sélectionnez au moins une ressource.";
@@ -656,6 +657,8 @@
 "Loop playback" = "Répéter la lecture";
 "Previous frame" = "Image précédente";
 "Next frame" = "Image suivante";
+"Previous comment" = "Commentaire précédent";
+"Next comment" = "Commentaire suivant";
 "Volume" = "Volume";
 "Mute" = "Couper le son";
 "Unmute" = "Activer le son";

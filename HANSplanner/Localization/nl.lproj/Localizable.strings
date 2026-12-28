@@ -235,6 +235,7 @@
 "Search by booking number or details" = "Zoeken op boekingsnummer of gegevens";
 "Search by project number or details" = "Zoeken op projectnummer of gegevens";
 "Search events" = "Afspraken zoeken";
+"Previous" = "Vorige";
 "Next" = "Volgende";
 "Search projects" = "Projecten zoeken";
 "Select at least one resource." = "Selecteer ten minste één resource.";
@@ -656,6 +657,8 @@
 "Loop playback" = "Afspelen herhalen";
 "Previous frame" = "Vorig frame";
 "Next frame" = "Volgend frame";
+"Previous comment" = "Vorige opmerking";
+"Next comment" = "Volgende opmerking";
 "Volume" = "Volume";
 "Mute" = "Dempen";
 "Unmute" = "Geluid aanzetten";
