@@ -2422,41 +2422,69 @@ struct FileLibraryView: View {
     }
 
     private var fileSelectionBar: some View {
-        HStack(spacing: 4) {
-            Button {
-                clearItemSelection()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.headline)
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    clearItemSelection()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                        .background(.secondary.opacity(0.12), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear selection")
+                Text(verbatim: String(
+                    localized: "\(selectionCount) selected",
+                    locale: PlannerApplicationLanguage.currentLocale
+                ))
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .foregroundStyle(PlannerPalette.primary)
+                .background(PlannerPalette.primary.opacity(0.12), in: Capsule())
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Clear selection")
-            Text(verbatim: String(
-                localized: "\(selectionCount) selected",
-                locale: PlannerApplicationLanguage.currentLocale
-            ))
-            .font(.subheadline.weight(.semibold))
-            .lineLimit(1)
-            Spacer(minLength: 4)
-            Button("Move") {
-                presentBulkTransfer(isCopy: false)
+            HStack(spacing: 8) {
+                Button {
+                    presentBulkTransfer(isCopy: false)
+                } label: {
+                    Label("Move", systemImage: "folder")
+                        .frame(maxWidth: .infinity)
+                }
+                .tint(PlannerPalette.primary)
+                .buttonStyle(.bordered)
+                .disabled(!isSelectingItems || isDeletingItems)
+                Button {
+                    presentBulkTransfer(isCopy: true)
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                        .frame(maxWidth: .infinity)
+                }
+                .tint(PlannerPalette.primary)
+                .buttonStyle(.bordered)
+                .disabled(!isSelectingItems || isDeletingItems)
+                Button(role: .destructive) {
+                    isBulkDeleteConfirmationPresented = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!isSelectingItems || isDeletingItems)
             }
-            .disabled(!isSelectingItems || isDeletingItems)
-            Button("Copy") {
-                presentBulkTransfer(isCopy: true)
-            }
-            .disabled(!isSelectingItems || isDeletingItems)
-            Button("Delete", role: .destructive) {
-                isBulkDeleteConfirmationPresented = true
-            }
-            .disabled(!isSelectingItems || isDeletingItems)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
-        .background(PlannerPalette.cardFill(for: colorScheme))
+        .background(PlannerPalette.surface(for: colorScheme), in: RoundedRectangle(cornerRadius: 18))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(.primary.opacity(0.08), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
     }
 
     private func toggleItemSelection(_ itemID: Int) {
