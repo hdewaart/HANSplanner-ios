@@ -1003,7 +1003,7 @@ private struct FileLibraryMediaPlayer: View {
         pointerOffset: CGFloat,
         previousComment: PlannerMediaLibraryComment?,
         nextComment: PlannerMediaLibraryComment?,
-        onEditAnnotation: () -> Void,
+        onEditAnnotation: @escaping () -> Void,
         onSelectComment: (PlannerMediaLibraryComment) -> Void
     ) -> some View {
         VStack(spacing: 0) {
@@ -1420,8 +1420,8 @@ private struct FileLibraryMediaPlayer: View {
         let duration = playbackDuration(player)
         guard duration > 0 else { return }
         seekPosition = progress * duration
-        if scrubSeekThrottle.shouldSeek(minimumInterval: 0.3) {
-            player.scrubSeek(to: seekPosition, tolerance: 0.5)
+        if scrubSeekThrottle.shouldSeek(minimumInterval: 0.1) {
+            player.scrubSeek(to: seekPosition)
         }
     }
 
