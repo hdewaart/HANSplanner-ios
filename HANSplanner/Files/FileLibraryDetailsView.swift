@@ -190,6 +190,7 @@ struct FileLibraryDetailsView: View {
     @State private var commentDraft = ""
     @State private var commentTimecodeDraft: String?
     @State private var commentDraftAnnotations: [PlannerMediaLibraryCommentAnnotation] = []
+    @State private var annotationDraftRequestToOpen: FileLibraryNewAnnotationRequest?
     @FocusState private var isCommentInputFocused: Bool
     @FocusState private var isEditingCommentFocused: Bool
     @State private var isCommentKeyboardVisible = false
@@ -367,6 +368,15 @@ struct FileLibraryDetailsView: View {
                 comment.id,
                 commentAuthorColors[commentAuthorKey(comment)] ?? Color.accentColor
             )
+        })
+    }
+
+    private var commentNumbersByCreationTime: [Int: Int] {
+        let creationOrderedComments = comments.sorted {
+            compareCommentCreationTime($0, $1) == .orderedAscending
+        }
+        return Dictionary(uniqueKeysWithValues: creationOrderedComments.enumerated().map {
+            ($0.element.id, $0.offset + 1)
         })
     }
 
@@ -576,14 +586,6 @@ struct FileLibraryDetailsView: View {
                 commentActionError = nil
                 isAddCommentPresented = true
             },
-            onAddCommentWithAnnotations: { seconds, annotations in
-                replyToComment = nil
-                commentDraft = ""
-                commentDraftAnnotations = annotations
-                commentTimecodeDraft = fileLibraryVideoTimecode(seconds)
-                commentActionError = nil
-                isAddCommentPresented = true
-            },
             onUpdateCommentAnnotation: { commentID, annotations in
                 guard let companyID else {
                     throw PlannerAPIError.requestFailed("Choose an active company to update annotations.")
@@ -598,6 +600,21 @@ struct FileLibraryDetailsView: View {
                 if let index = comments.firstIndex(where: { $0.id == commentID }) {
                     comments[index] = updatedComment
                 }
+            },
+            annotationDraftRequest: annotationDraftRequestToOpen,
+            onAnnotationDraftRequestConsumed: { requestID in
+                if annotationDraftRequestToOpen?.id == requestID {
+                    annotationDraftRequestToOpen = nil
+                }
+            },
+            onAnnotationDraftSaved: { seconds, annotations in
+                commentDraftAnnotations = annotations
+                commentTimecodeDraft = fileLibraryVideoTimecode(seconds)
+                isAddCommentPresented = true
+            },
+            onAnnotationDraftCancelled: { seconds in
+                commentTimecodeDraft = fileLibraryVideoTimecode(seconds)
+                isAddCommentPresented = true
             },
             onImageTap: { isFullscreenImagePresented = true }
         )
@@ -692,6 +709,8 @@ struct FileLibraryDetailsView: View {
                                     set: { self.commentTimecodeDraft = String($0.prefix(11)) }
                                 )
                             )
+                            .frame(minWidth: 125)
+                            .layoutPriority(1)
                             .font(.system(.body, design: .monospaced))
                             .keyboardType(.numbersAndPunctuation)
                             .textInputAutocapitalization(.never)
@@ -707,6 +726,28 @@ struct FileLibraryDetailsView: View {
                             }
                             .accessibilityLabel("Next frame")
                             .disabled(isSavingComment)
+                            if file?.mediaType?.lowercased() == "video"
+                                || file?.mimeType?.lowercased().hasPrefix("video/") == true {
+                                Button {
+                                    guard let seconds = fileLibraryVideoTimecodeSeconds(
+                                        commentTimecodeDraft
+                                    ) else { return }
+                                    annotationDraftRequestToOpen = FileLibraryNewAnnotationRequest(
+                                        timeSeconds: seconds,
+                                        annotations: commentDraftAnnotations
+                                    )
+                                    isAddCommentPresented = false
+                                } label: {
+                                    Image(systemName: "pencil.tip")
+                                        .frame(width: 32, height: 32)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Draw annotation")
+                                .disabled(
+                                    isSavingComment ||
+                                        fileLibraryVideoTimecodeSeconds(commentTimecodeDraft) == nil
+                                )
+                            }
                         }
                         if fileLibraryVideoTimecodeSeconds(commentTimecodeDraft) == nil {
                             Text("Enter a valid timecode (HH:MM:SS:FF).")
@@ -714,13 +755,10 @@ struct FileLibraryDetailsView: View {
                                 .foregroundStyle(.red)
                         }
                     }
-                    if !commentDraftAnnotations.isEmpty {
-                        Section {
-                            Label(
-                                "Annotation attached",
-                                systemImage: "pencil.tip.crop.circle"
-                            )
-                        }
+                }
+                if !commentDraftAnnotations.isEmpty {
+                    Section {
+                        Label("Annotation attached", systemImage: "pencil.tip")
                     }
                 }
                 if replyToComment != nil {
@@ -924,8 +962,8 @@ struct FileLibraryDetailsView: View {
                     Button {
                         commentActionError = nil
                         replyToComment = nil
-                        commentDraftAnnotations = []
                         commentTimecodeDraft = nil
+                        commentDraftAnnotations = []
                         isAddCommentPresented = true
                     } label: {
                         PlannerAddIcon()
@@ -1225,7 +1263,8 @@ struct FileLibraryDetailsView: View {
     }
 
     private var commentsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let commentNumbersByCreationTime = self.commentNumbersByCreationTime
+        return VStack(alignment: .leading, spacing: 12) {
             ScrollViewReader { proxy in
                 ScrollView {
                     if isLoadingComments {
@@ -1249,7 +1288,11 @@ struct FileLibraryDetailsView: View {
                     } else {
                         LazyVStack(alignment: .leading, spacing: 8) {
                             ForEach(filteredComments) { row in
-                                commentRow(row.comment, depth: row.depth)
+                                commentRow(
+                                    row.comment,
+                                    depth: row.depth,
+                                    number: commentNumbersByCreationTime[row.comment.id] ?? 0
+                                )
                             }
                         }
                     }
@@ -1300,7 +1343,11 @@ struct FileLibraryDetailsView: View {
         }
     }
 
-    private func commentRow(_ comment: PlannerMediaLibraryComment, depth: Int) -> some View {
+    private func commentRow(
+        _ comment: PlannerMediaLibraryComment,
+        depth: Int,
+        number: Int
+    ) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if let displayName = comment.displayName, !displayName.isEmpty {
@@ -1322,20 +1369,30 @@ struct FileLibraryDetailsView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Label(
-                    LocalizedStringKey(
-                        comment.visibility == "internal" ? "Internal" : "Public"
-                    ),
-                    systemImage: comment.visibility == "internal" ? "lock.fill" : "globe"
-                )
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text("#\(number)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Image(
+                        systemName: comment.visibility == "internal" ? "person.2" : "globe"
+                    )
+                    .accessibilityLabel(
+                        LocalizedStringKey(
+                            comment.visibility == "internal" ? "Internal" : "Public"
+                        )
+                    )
+                    .foregroundStyle(.secondary)
+                    if !(comment.annotation ?? []).isEmpty {
+                        Image(systemName: "pencil.tip")
+                            .accessibilityLabel("Has annotation")
+                            .foregroundStyle(PlannerPalette.primary)
+                    }
+                }
+                .font(.caption)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(
-                    comment.visibility == "internal"
-                        ? PlannerPalette.fileCommentCompletedColor(for: colorScheme).opacity(0.55)
-                        : PlannerPalette.surface(for: colorScheme),
+                    PlannerPalette.background(for: colorScheme),
                     in: Capsule()
                 )
             }
@@ -1345,30 +1402,106 @@ struct FileLibraryDetailsView: View {
                     .lineLimit(2...5)
                     .disabled(isSavingComment)
                     .focused($isEditingCommentFocused)
+                    .padding(8)
+                    .background(
+                        PlannerPalette.background(for: colorScheme),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
+                    }
                     .onChange(of: editCommentDraft) { _, value in
                         if value.unicodeScalars.count > 2000 {
                             editCommentDraft = String(value.unicodeScalars.prefix(2000))
                         }
                     }
-                if comment.parentID == nil {
-                    Picker("Visibility", selection: $editCommentVisibility) {
-                        Text("Public").tag("public")
-                        Text("Internal").tag("internal")
+                HStack(spacing: 3) {
+                        if let marker = commentMarker(comment) {
+                            Text(verbatim: marker)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color(red: 15.0 / 255, green: 23.0 / 255, blue: 42.0 / 255))
+                            .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                            .background(
+                                    commentAuthorColors[commentAuthorKey(comment)]
+                                        ?? Color(
+                                            hue: 0,
+                                            saturation: 17.0 / 36.0,
+                                            brightness: 0.864
+                                        ),
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            )
                     }
-                    .pickerStyle(.segmented)
-                    .disabled(isSavingComment)
-                }
-                HStack {
-                    Button("Save") {
+                    Spacer(minLength: 0)
+                    if comment.parentID == nil {
+                        Menu {
+                            Button {
+                                editCommentVisibility = "public"
+                            } label: {
+                                Label("Public", systemImage: "globe")
+                            }
+                            Button {
+                                editCommentVisibility = "internal"
+                            } label: {
+                                Label("Internal", systemImage: "person.2")
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(
+                                    systemName: editCommentVisibility == "internal"
+                                        ? "person.2"
+                                        : "globe"
+                                )
+                                Text(
+                                    LocalizedStringKey(
+                                        editCommentVisibility == "internal" ? "Internal" : "Public"
+                                    )
+                                )
+                            }
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 7)
+                            .background(
+                                PlannerPalette.background(for: colorScheme),
+                                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .stroke(PlannerPalette.outline(for: colorScheme), lineWidth: 1)
+                            }
+                        }
+                        .disabled(isSavingComment)
+                    }
+                    Button {
                         Task { await saveCommentEdit(comment) }
+                    } label: {
+                        if isSavingComment {
+                            ProgressView()
+                                .frame(width: 32, height: 32)
+                        } else {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 32, height: 32)
+                                .background(PlannerPalette.primary, in: RoundedRectangle(cornerRadius: 6))
+                        }
                     }
+                    .accessibilityLabel("Save")
+                    .buttonStyle(.plain)
                     .disabled(
                         isSavingComment
                             || editCommentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     )
-                    Button("Cancel") {
+                    Button {
                         editingComment = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(width: 32, height: 32)
                     }
+                    .accessibilityLabel("Cancel")
+                    .buttonStyle(.plain)
                     .disabled(isSavingComment)
                 }
             } else {
@@ -1493,12 +1626,15 @@ struct FileLibraryDetailsView: View {
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(
-                    selectedPreviewCommentID == comment.id
+                    editingComment?.id == comment.id
+                        ? PlannerPalette.primary
+                        : selectedPreviewCommentID == comment.id
                         ? PlannerPalette.mediaLibraryCommentSelectionAccent(for: colorScheme)
                         : depth == 0
                             ? PlannerPalette.outline(for: colorScheme)
                             : PlannerPalette.primary.opacity(0.6),
-                    lineWidth: selectedPreviewCommentID == comment.id ? 2 : 1
+                    lineWidth: editingComment?.id == comment.id ||
+                        selectedPreviewCommentID == comment.id ? 2 : 1
                 )
         }
         .padding(.leading, CGFloat(depth) * 14)

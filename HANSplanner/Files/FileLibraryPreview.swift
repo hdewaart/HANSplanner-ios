@@ -187,8 +187,11 @@ struct FileLibraryPreviewCard: View {
     var timelineCommentColors: [Int: Color] = [:]
     @Binding var selectedCommentID: Int?
     var onAddComment: (Double) -> Void = { _ in }
-    var onAddCommentWithAnnotations: (Double, [PlannerMediaLibraryCommentAnnotation]) -> Void = { _, _ in }
     var onUpdateCommentAnnotation: (Int, [PlannerMediaLibraryCommentAnnotation]) async throws -> Void = { _, _ in }
+    var annotationDraftRequest: FileLibraryNewAnnotationRequest? = nil
+    var onAnnotationDraftRequestConsumed: (UUID) -> Void = { _ in }
+    var onAnnotationDraftSaved: (Double, [PlannerMediaLibraryCommentAnnotation]) -> Void = { _, _ in }
+    var onAnnotationDraftCancelled: (Double) -> Void = { _ in }
     var onImageTap: () -> Void = {}
 
     @Environment(\.locale) private var locale
@@ -234,8 +237,11 @@ struct FileLibraryPreviewCard: View {
                 commentColors: timelineCommentColors,
                 selectedTimelineCommentID: $selectedCommentID,
                 onAddComment: onAddComment,
-                onAddCommentWithAnnotations: onAddCommentWithAnnotations,
-                onUpdateCommentAnnotation: onUpdateCommentAnnotation
+                onUpdateCommentAnnotation: onUpdateCommentAnnotation,
+                annotationDraftRequest: annotationDraftRequest,
+                onAnnotationDraftRequestConsumed: onAnnotationDraftRequestConsumed,
+                onAnnotationDraftSaved: onAnnotationDraftSaved,
+                onAnnotationDraftCancelled: onAnnotationDraftCancelled
             )
                 .accessibilityIdentifier("fileLibrary.preview.ready")
         } else if let image {
@@ -439,6 +445,29 @@ private func fileLibraryAnnotationColor(_ value: String) -> Color? {
     )
 }
 
+func fileLibraryCommentAnnotationsForEditing(
+    comments: [PlannerMediaLibraryComment],
+    commentID: Int
+) -> [PlannerMediaLibraryCommentAnnotation] {
+    guard var comment = comments.first(where: { $0.id == commentID }) else { return [] }
+    var annotations = comment.annotation ?? []
+    var visited = Set<Int>()
+    while annotations.isEmpty,
+          let parentID = comment.parentID,
+          visited.insert(comment.id).inserted,
+          let parent = comments.first(where: { $0.id == parentID }) {
+        comment = parent
+        annotations = comment.annotation ?? []
+    }
+    return annotations
+}
+
+struct FileLibraryNewAnnotationRequest: Identifiable {
+    let id = UUID()
+    let timeSeconds: Double
+    let annotations: [PlannerMediaLibraryCommentAnnotation]
+}
+
 private struct FileLibraryAnnotationEditRequest {
     let id = UUID()
     let commentID: Int?
@@ -446,7 +475,7 @@ private struct FileLibraryAnnotationEditRequest {
     let annotations: [PlannerMediaLibraryCommentAnnotation]
 }
 
-private struct FileLibraryCommentAnnotationEditor: View {
+struct FileLibraryCommentAnnotationEditor: View {
     let initialAnnotations: [PlannerMediaLibraryCommentAnnotation]
     let isSaving: Bool
     let error: String?
@@ -830,8 +859,11 @@ private struct FileLibraryMediaPlayer: View {
     let commentColors: [Int: Color]
     @Binding var selectedTimelineCommentID: Int?
     let onAddComment: (Double) -> Void
-    let onAddCommentWithAnnotations: (Double, [PlannerMediaLibraryCommentAnnotation]) -> Void
     let onUpdateCommentAnnotation: (Int, [PlannerMediaLibraryCommentAnnotation]) async throws -> Void
+    let annotationDraftRequest: FileLibraryNewAnnotationRequest?
+    let onAnnotationDraftRequestConsumed: (UUID) -> Void
+    let onAnnotationDraftSaved: (Double, [PlannerMediaLibraryCommentAnnotation]) -> Void
+    let onAnnotationDraftCancelled: (Double) -> Void
 
     @Environment(\.locale) private var locale
     @State private var player: AVPlayer?
@@ -874,29 +906,12 @@ private struct FileLibraryMediaPlayer: View {
                         saveAnnotations(annotations, request: request)
                     },
                     onCancel: {
-                        annotationEditRequest = nil
-                        annotationSaveError = nil
+                        cancelAnnotationEditor(request)
                     }
                 )
                 .id(request.id)
             }
         }
-    }
-
-    private func startNewAnnotation(at timeSeconds: Double, player: AVPlayer) {
-        if annotationEditRequest != nil {
-            guard !isSavingAnnotation else { return }
-            annotationEditRequest = nil
-            annotationSaveError = nil
-            return
-        }
-        player.pause()
-        annotationSaveError = nil
-        annotationEditRequest = FileLibraryAnnotationEditRequest(
-            commentID: nil,
-            timeSeconds: timeSeconds,
-            annotations: []
-        )
     }
 
     private func startEditingSelectedAnnotation(player: AVPlayer) {
@@ -932,14 +947,38 @@ private struct FileLibraryMediaPlayer: View {
         )
     }
 
+    private func openAnnotationDraftRequest() {
+        guard let request = annotationDraftRequest,
+              let player,
+              annotationEditRequest == nil else { return }
+        player.pause()
+        player.seek(to: CMTime(seconds: max(0, request.timeSeconds), preferredTimescale: 600))
+        annotationSaveError = nil
+        annotationEditRequest = FileLibraryAnnotationEditRequest(
+            commentID: nil,
+            timeSeconds: request.timeSeconds,
+            annotations: request.annotations
+        )
+        onAnnotationDraftRequestConsumed(request.id)
+    }
+
+    private func cancelAnnotationEditor(_ request: FileLibraryAnnotationEditRequest) {
+        guard !isSavingAnnotation else { return }
+        annotationEditRequest = nil
+        annotationSaveError = nil
+        if request.commentID == nil {
+            onAnnotationDraftCancelled(request.timeSeconds)
+        }
+    }
+
     private func saveAnnotations(
         _ annotations: [PlannerMediaLibraryCommentAnnotation],
         request: FileLibraryAnnotationEditRequest
     ) {
         guard !isSavingAnnotation else { return }
         guard let commentID = request.commentID else {
-            onAddCommentWithAnnotations(request.timeSeconds, annotations)
             annotationEditRequest = nil
+            onAnnotationDraftSaved(request.timeSeconds, annotations)
             return
         }
         isSavingAnnotation = true
@@ -964,6 +1003,7 @@ private struct FileLibraryMediaPlayer: View {
         pointerOffset: CGFloat,
         previousComment: PlannerMediaLibraryComment?,
         nextComment: PlannerMediaLibraryComment?,
+        onEditAnnotation: () -> Void,
         onSelectComment: (PlannerMediaLibraryComment) -> Void
     ) -> some View {
         VStack(spacing: 0) {
@@ -1026,6 +1066,20 @@ private struct FileLibraryMediaPlayer: View {
                     .buttonStyle(.plain)
                     .disabled(previousComment.map { _ in false } ?? true)
                     .accessibilityLabel(Text("Previous comment"))
+
+                    Spacer(minLength: 0)
+
+                    if comment.canEdit {
+                        Button(action: onEditAnnotation) {
+                            Image(systemName: "pencil.tip")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(.white)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(LocalizedStringKey("Draw annotation"))
+                    }
 
                     Spacer(minLength: 0)
 
@@ -1198,6 +1252,18 @@ private struct FileLibraryMediaPlayer: View {
         .task(id: request.url) {
             await preparePlayer()
             seekToSelectedComment()
+        }
+        .onAppear {
+            openAnnotationDraftRequest()
+        }
+        .onChange(of: annotationDraftRequest?.id) { _, _ in
+            openAnnotationDraftRequest()
+        }
+        .onChange(of: annotationEditRequest?.id) { _, _ in
+            openAnnotationDraftRequest()
+        }
+        .onChange(of: player != nil) { _, _ in
+            openAnnotationDraftRequest()
         }
         .onChange(of: selectedTimelineCommentID) { _, _ in
             isTimelineCommentPopoverDismissed = false
@@ -1623,6 +1689,9 @@ private struct FileLibraryMediaPlayer: View {
                                     pointerOffset: pointerOffset,
                                     previousComment: previousTimelineComment,
                                     nextComment: nextTimelineComment,
+                                    onEditAnnotation: {
+                                        startEditingSelectedAnnotation(player: player)
+                                    },
                                     onSelectComment: { selectedTimelineCommentID = $0.id }
                                 )
                                 .alignmentGuide(.top) { dimensions in
@@ -1728,7 +1797,7 @@ private struct FileLibraryMediaPlayer: View {
                             addComment(at: isSeeking ? seekPosition : playbackPosition(player))
                         } label: {
                             ZStack(alignment: .bottomTrailing) {
-                                Image(systemName: "bubble.left")
+                                Image(systemName: "text.bubble")
                                     .font(.system(size: 18, weight: .regular))
                                     .foregroundStyle(.white)
                                 Image(systemName: "plus")
@@ -1741,46 +1810,6 @@ private struct FileLibraryMediaPlayer: View {
                                 .frame(width: 32, height: 32)
                         }
                         .accessibilityLabel(LocalizedStringKey("Add comment"))
-
-                        Menu {
-                            if annotationEditRequest != nil {
-                                Button {
-                                    startNewAnnotation(
-                                        at: isSeeking ? seekPosition : playbackPosition(player),
-                                        player: player
-                                    )
-                                } label: {
-                                    Label("Close annotation toolbar", systemImage: "xmark.circle")
-                                }
-                            } else {
-                                Button {
-                                    startNewAnnotation(
-                                        at: isSeeking ? seekPosition : playbackPosition(player),
-                                        player: player
-                                    )
-                                } label: {
-                                    Label("Draw new annotation", systemImage: "pencil.tip.crop.circle")
-                                }
-                            }
-                            if let selectedTimelineCommentID,
-                               comments.first(where: { $0.id == selectedTimelineCommentID })?.canEdit == true {
-                                Button {
-                                    startEditingSelectedAnnotation(player: player)
-                                } label: {
-                                    Label("Edit selected annotation", systemImage: "pencil")
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 2) {
-                                Image(systemName: "pencil.tip.crop.circle")
-                                    .font(.system(size: 20, weight: .regular))
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 9, weight: .semibold))
-                            }
-                            .foregroundStyle(.white)
-                            .frame(width: 32, height: 32)
-                        }
-                        .accessibilityLabel(LocalizedStringKey("Annotation actions"))
 
                         Button {
                             player.pause()
