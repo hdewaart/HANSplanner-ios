@@ -145,6 +145,14 @@ struct FileLibraryDetailsView: View {
     let onUpdated: () -> Void
     let onHeaderTitleChanged: (LocalizedStringKey?, Int?) -> Void
     let onUploadVersion: (Int) -> Void
+    let uploadProgress: Double
+    let uploadFileName: String
+    let uploadError: String?
+    let isUploadProgressPresented: Bool
+    let isUploading: Bool
+    let isSavingUpload: Bool
+    let isCancelingUpload: Bool
+    let onUploadProgressAction: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -532,6 +540,11 @@ struct FileLibraryDetailsView: View {
     private var previewScreen: some View {
         VStack(spacing: 0) {
             previewHeader
+            if isUploadProgressPresented {
+                uploadProgressCard
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+            }
             Group {
                 if isLoading && file == nil {
                     ProgressView("Loading file details…")
@@ -563,6 +576,18 @@ struct FileLibraryDetailsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private var uploadProgressCard: some View {
+        FileLibraryUploadProgressCard(
+            fileName: uploadFileName,
+            progress: uploadProgress,
+            error: uploadError,
+            isUploading: isUploading,
+            isSaving: isSavingUpload,
+            isCanceling: isCancelingUpload,
+            onAction: onUploadProgressAction
+        )
     }
 
     private func fileDetails(_ file: PlannerMediaLibraryItem) -> some View {

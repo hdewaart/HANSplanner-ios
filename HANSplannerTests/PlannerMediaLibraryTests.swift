@@ -71,7 +71,15 @@ final class PlannerMediaLibraryTests: XCTestCase {
               "description": "Approved artwork",
               "project_nr": 2026007,
               "uploaded_by": "Hans",
-              "uploaded_at": "2026-12-15T12:30:00+00:00"
+              "uploaded_at": "2026-12-15T12:30:00+00:00",
+              "ffmpeg": {
+                "status": "processing",
+                "stage": "preview",
+                "progress": 82,
+                "current_file_quality": "720p",
+                "current_file_index": 2,
+                "total_files": 4
+              }
             }
           ],
           "folders": [
@@ -103,6 +111,12 @@ final class PlannerMediaLibraryTests: XCTestCase {
         XCTAssertEqual(page.items[0].downloadFilename, "winter-poster.png")
         XCTAssertEqual(page.items[0].sizeBytes, 128)
         XCTAssertEqual(page.items[0].projectNumber, "2026007")
+        XCTAssertEqual(page.items[0].ffmpeg?.status, "processing")
+        XCTAssertEqual(page.items[0].ffmpeg?.stage, "preview")
+        XCTAssertEqual(page.items[0].ffmpeg?.progress, 82)
+        XCTAssertEqual(page.items[0].ffmpeg?.currentFileQuality, "720p")
+        XCTAssertEqual(page.items[0].ffmpeg?.currentFileIndex, 2)
+        XCTAssertEqual(page.items[0].ffmpeg?.totalFiles, 4)
         XCTAssertEqual(page.folders.first?.parentID, 3)
         XCTAssertEqual(page.currentFolder?.id, 3)
         XCTAssertNil(page.currentFolder?.parentID)

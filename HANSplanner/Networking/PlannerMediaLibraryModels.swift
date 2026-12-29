@@ -508,6 +508,24 @@ enum PlannerMediaLibraryDocumentPreview {
     case html(String)
 }
 
+struct PlannerMediaLibraryFFmpegState: Decodable {
+    let status: String?
+    let stage: String?
+    let progress: Int?
+    let currentFileQuality: String?
+    let currentFileIndex: Int?
+    let totalFiles: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case status
+        case stage
+        case progress
+        case currentFileQuality = "current_file_quality"
+        case currentFileIndex = "current_file_index"
+        case totalFiles = "total_files"
+    }
+}
+
 struct PlannerMediaLibraryItem: Decodable, Identifiable {
     let id: Int
     let displayTitle: String?
@@ -529,6 +547,7 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
     let height: Int?
     let processingStatus: String?
     let processingLabel: String?
+    let ffmpeg: PlannerMediaLibraryFFmpegState?
     let publicationStatus: String?
     let versionsCount: Int?
     let commentsCount: Int?
@@ -590,6 +609,7 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
         case height
         case processingStatus = "processing_status"
         case processingLabel = "processing_label"
+        case ffmpeg
         case publicationStatus = "publication_status"
         case versionsCount = "versions_count"
         case commentsCount = "comments_count"
@@ -635,6 +655,10 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
         height = try container.decodeFlexibleIntIfPresent(forKey: .height)
         processingStatus = try container.decodeIfPresent(String.self, forKey: .processingStatus)
         processingLabel = try container.decodeIfPresent(String.self, forKey: .processingLabel)
+        ffmpeg = try container.decodeIfPresent(
+            PlannerMediaLibraryFFmpegState.self,
+            forKey: .ffmpeg
+        )
         publicationStatus = try container.decodeIfPresent(String.self, forKey: .publicationStatus)
         versionsCount = try container.decodeFlexibleIntIfPresent(forKey: .versionsCount)
         commentsCount = try container.decodeFlexibleIntIfPresent(forKey: .commentsCount)

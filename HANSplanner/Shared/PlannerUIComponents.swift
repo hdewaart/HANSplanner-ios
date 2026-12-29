@@ -99,6 +99,33 @@ enum PlannerPalette {
         color(hex: 0x334155),
     ]
     static let mediaLibraryThumbnailScrim = color(hex: 0x020617)
+    static func mediaLibraryInfoProgressPanel(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? color(hex: 0xF59E0B).opacity(0.1)
+            : color(hex: 0xFFFBEB).opacity(0.8)
+    }
+    static func mediaLibraryInfoProgressBorder(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? color(hex: 0xF59E0B).opacity(0.25)
+            : color(hex: 0xFDE68A).opacity(0.8)
+    }
+    static func mediaLibraryInfoProgressTitle(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? color(hex: 0xFEF3C7) : color(hex: 0x78350F)
+    }
+    static func mediaLibraryInfoProgressDescription(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? color(hex: 0xFCD34D).opacity(0.8)
+            : color(hex: 0xB45309).opacity(0.8)
+    }
+    static func mediaLibraryInfoProgressTrack(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? color(hex: 0x0F172A).opacity(0.7) : color(hex: 0xFEF3C7)
+    }
+    static func mediaLibraryInfoProgressFill(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? color(hex: 0xFCD34D) : color(hex: 0xF59E0B)
+    }
+    static func mediaLibraryInfoProgressValue(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? color(hex: 0xFCD34D) : color(hex: 0xB45309)
+    }
 
     static let mediaLibraryPreviewBadgeFill = color(hex: 0xFBBF24)
     static let mediaLibraryPreviewBadgeContent = color(hex: 0x020617)
