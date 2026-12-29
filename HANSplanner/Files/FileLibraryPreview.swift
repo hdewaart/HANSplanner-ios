@@ -1168,7 +1168,8 @@ private struct FileLibraryMediaPlayer: View {
                                 VideoScrubOverlay(
                                     progress: Double(progress(seekPosition, playbackDuration(player))),
                                     seconds: seekPosition,
-                                    image: scrubPreviewImage
+                                    image: scrubPreviewImage,
+                                    showsPositionLine: false
                                 )
                             }
                         }
@@ -1242,6 +1243,14 @@ private struct FileLibraryMediaPlayer: View {
                         }
                     }
                     .background(Color.black)
+                    .overlay {
+                        if isSeeking && isSurfaceScrub {
+                            VideoScrubPositionLine(
+                                progress: Double(progress(seekPosition, playbackDuration(player)))
+                            )
+                            .frame(width: videoWidth, height: videoHeight)
+                        }
+                    }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {

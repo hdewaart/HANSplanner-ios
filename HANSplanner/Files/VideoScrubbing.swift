@@ -20,6 +20,7 @@ struct VideoScrubOverlay: View {
     let progress: Double
     let seconds: Double
     let image: UIImage?
+    var showsPositionLine = true
 
     var body: some View {
         GeometryReader { geometry in
@@ -30,13 +31,9 @@ struct VideoScrubOverlay: View {
                         .scaledToFit()
                         .frame(width: geometry.size.width, height: geometry.size.height)
                 }
-                Rectangle()
-                    .fill(Color.red)
-                    .frame(width: 1, height: geometry.size.height)
-                    .position(
-                        x: geometry.size.width * min(max(progress, 0), 1),
-                        y: geometry.size.height / 2
-                    )
+                if showsPositionLine {
+                    VideoScrubPositionLine(progress: progress)
+                }
                 Text(verbatim: formatVideoScrubTime(seconds))
                     .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.white)
@@ -46,6 +43,23 @@ struct VideoScrubOverlay: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .padding(.top, 8)
             }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct VideoScrubPositionLine: View {
+    let progress: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            Rectangle()
+                .fill(Color.red)
+                .frame(width: 1, height: geometry.size.height)
+                .position(
+                    x: geometry.size.width * min(max(progress, 0), 1),
+                    y: geometry.size.height / 2
+                )
         }
         .allowsHitTesting(false)
     }

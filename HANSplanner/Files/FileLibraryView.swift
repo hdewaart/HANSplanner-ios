@@ -2422,23 +2422,6 @@ struct FileLibraryView: View {
                                 .scaledToFit()
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                         }
-                        if isScrubbing, scrubCue != nil {
-                            Rectangle()
-                                .fill(Color.red)
-                                .frame(width: 1, height: geometry.size.height)
-                                .position(
-                                    x: geometry.size.width * scrubProgress,
-                                    y: geometry.size.height / 2
-                                )
-                            Text(verbatim: formatVideoScrubTime(scrubTime))
-                                .font(.caption2.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 4))
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                                .padding(.top, 8)
-                        }
                     }
                     .contentShape(Rectangle())
                     .onContinuousHover(coordinateSpace: .local) { phase in
@@ -2548,6 +2531,28 @@ struct FileLibraryView: View {
                         endPoint: .bottom
                     )
                 )
+            }
+            .overlay {
+                GeometryReader { geometry in
+                    if isScrubbing, scrubCue != nil {
+                        Rectangle()
+                            .fill(Color.red)
+                            .frame(width: 1, height: geometry.size.height)
+                            .position(
+                                x: geometry.size.width * scrubProgress,
+                                y: geometry.size.height / 2
+                            )
+                        Text(verbatim: formatVideoScrubTime(scrubTime))
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 4))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .padding(.top, 8)
+                    }
+                }
+                .allowsHitTesting(false)
             }
             .task(id: taskID) {
                 image = nil

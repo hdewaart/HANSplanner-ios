@@ -81,6 +81,20 @@ enum PlannerPalette {
             : Color(red: 0.875, green: 0.898, blue: 0.929)
     }
 
+    static func mediaLibraryInformationStatusColor(
+        meetsTarget: Bool,
+        colorScheme: ColorScheme
+    ) -> Color {
+        if meetsTarget {
+            return colorScheme == .dark
+                ? Color(red: 52.0 / 255.0, green: 211.0 / 255.0, blue: 153.0 / 255.0)
+                : Color(red: 5.0 / 255.0, green: 150.0 / 255.0, blue: 105.0 / 255.0)
+        }
+        return colorScheme == .dark
+            ? Color(red: 248.0 / 255.0, green: 113.0 / 255.0, blue: 113.0 / 255.0)
+            : Color(red: 220.0 / 255.0, green: 38.0 / 255.0, blue: 38.0 / 255.0)
+    }
+
     static func fileCommentCompletedColor(for colorScheme: ColorScheme) -> Color {
         colorScheme == .dark
             ? Color(red: 74.0 / 255.0, green: 222.0 / 255.0, blue: 128.0 / 255.0)
@@ -186,6 +200,63 @@ enum PlannerPalette {
                 border: color(hex: 0x6EE7B7).opacity(0.3)
             )
         }
+    }
+
+    static func mediaLibraryDerivativeBadgeColors(
+        for method: String,
+        colorScheme: ColorScheme
+    ) -> MediaLibraryCategoryBadgeColors {
+        let dark = colorScheme == .dark
+        let lightFill: UInt32
+        let lightContent: UInt32
+        let accent: UInt32
+        let darkContent: UInt32
+        let darkFillOpacity: Double
+        switch method.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "audio_preview":
+            lightFill = 0xCFFAFE
+            lightContent = 0x0E7490
+            accent = 0x06B6D4
+            darkContent = 0x67E8F9
+            darkFillOpacity = 0.15
+        case "thumbnail":
+            lightFill = 0xE0F2FE
+            lightContent = 0x0369A1
+            accent = 0x0EA5E9
+            darkContent = 0x7DD3FC
+            darkFillOpacity = 0.15
+        case "preview":
+            lightFill = 0xEDE9FE
+            lightContent = 0x6D28D9
+            accent = 0x8B5CF6
+            darkContent = 0xC4B5FD
+            darkFillOpacity = 0.15
+        case "timeline":
+            lightFill = 0xFEF3C7
+            lightContent = 0xB45309
+            accent = 0xF59E0B
+            darkContent = 0xFCD34D
+            darkFillOpacity = 0.15
+        case "document_preview":
+            lightFill = 0xD1FAE5
+            lightContent = 0x047857
+            accent = 0x10B981
+            darkContent = 0x6EE7B7
+            darkFillOpacity = 0.15
+        default:
+            lightFill = 0xF1F5F9
+            lightContent = 0x334155
+            accent = 0x64748B
+            darkContent = 0xE2E8F0
+            darkFillOpacity = 0.6
+        }
+        return MediaLibraryCategoryBadgeColors(
+            fill: dark
+                ? color(hex: accent).opacity(darkFillOpacity)
+                : color(hex: lightFill),
+            content: dark ? color(hex: darkContent) : color(hex: lightContent),
+            border: color(hex: accent).opacity(0.2)
+        )
     }
 
     static func mediaLibraryCategoryBadgeColors(for category: String?) -> MediaLibraryCategoryBadgeColors {

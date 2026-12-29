@@ -192,10 +192,20 @@ struct PlannerMediaLibraryEditData {
 
 private struct PlannerMediaLibraryFileInformation: Decodable {
     let rows: [PlannerMediaLibraryInfoRow]
+    let audioInformation: PlannerMediaLibraryAudioInformation?
     let derivatives: [PlannerMediaLibraryDerivative]
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: PlannerDynamicCodingKey.self)
+        let ffprobe = try container.decodeIfPresent(
+            PlannerMediaLibraryJSONValue.self,
+            forKey: PlannerDynamicCodingKey(stringValue: "ffprobe")!
+        )
+        let loudness = try container.decodeIfPresent(
+            PlannerMediaLibraryJSONValue.self,
+            forKey: PlannerDynamicCodingKey(stringValue: "loudness")!
+        )
+        audioInformation = Self.parseAudioInformation(ffprobe: ffprobe, loudness: loudness)
         derivatives = try container.decodeIfPresent(
             [PlannerMediaLibraryDerivative].self,
             forKey: PlannerDynamicCodingKey(stringValue: "derivatives")!
@@ -228,6 +238,70 @@ private struct PlannerMediaLibraryFileInformation: Decodable {
             )
         }
         rows = parsedRows
+    }
+
+    private static func parseAudioInformation(
+        ffprobe: PlannerMediaLibraryJSONValue?,
+        loudness: PlannerMediaLibraryJSONValue?
+    ) -> PlannerMediaLibraryAudioInformation? {
+        let ffprobeValues: [String: PlannerMediaLibraryJSONValue]
+        if case let .object(values)? = ffprobe {
+            ffprobeValues = values
+        } else {
+            ffprobeValues = [:]
+        }
+        let audioValues: [String: PlannerMediaLibraryJSONValue]?
+        if case let .object(values)? = ffprobeValues["audio"] {
+            audioValues = values
+        } else {
+            audioValues = nil
+        }
+        let loudnessValue = loudness ?? audioValues?["loudness"]
+        let loudnessValues: [String: PlannerMediaLibraryJSONValue]?
+        if case let .object(values)? = loudnessValue {
+            loudnessValues = values
+        } else {
+            loudnessValues = nil
+        }
+        let hasReadyLoudness = loudnessValues?["status"]?.displayValue == "ready"
+        guard audioValues != nil || hasReadyLoudness else { return nil }
+        let audioStreamNumbers: [String]
+        if case let .array(values)? = loudnessValues?["audio_stream_numbers"] {
+            audioStreamNumbers = values.map(\.displayValue).filter { !$0.isEmpty }
+        } else {
+            audioStreamNumbers = []
+        }
+        return PlannerMediaLibraryAudioInformation(
+            codec: Self.displayValue("codec_name", in: audioValues)
+                ?? Self.displayValue("audio_codec", in: ffprobeValues),
+            bitRate: Self.displayValue("bit_rate", in: audioValues),
+            channels: Self.displayValue("channels", in: audioValues),
+            streamCount: Self.displayValue("stream_count", in: audioValues),
+            channelLayout: Self.displayValue("channel_layout", in: audioValues),
+            sampleRate: Self.displayValue("sample_rate", in: audioValues)
+                ?? Self.displayValue("sample_rate", in: ffprobeValues),
+            r128Loudness: Self.displayValue("input_i", in: loudnessValues),
+            meetsR128Target: Self.booleanValue("meets_target", in: loudnessValues),
+            truePeak: Self.displayValue("input_tp", in: loudnessValues),
+            meetsTruePeakTarget: Self.booleanValue("meets_true_peak_target", in: loudnessValues),
+            audioStreamNumbers: audioStreamNumbers
+        )
+    }
+
+    private static func displayValue(
+        _ key: String,
+        in values: [String: PlannerMediaLibraryJSONValue]?
+    ) -> String? {
+        guard let value = values?[key]?.displayValue, !value.isEmpty else { return nil }
+        return value
+    }
+
+    private static func booleanValue(
+        _ key: String,
+        in values: [String: PlannerMediaLibraryJSONValue]?
+    ) -> Bool? {
+        guard case let .bool(value)? = values?[key] else { return nil }
+        return value
     }
 
     private static func appendRows(
@@ -316,6 +390,34 @@ private struct PlannerMediaLibraryFileInformation: Decodable {
         default: key.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
+}
+
+struct PlannerMediaLibraryAudioInformation {
+    let codec: String?
+    let bitRate: String?
+    let channels: String?
+    let streamCount: String?
+    let channelLayout: String?
+    let sampleRate: String?
+    let r128Loudness: String?
+    let meetsR128Target: Bool?
+    let truePeak: String?
+    let meetsTruePeakTarget: Bool?
+    let audioStreamNumbers: [String]
+
+    static let empty = PlannerMediaLibraryAudioInformation(
+        codec: nil,
+        bitRate: nil,
+        channels: nil,
+        streamCount: nil,
+        channelLayout: nil,
+        sampleRate: nil,
+        r128Loudness: nil,
+        meetsR128Target: nil,
+        truePeak: nil,
+        meetsTruePeakTarget: nil,
+        audioStreamNumbers: []
+    )
 }
 
 private indirect enum PlannerMediaLibraryJSONValue: Decodable {
@@ -571,6 +673,7 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
     let comment: String?
     let tags: [String]
     let fileInformation: [PlannerMediaLibraryInfoRow]
+    let audioInformation: PlannerMediaLibraryAudioInformation?
     let derivatives: [PlannerMediaLibraryDerivative]
     let previewSources: [PlannerMediaLibraryPreviewSource]
 
@@ -699,6 +802,7 @@ struct PlannerMediaLibraryItem: Decodable, Identifiable {
             forKey: .fileInformation
         )
         fileInformation = information?.rows ?? []
+        audioInformation = information?.audioInformation
         derivatives = information?.derivatives ?? []
         previewSources = try container.decodeIfPresent(
             [PlannerMediaLibraryPreviewSource].self,

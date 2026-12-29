@@ -2142,6 +2142,45 @@ struct PlannerAPI {
             session: session,
             companyID: companyID
         )
+        return try await downloadMediaLibraryAsset(
+            request,
+            fallbackFilename: filename,
+            emptyFilenameFallback: "file-\(itemID)"
+        )
+    }
+
+    func downloadMediaLibraryDerivative(
+        session: PlannerSession,
+        companyID: Int,
+        itemID: Int,
+        method: String,
+        params: String?,
+        type: String?
+    ) async throws -> URL {
+        var queryItems = [URLQueryItem(name: "method", value: method)]
+        if let params {
+            queryItems.append(URLQueryItem(name: "params", value: params))
+        }
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/\(itemID)/derivative-download",
+            queryItems: queryItems,
+            accept: "*/*",
+            session: session,
+            companyID: companyID
+        )
+        let extensionName = type.flatMap { $0.isEmpty ? nil : $0 } ?? "bin"
+        return try await downloadMediaLibraryAsset(
+            request,
+            fallbackFilename: "file-\(itemID)-\(method)-\(params ?? "derivative").\(extensionName)",
+            emptyFilenameFallback: "file-\(itemID)-\(method).\(extensionName)"
+        )
+    }
+
+    private func downloadMediaLibraryAsset(
+        _ request: URLRequest,
+        fallbackFilename: String,
+        emptyFilenameFallback: String
+    ) async throws -> URL {
         let (temporaryURL, response) = try await self.session.download(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw PlannerAPIError.invalidResponse("The file download response was not HTTP.")
@@ -2151,7 +2190,7 @@ struct PlannerAPI {
             throw mediaLibraryRequestFailure(statusCode: httpResponse.statusCode, data: data)
         }
 
-        let suggestedFilename = httpResponse.suggestedFilename ?? filename
+        let suggestedFilename = httpResponse.suggestedFilename ?? fallbackFilename
         let safeFilename = URL(fileURLWithPath: suggestedFilename).lastPathComponent
         let downloadDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("HANSplannerDownloads", isDirectory: true)
@@ -2161,7 +2200,7 @@ struct PlannerAPI {
             withIntermediateDirectories: true
         )
         let destination = downloadDirectory.appendingPathComponent(
-            safeFilename.isEmpty ? "file-\(itemID)" : safeFilename
+            safeFilename.isEmpty ? emptyFilenameFallback : safeFilename
         )
         try FileManager.default.moveItem(at: temporaryURL, to: destination)
         return destination
