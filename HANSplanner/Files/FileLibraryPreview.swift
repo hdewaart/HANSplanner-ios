@@ -1004,7 +1004,7 @@ private struct FileLibraryMediaPlayer: View {
         previousComment: PlannerMediaLibraryComment?,
         nextComment: PlannerMediaLibraryComment?,
         onEditAnnotation: @escaping () -> Void,
-        onSelectComment: (PlannerMediaLibraryComment) -> Void
+        onSelectComment: @escaping (PlannerMediaLibraryComment) -> Void
     ) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
