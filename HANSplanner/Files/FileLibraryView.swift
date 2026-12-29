@@ -1101,6 +1101,7 @@ struct FileLibraryView: View {
                         session: session,
                         companyID: companyID,
                         initialItemID: itemID,
+                        startInEditMode: false,
                         siblingItemIDs: siblingFileIDs,
                         canLoadMoreFiles: page < lastPage,
                         onLoadNextSibling: { currentID in
@@ -1933,6 +1934,7 @@ struct FileLibraryView: View {
                                 session: session,
                                 companyID: companyID,
                                 initialItemID: file.id,
+                                startInEditMode: true,
                                 siblingItemIDs: siblingFileIDs,
                                 canLoadMoreFiles: page < lastPage,
                                 onLoadNextSibling: { currentID in
@@ -1966,7 +1968,7 @@ struct FileLibraryView: View {
                                 onUploadProgressAction: cancelOrDismissUpload
                             )
                         } label: {
-                            Image(systemName: "eye")
+                            Image(systemName: "pencil")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(.primary)
                                 .frame(width: 32, height: 32)
@@ -1975,8 +1977,8 @@ struct FileLibraryView: View {
                             Circle().stroke(Color.primary.opacity(0.25), lineWidth: 1)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("File details")
-                        .accessibilityIdentifier("fileLibrary.fileDetails")
+                        .accessibilityLabel("Edit")
+                        .accessibilityIdentifier("fileLibrary.openEditDetails")
 
                         Button {
                             Task { await downloadFileFromCard(file) }

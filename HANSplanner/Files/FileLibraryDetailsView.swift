@@ -134,6 +134,7 @@ struct FileLibraryDetailsView: View {
     let session: PlannerSession
     let companyID: Int?
     let initialItemID: Int
+    let startInEditMode: Bool
     let siblingItemIDs: [Int]
     let canLoadMoreFiles: Bool
     let onLoadNextSibling: (Int) async -> (itemID: Int?, error: String?)
@@ -159,6 +160,8 @@ struct FileLibraryDetailsView: View {
     @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
     @State private var currentItemID: Int?
+    @State private var hasAppliedInitialEditMode = false
+    @State private var shouldReturnToFileLibraryAfterEditing = false
     @State private var isLoadingNextSibling = false
     @State private var nextNavigationError: String?
     @State private var activeDetailsPage: DetailsPage?
@@ -570,6 +573,9 @@ struct FileLibraryDetailsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
+                } else if startInEditMode && !hasAppliedInitialEditMode {
+                    ProgressView("Loading file details…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let file {
                     fileDetails(file)
                 }
@@ -673,7 +679,11 @@ struct FileLibraryDetailsView: View {
             }
         }
         .background(PlannerPalette.background(for: colorScheme))
-        .sheet(isPresented: $isEditDetailsPresented) {
+        .sheet(isPresented: $isEditDetailsPresented, onDismiss: {
+            guard shouldReturnToFileLibraryAfterEditing else { return }
+            shouldReturnToFileLibraryAfterEditing = false
+            dismiss()
+        }) {
             editDetailsSheet
         }
     }
@@ -1950,6 +1960,7 @@ struct FileLibraryDetailsView: View {
                 itemIDs: [itemID]
             )
             guard !Task.isCancelled else { return }
+            shouldReturnToFileLibraryAfterEditing = false
             dismissDetailsSheet()
             onUpdated()
             dismiss()
@@ -1985,6 +1996,11 @@ struct FileLibraryDetailsView: View {
             guard !Task.isCancelled else { return }
             file = loadedFile
             isLoading = false
+            if startInEditMode && !hasAppliedInitialEditMode {
+                beginEditing(loadedFile)
+                shouldReturnToFileLibraryAfterEditing = true
+                hasAppliedInitialEditMode = true
+            }
 
             switch FileLibraryPreviewKind.resolve(for: loadedFile) {
             case .none:
