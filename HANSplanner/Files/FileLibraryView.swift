@@ -714,9 +714,6 @@ struct FileLibraryView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    if isUploadProgressPresented {
-                        uploadProgressCard
-                    }
                     if let currentFolder {
                         let ancestors: [(id: Int?, name: String)] = folderBreadcrumbs.isEmpty
                             ? (currentFolder.path ?? "")
@@ -928,6 +925,12 @@ struct FileLibraryView: View {
                 await loadPage(requestedPage: 1)
             }
             .accessibilityIdentifier("fileLibrary.content.loaded")
+            .safeAreaInset(edge: .top, spacing: 8) {
+                if isUploadProgressPresented {
+                    uploadProgressCard
+                        .padding(.horizontal, 16)
+                }
+            }
         }
     }
 

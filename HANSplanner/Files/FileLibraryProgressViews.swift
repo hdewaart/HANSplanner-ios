@@ -136,71 +136,52 @@ struct FileLibraryUploadProgressCard: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                LinearGradient(
-                    colors: PlannerPalette.mediaLibraryThumbnailFrameColors,
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                ProgressView()
-                    .tint(PlannerPalette.primary)
-                    .scaleEffect(1.35)
-            }
-            .frame(maxWidth: .infinity)
-            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Text(verbatim: fileName)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(verbatim: statusLabel)
-                        .font(.system(size: 10, weight: .semibold))
-                        .textCase(.uppercase)
-                        .tracking(1.2)
-                        .foregroundStyle(PlannerPalette.primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            PlannerPalette.primary.opacity(colorScheme == .dark ? 0.15 : 0.1),
-                            in: Capsule()
-                        )
-                    if isUploading {
-                        Menu {
-                            Button(action: onAction) {
-                                Text("Cancel upload")
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 32, height: 32)
-                                .contentShape(Circle())
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(verbatim: fileName)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if isUploading {
+                    Menu {
+                        Button(action: onAction) {
+                            Text("Cancel upload")
                         }
-                        .accessibilityLabel("Actions")
-                        .disabled(isCanceling || isSaving)
-                    } else {
-                        Button("Done", action: onAction)
-                            .disabled(isSaving)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Circle())
                     }
-                }
-
-                FileLibraryInfoProgressPanel(
-                    title: statusLabel,
-                    description: fileName,
-                    progress: progress
-                )
-                if let error {
-                    Text(verbatim: error)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                    .accessibilityLabel("Actions")
+                    .disabled(isCanceling || isSaving)
+                } else {
+                    Button("Done", action: onAction)
+                        .disabled(isSaving)
                 }
             }
-            .padding(16)
+            HStack {
+                Text(verbatim: statusLabel)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text("\(Int(progress * 100))%")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PlannerPalette.primary)
+            }
+            ProgressView(value: min(max(progress, 0), 1), total: 1)
+                .tint(PlannerPalette.primary)
+                .accessibilityLabel(Text(verbatim: statusLabel))
+                .accessibilityValue(Text("\(Int(progress * 100))%"))
+            if let error {
+                Text(verbatim: error)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
         }
+        .padding(12)
         .background(
             PlannerPalette.cardFill(for: colorScheme),
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
