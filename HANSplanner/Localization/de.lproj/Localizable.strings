@@ -758,6 +758,7 @@
 "Share URL" = "Freigabelink";
 "%d shared items" = "%d freigegebene Elemente";
 "Files and folders" = "Dateien und Ordner";
+"View shared link" = "Freigabelink ansehen";
 "Search linked files and folders" = "Freigegebene Dateien und Ordner suchen";
 "No linked files or folders" = "Keine freigegebenen Dateien oder Ordner";
 "This share link has no matching content." = "Dieser Freigabelink enthält keine passenden Inhalte.";

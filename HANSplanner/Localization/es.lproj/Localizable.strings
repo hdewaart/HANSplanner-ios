@@ -758,6 +758,7 @@
 "Share URL" = "Enlace para compartir";
 "%d shared items" = "%d elementos compartidos";
 "Files and folders" = "Archivos y carpetas";
+"View shared link" = "Ver enlace compartido";
 "Search linked files and folders" = "Buscar archivos y carpetas compartidos";
 "No linked files or folders" = "No hay archivos ni carpetas compartidos";
 "This share link has no matching content." = "Este enlace compartido no tiene contenido coincidente.";

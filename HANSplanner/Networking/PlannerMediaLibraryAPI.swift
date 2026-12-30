@@ -108,43 +108,28 @@ struct PlannerMediaLibraryShareLink: Decodable, Identifiable {
     }
 }
 
-struct PlannerMediaLibraryShareLinkContentItem: Decodable, Identifiable {
-    let id: Int
-    let displayTitle: String?
-    let filename: String?
-    let originalFilename: String?
-    let folderPath: String?
-    let sizeHuman: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case id
-        case displayTitle = "display_title"
-        case filename
-        case originalFilename = "original_filename"
-        case folderPath = "folder_path"
-        case sizeHuman = "size_human"
-    }
-
-    var title: String {
-        [displayTitle, filename, originalFilename]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-            ?? String.localizedStringWithFormat(
-                String(localized: "File %d", locale: PlannerApplicationLanguage.currentLocale),
-                id
-            )
-    }
-}
-
 struct PlannerMediaLibraryShareLinkContents: Decodable {
     let folderPaths: [String]
+    let rootFolderPaths: [String]
     let folderIDsByPath: [String: Int]
-    let items: [PlannerMediaLibraryShareLinkContentItem]
+    let folders: [PlannerMediaLibraryFolder]
+    let items: [PlannerMediaLibraryItem]
 
     private enum CodingKeys: String, CodingKey {
         case folderPaths = "folder_paths"
+        case rootFolderPaths = "root_folder_paths"
         case folderIDsByPath = "folder_ids_by_path"
+        case folders
         case items
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        folderPaths = try container.decodeIfPresent([String].self, forKey: .folderPaths) ?? []
+        rootFolderPaths = try container.decodeIfPresent([String].self, forKey: .rootFolderPaths) ?? []
+        folderIDsByPath = try container.decodeIfPresent([String: Int].self, forKey: .folderIDsByPath) ?? [:]
+        folders = try container.decodeIfPresent([PlannerMediaLibraryFolder].self, forKey: .folders) ?? []
+        items = try container.decodeIfPresent([PlannerMediaLibraryItem].self, forKey: .items) ?? []
     }
 }
 

@@ -160,11 +160,23 @@ final class PlannerMediaLibraryTests: XCTestCase {
     func testDecodesShareLinkContents() throws {
         let json = """
         {
-          "folder_paths": ["Campaign/Assets"],
+          "folder_paths": ["Campaign", "Campaign/Assets"],
+          "root_folder_paths": ["Campaign"],
           "folder_ids_by_path": {
             "Campaign": 4,
             "Campaign/Assets": 9
           },
+          "folders": [
+            {
+              "id": 9,
+              "name": "Assets",
+              "path": "Campaign/Assets",
+              "item_count": 1,
+              "preview_images": [
+                { "id": 13 }
+              ]
+            }
+          ],
           "items": [
             {
               "id": 13,
@@ -183,8 +195,11 @@ final class PlannerMediaLibraryTests: XCTestCase {
             from: json
         )
 
-        XCTAssertEqual(contents.folderPaths, ["Campaign/Assets"])
+        XCTAssertEqual(contents.folderPaths, ["Campaign", "Campaign/Assets"])
+        XCTAssertEqual(contents.rootFolderPaths, ["Campaign"])
         XCTAssertEqual(contents.folderIDsByPath["Campaign/Assets"], 9)
+        XCTAssertEqual(contents.folders.first?.itemCount, 1)
+        XCTAssertEqual(contents.folders.first?.previewImages.first?.id, 13)
         XCTAssertEqual(contents.items.first?.title, "Launch image")
         XCTAssertEqual(contents.items.first?.folderPath, "Campaign/Assets")
     }

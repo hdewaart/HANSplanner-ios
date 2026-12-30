@@ -439,6 +439,8 @@ private struct FileLibraryShareLinkEditor: View {
     @State private var isSaving = false
     @State private var error: String?
 
+    @Environment(\.openURL) private var openURL
+
     init(
         link: PlannerMediaLibraryShareLink,
         api: PlannerAPI,
@@ -486,25 +488,37 @@ private struct FileLibraryShareLinkEditor: View {
                             .buttonStyle(.borderless)
                         }
                     }
-                    NavigationLink {
-                        FileLibraryShareLinkContentsView(
-                            api: api,
-                            session: session,
-                            companyID: companyID,
-                            shareLinkID: link.id,
-                            itemCount: $itemCount,
-                            onContentChanged: onContentChanged
-                        )
-                    } label: {
-                        HStack {
-                            Label("Files and folders", systemImage: "folder")
-                            Spacer()
-                            Text(String.localizedStringWithFormat(
-                                String(localized: "%d shared items", locale: PlannerApplicationLanguage.currentLocale),
-                                itemCount
-                            ))
-                            .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        NavigationLink {
+                            FileLibraryShareLinkContentsView(
+                                api: api,
+                                session: session,
+                                companyID: companyID,
+                                shareLinkID: link.id,
+                                itemCount: $itemCount,
+                                onContentChanged: onContentChanged
+                            )
+                        } label: {
+                            HStack {
+                                Label("Files and folders", systemImage: "folder")
+                                Spacer()
+                                Text(String.localizedStringWithFormat(
+                                    String(localized: "%d shared items", locale: PlannerApplicationLanguage.currentLocale),
+                                    itemCount
+                                ))
+                                .foregroundStyle(.secondary)
+                            }
                         }
+                        Button {
+                            if let url = link.url.flatMap(URL.init(string:)) {
+                                openURL(url)
+                            }
+                        } label: {
+                            Image(systemName: "eye")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(link.url.flatMap(URL.init(string:)) == nil)
+                        .accessibilityLabel("View shared link")
                     }
                 }
 

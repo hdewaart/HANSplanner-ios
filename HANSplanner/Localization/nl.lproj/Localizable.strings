@@ -758,6 +758,7 @@
 "Share URL" = "Deellink";
 "%d shared items" = "%d gedeelde items";
 "Files and folders" = "Bestanden en mappen";
+"View shared link" = "Gedeelde link bekijken";
 "Search linked files and folders" = "Gedeelde bestanden en mappen zoeken";
 "No linked files or folders" = "Geen gedeelde bestanden of mappen";
 "This share link has no matching content." = "Deze gedeelde link bevat geen overeenkomende inhoud.";
