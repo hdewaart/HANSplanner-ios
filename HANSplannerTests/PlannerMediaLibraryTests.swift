@@ -124,6 +124,71 @@ final class PlannerMediaLibraryTests: XCTestCase {
         XCTAssertEqual(page.lastPage, 2)
     }
 
+    func testDecodesShareLinkNotificationPreferences() throws {
+        let json = """
+        {
+          "id": 7,
+          "title": "Review",
+          "item_count": 3,
+          "url": "https://example.test/share/abc",
+          "visibility": "restricted",
+          "is_enabled": true,
+          "is_expired": false,
+          "allowed_emails": ["reviewer@example.test"],
+          "notify_download": true,
+          "notify_read": false,
+          "notify_comment": true,
+          "allow_comments": true,
+          "allow_downloads": false,
+          "allow_versions": true,
+          "expires_at": "2027-01-15T10:30:00+00:00",
+          "last_viewed_at": null,
+          "view_count": 0,
+          "download_count": 0,
+          "created_by": "Hans",
+          "created_at": "2026-12-30T12:00:00+00:00"
+        }
+        """.data(using: .utf8)!
+
+        let link = try JSONDecoder().decode(PlannerMediaLibraryShareLink.self, from: json)
+
+        XCTAssertTrue(link.notifyDownload)
+        XCTAssertFalse(link.notifyRead)
+        XCTAssertTrue(link.notifyComment)
+    }
+
+    func testDecodesShareLinkContents() throws {
+        let json = """
+        {
+          "folder_paths": ["Campaign/Assets"],
+          "folder_ids_by_path": {
+            "Campaign": 4,
+            "Campaign/Assets": 9
+          },
+          "items": [
+            {
+              "id": 13,
+              "display_title": "Launch image",
+              "filename": "launch.jpg",
+              "original_filename": "launch.jpg",
+              "folder_path": "Campaign/Assets",
+              "size_human": "2 MB"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let contents = try JSONDecoder().decode(
+            PlannerMediaLibraryShareLinkContents.self,
+            from: json
+        )
+
+        XCTAssertEqual(contents.folderPaths, ["Campaign/Assets"])
+        XCTAssertEqual(contents.folderIDsByPath["Campaign/Assets"], 9)
+        XCTAssertEqual(contents.items.first?.title, "Launch image")
+        XCTAssertEqual(contents.items.first?.folderPath, "Campaign/Assets")
+    }
+
     func testBroadcastRefreshMergesOnlyChangedVersionCards() throws {
         let unchanged = try version(id: 1, number: 3, isLatest: false)
         let changed = try version(id: 2, number: 2, isLatest: false)

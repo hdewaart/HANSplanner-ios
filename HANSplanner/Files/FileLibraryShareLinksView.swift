@@ -97,18 +97,26 @@ struct FileLibraryShareLinksView: View {
                 }
             }
             .task(id: loadTaskID) { await loadLinks() }
-            .sheet(item: $editingLink) { link in
-                FileLibraryShareLinkEditor(
-                    link: link,
-                    api: api,
-                    session: session,
-                    companyID: companyID,
-                    onSaved: {
-                        editingLink = nil
-                        actionMessage = String(localized: "Share settings saved.")
-                        Task { await loadLinks() }
-                    }
+            .navigationDestination(
+                isPresented: Binding(
+                    get: { editingLink != nil },
+                    set: { if !$0 { editingLink = nil } }
                 )
+            ) {
+                if let link = editingLink {
+                    FileLibraryShareLinkEditor(
+                        link: link,
+                        api: api,
+                        session: session,
+                        companyID: companyID,
+                        onContentChanged: { Task { await loadLinks() } },
+                        onSaved: {
+                            editingLink = nil
+                            actionMessage = String(localized: "Share settings saved.")
+                            Task { await loadLinks() }
+                        }
+                    )
+                }
             }
             .confirmationDialog(
                 "Delete share link?",
@@ -412,12 +420,22 @@ private struct FileLibraryShareLinkEditor: View {
     let api: PlannerAPI
     let session: PlannerSession
     let companyID: Int?
+    let onContentChanged: () -> Void
     let onSaved: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var title: String
     @State private var isEnabled: Bool
     @State private var visibility: String
+    @State private var allowedEmails: String
+    @State private var notifyDownload: Bool
+    @State private var notifyRead: Bool
+    @State private var notifyComment: Bool
+    @State private var allowComments: Bool
+    @State private var allowDownloads: Bool
+    @State private var allowVersions: Bool
+    @State private var hasExpiration: Bool
+    @State private var expirationDate: Date
+    @State private var itemCount: Int
     @State private var isSaving = false
     @State private var error: String?
 
@@ -426,43 +444,121 @@ private struct FileLibraryShareLinkEditor: View {
         api: PlannerAPI,
         session: PlannerSession,
         companyID: Int?,
+        onContentChanged: @escaping () -> Void,
         onSaved: @escaping () -> Void
     ) {
         self.link = link
         self.api = api
         self.session = session
         self.companyID = companyID
+        self.onContentChanged = onContentChanged
         self.onSaved = onSaved
         _title = State(initialValue: link.title)
         _isEnabled = State(initialValue: link.isEnabled)
         _visibility = State(initialValue: link.visibility)
+        _allowedEmails = State(initialValue: link.allowedEmails.joined(separator: "\n"))
+        _notifyDownload = State(initialValue: link.notifyDownload)
+        _notifyRead = State(initialValue: link.notifyRead)
+        _notifyComment = State(initialValue: link.notifyComment)
+        _allowComments = State(initialValue: link.allowComments)
+        _allowDownloads = State(initialValue: link.allowDownloads)
+        _allowVersions = State(initialValue: link.allowVersions)
+        let expiration = link.expiresAt.flatMap(Self.date(from:))
+        _hasExpiration = State(initialValue: expiration != nil)
+        _expirationDate = State(initialValue: expiration ?? Date())
+        _itemCount = State(initialValue: link.itemCount)
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Title", text: $title)
-                Toggle("Enabled", isOn: $isEnabled)
-                Picker("Who can access", selection: $visibility) {
-                    Text("Anyone with the link").tag("public")
-                    Text("Selected people").tag("restricted")
+        Form {
+                Section("Link") {
+                    TextField("Title", text: $title)
+                    Toggle("Enabled", isOn: $isEnabled)
+                    if let url = link.url, !url.isEmpty {
+                        HStack(spacing: 12) {
+                            TextField("Share URL", text: .constant(url))
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .textSelection(.enabled)
+                            Button("Copy") {
+                                UIPasteboard.general.string = url
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                    NavigationLink {
+                        FileLibraryShareLinkContentsView(
+                            api: api,
+                            session: session,
+                            companyID: companyID,
+                            shareLinkID: link.id,
+                            itemCount: $itemCount,
+                            onContentChanged: onContentChanged
+                        )
+                    } label: {
+                        HStack {
+                            Label("Files and folders", systemImage: "folder")
+                            Spacer()
+                            Text(String.localizedStringWithFormat(
+                                String(localized: "%d shared items", locale: PlannerApplicationLanguage.currentLocale),
+                                itemCount
+                            ))
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Section("Visibility") {
+                    Picker("Who can access", selection: $visibility) {
+                        Text("Anyone with the link").tag("public")
+                        Text("Selected people").tag("restricted")
+                    }
+                    if visibility == "restricted" {
+                        TextField("Allowed email addresses", text: $allowedEmails, axis: .vertical)
+                            .lineLimit(3...8)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Text("Enter one address per line or separate addresses with commas.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("Notifications") {
+                    Toggle("Notify on download", isOn: $notifyDownload)
+                    Toggle("Notify when recipient opens email or link", isOn: $notifyRead)
+                    Toggle("Notify on comment", isOn: $notifyComment)
+                }
+
+                Section("Permissions") {
+                    Toggle("Allow comments", isOn: $allowComments)
+                    Toggle("Allow downloads", isOn: $allowDownloads)
+                    Toggle("Allow new versions", isOn: $allowVersions)
+                }
+
+                Section("Expiration") {
+                    Toggle("Set expiration", isOn: $hasExpiration)
+                    if hasExpiration {
+                        DatePicker(
+                            "Expires at",
+                            selection: $expirationDate,
+                            displayedComponents: [.date, .hourAndMinute]
+                        )
+                    }
                 }
                 if let error {
-                    Text(verbatim: error)
-                        .foregroundStyle(.red)
+                    Section {
+                        Text(verbatim: error)
+                            .foregroundStyle(.red)
+                    }
                 }
-            }
-            .navigationTitle("Edit share")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .disabled(isSaving)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isSaving ? "Saving…" : "Save") { Task { await save() } }
-                        .disabled(isSaving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+        }
+        .navigationTitle("Edit share")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(isSaving ? "Saving…" : "Save") { Task { await save() } }
+                    .disabled(isSaving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
     }
@@ -480,11 +576,41 @@ private struct FileLibraryShareLinkEditor: View {
                 link: link,
                 title: title,
                 isEnabled: isEnabled,
-                visibility: visibility
+                visibility: visibility,
+                allowedEmails: parsedAllowedEmails,
+                notifyDownload: notifyDownload,
+                notifyRead: notifyRead,
+                notifyComment: notifyComment,
+                allowComments: allowComments,
+                allowDownloads: allowDownloads,
+                allowVersions: allowVersions,
+                expiresAt: hasExpiration ? Self.string(from: expirationDate) : nil
             )
             onSaved()
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    private var parsedAllowedEmails: [String] {
+        allowedEmails
+            .components(separatedBy: CharacterSet(charactersIn: ",\n"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func date(from value: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        if let date = formatter.date(from: value) {
+            return date
+        }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: value)
+    }
+
+    private static func string(from date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
     }
 }

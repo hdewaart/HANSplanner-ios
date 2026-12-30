@@ -71,6 +71,9 @@ struct PlannerMediaLibraryShareLink: Decodable, Identifiable {
     let isEnabled: Bool
     let isExpired: Bool
     let allowedEmails: [String]
+    let notifyDownload: Bool
+    let notifyRead: Bool
+    let notifyComment: Bool
     let allowComments: Bool
     let allowDownloads: Bool
     let allowVersions: Bool
@@ -90,6 +93,9 @@ struct PlannerMediaLibraryShareLink: Decodable, Identifiable {
         case isEnabled = "is_enabled"
         case isExpired = "is_expired"
         case allowedEmails = "allowed_emails"
+        case notifyDownload = "notify_download"
+        case notifyRead = "notify_read"
+        case notifyComment = "notify_comment"
         case allowComments = "allow_comments"
         case allowDownloads = "allow_downloads"
         case allowVersions = "allow_versions"
@@ -99,6 +105,46 @@ struct PlannerMediaLibraryShareLink: Decodable, Identifiable {
         case downloadCount = "download_count"
         case createdBy = "created_by"
         case createdAt = "created_at"
+    }
+}
+
+struct PlannerMediaLibraryShareLinkContentItem: Decodable, Identifiable {
+    let id: Int
+    let displayTitle: String?
+    let filename: String?
+    let originalFilename: String?
+    let folderPath: String?
+    let sizeHuman: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case displayTitle = "display_title"
+        case filename
+        case originalFilename = "original_filename"
+        case folderPath = "folder_path"
+        case sizeHuman = "size_human"
+    }
+
+    var title: String {
+        [displayTitle, filename, originalFilename]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+            ?? String.localizedStringWithFormat(
+                String(localized: "File %d", locale: PlannerApplicationLanguage.currentLocale),
+                id
+            )
+    }
+}
+
+struct PlannerMediaLibraryShareLinkContents: Decodable {
+    let folderPaths: [String]
+    let folderIDsByPath: [String: Int]
+    let items: [PlannerMediaLibraryShareLinkContentItem]
+
+    private enum CodingKeys: String, CodingKey {
+        case folderPaths = "folder_paths"
+        case folderIDsByPath = "folder_ids_by_path"
+        case items
     }
 }
 
@@ -119,6 +165,14 @@ struct PlannerMediaLibraryShareLinksPage: Decodable {
 }
 
 private struct MediaLibraryShareLinkAddReply: Decodable {
+    let itemCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case itemCount = "item_count"
+    }
+}
+
+private struct MediaLibraryShareLinkRemovalReply: Decodable {
     let itemCount: Int
 
     private enum CodingKeys: String, CodingKey {
@@ -257,7 +311,15 @@ extension PlannerAPI {
         link: PlannerMediaLibraryShareLink,
         title: String,
         isEnabled: Bool,
-        visibility: String
+        visibility: String,
+        allowedEmails: [String],
+        notifyDownload: Bool,
+        notifyRead: Bool,
+        notifyComment: Bool,
+        allowComments: Bool,
+        allowDownloads: Bool,
+        allowVersions: Bool,
+        expiresAt: String?
     ) async throws {
         var request = try authenticatedMediaLibraryRequest(
             path: "api/v1/media-library/share-links/\(link.id)",
@@ -270,12 +332,15 @@ extension PlannerAPI {
             "title": title.trimmingCharacters(in: .whitespacesAndNewlines),
             "is_enabled": isEnabled,
             "visibility": visibility,
-            "allowed_emails": link.allowedEmails,
-            "allow_comments": link.allowComments,
-            "allow_downloads": link.allowDownloads,
-            "allow_versions": link.allowVersions
+            "allowed_emails": allowedEmails,
+            "notify_download": notifyDownload,
+            "notify_read": notifyRead,
+            "notify_comment": notifyComment,
+            "allow_comments": allowComments,
+            "allow_downloads": allowDownloads,
+            "allow_versions": allowVersions
         ]
-        body["expires_at"] = link.expiresAt.map { $0 as Any } ?? NSNull()
+        body["expires_at"] = expiresAt.map { $0 as Any } ?? NSNull()
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let _: MediaLibraryMessageEnvelope = try await perform(request)
     }
@@ -323,6 +388,51 @@ extension PlannerAPI {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["item_ids": itemIDs])
         let _: MediaLibraryShareLinkAddReply = try await perform(request)
+    }
+
+    func getMediaLibraryShareLinkContents(
+        session: PlannerSession,
+        companyID: Int,
+        shareLinkID: Int
+    ) async throws -> PlannerMediaLibraryShareLinkContents {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/share-links/\(shareLinkID)/items",
+            session: session,
+            companyID: companyID
+        )
+        return try await perform(request)
+    }
+
+    func removeMediaLibraryShareLinkItem(
+        session: PlannerSession,
+        companyID: Int,
+        shareLinkID: Int,
+        itemID: Int
+    ) async throws -> Int {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/share-links/\(shareLinkID)/items/\(itemID)",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "DELETE"
+        let reply: MediaLibraryShareLinkRemovalReply = try await perform(request)
+        return reply.itemCount
+    }
+
+    func removeMediaLibraryShareLinkFolder(
+        session: PlannerSession,
+        companyID: Int,
+        shareLinkID: Int,
+        folderID: Int
+    ) async throws -> Int {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/share-links/\(shareLinkID)/folders/\(folderID)",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "DELETE"
+        let reply: MediaLibraryShareLinkRemovalReply = try await perform(request)
+        return reply.itemCount
     }
 
     func getRecentlyDeletedMediaLibraryPage(
