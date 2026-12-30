@@ -66,6 +66,8 @@ struct FileLibraryView: View {
     @State private var uploadCancellationRequested = false
     @State private var uploadProgress = 0.0
     @State private var uploadFileName = ""
+    @State private var uploadFileIndex = 0
+    @State private var uploadFileCount = 0
     @State private var uploadError: String?
     @State private var transferRequest: FileLibraryTransferRequest?
     @State private var transferMessage: String?
@@ -366,6 +368,8 @@ struct FileLibraryView: View {
         FileLibraryUploadProgressCard(
             fileName: uploadFileName,
             progress: uploadProgress,
+            fileIndex: uploadFileIndex,
+            fileCount: uploadFileCount,
             error: uploadError,
             isUploading: isUploading,
             isSaving: isSavingUpload,
@@ -2061,6 +2065,8 @@ struct FileLibraryView: View {
         isCancelingUpload = false
         uploadCancellationRequested = false
         uploadError = nil
+        uploadFileIndex = 0
+        uploadFileCount = 0
         let destinationFolderID = folderID
         var uploadIDs: [String] = []
         defer {
@@ -2083,11 +2089,13 @@ struct FileLibraryView: View {
             }.value
             let totalBytes = files.reduce(Int64(0)) { $0 + $1.size }
             var uploadedBytes: Int64 = 0
+            uploadFileCount = files.count
 
-            for file in files {
+            for (fileIndex, file) in files.enumerated() {
                 if uploadCancellationRequested {
                     throw FileLibraryUploadError.cancelled
                 }
+                uploadFileIndex = fileIndex + 1
                 let url = file.url
                 uploadFileName = file.relativePath.isEmpty
                     ? url.lastPathComponent

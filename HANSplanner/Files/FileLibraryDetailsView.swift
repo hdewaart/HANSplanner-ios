@@ -588,6 +588,8 @@ struct FileLibraryDetailsView: View {
         FileLibraryUploadProgressCard(
             fileName: uploadFileName,
             progress: uploadProgress,
+            fileIndex: 0,
+            fileCount: 0,
             error: uploadError,
             isUploading: isUploading,
             isSaving: isSavingUpload,

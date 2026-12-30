@@ -127,6 +127,8 @@ struct FileLibraryInfoProgressPanel: View {
 struct FileLibraryUploadProgressCard: View {
     let fileName: String
     let progress: Double
+    let fileIndex: Int
+    let fileCount: Int
     let error: String?
     let isUploading: Bool
     let isSaving: Bool
@@ -166,6 +168,11 @@ struct FileLibraryUploadProgressCard: View {
                 Text(verbatim: statusLabel)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if fileCount > 1 {
+                    Text("\(fileIndex)/\(fileCount)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer(minLength: 8)
                 Text("\(Int(progress * 100))%")
                     .font(.caption.weight(.semibold))
