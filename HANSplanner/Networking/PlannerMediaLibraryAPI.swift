@@ -67,17 +67,55 @@ struct PlannerMediaLibraryShareLink: Decodable, Identifiable {
     let title: String
     let itemCount: Int
     let url: String?
+    let visibility: String
+    let isEnabled: Bool
+    let isExpired: Bool
+    let allowedEmails: [String]
+    let allowComments: Bool
+    let allowDownloads: Bool
+    let allowVersions: Bool
+    let expiresAt: String?
+    let lastViewedAt: String?
+    let viewCount: Int
+    let downloadCount: Int?
+    let createdBy: String?
+    let createdAt: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
         case title
         case itemCount = "item_count"
         case url
+        case visibility
+        case isEnabled = "is_enabled"
+        case isExpired = "is_expired"
+        case allowedEmails = "allowed_emails"
+        case allowComments = "allow_comments"
+        case allowDownloads = "allow_downloads"
+        case allowVersions = "allow_versions"
+        case expiresAt = "expires_at"
+        case lastViewedAt = "last_viewed_at"
+        case viewCount = "view_count"
+        case downloadCount = "download_count"
+        case createdBy = "created_by"
+        case createdAt = "created_at"
     }
 }
 
-private struct MediaLibraryShareLinksEnvelope: Decodable {
+struct PlannerMediaLibraryShareLinksPage: Decodable {
     let items: [PlannerMediaLibraryShareLink]
+    let total: Int
+    let pagination: Pagination
+
+    struct Pagination: Decodable {
+        let currentPage: Int
+        let lastPage: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case currentPage = "current_page"
+            case lastPage = "last_page"
+        }
+    }
 }
 
 private struct MediaLibraryShareLinkAddReply: Decodable {
@@ -170,19 +208,104 @@ extension PlannerAPI {
         companyID: Int,
         search: String = ""
     ) async throws -> [PlannerMediaLibraryShareLink] {
+        let page = try await getMediaLibraryShareLinksPage(
+            session: session,
+            companyID: companyID,
+            search: search
+        )
+        return page.items
+    }
+
+    func getMediaLibraryShareLinksPage(
+        session: PlannerSession,
+        companyID: Int,
+        search: String = "",
+        page: Int = 1,
+        titleFilter: String = "",
+        visibilityFilter: String = "",
+        statusFilter: String = ""
+    ) async throws -> PlannerMediaLibraryShareLinksPage {
+        var queryItems = [
+            URLQueryItem(name: "page", value: String(max(1, page))),
+            URLQueryItem(name: "sortBy", value: "created_at"),
+            URLQueryItem(name: "sortDir", value: "desc")
+        ]
+        if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            queryItems.append(URLQueryItem(name: "search", value: search))
+        }
+        if !titleFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            queryItems.append(URLQueryItem(name: "filters[title]", value: titleFilter))
+        }
+        if !visibilityFilter.isEmpty {
+            queryItems.append(URLQueryItem(name: "filters[visibility]", value: visibilityFilter))
+        }
+        if !statusFilter.isEmpty {
+            queryItems.append(URLQueryItem(name: "filters[is_expired]", value: statusFilter))
+        }
         let request = try authenticatedMediaLibraryRequest(
             path: "api/v1/media-library/share-links",
-            queryItems: [
-                URLQueryItem(name: "page", value: "1"),
-                URLQueryItem(name: "sortBy", value: "created_at"),
-                URLQueryItem(name: "sortDir", value: "desc"),
-                URLQueryItem(name: "search", value: search.trimmingCharacters(in: .whitespacesAndNewlines))
-            ],
+            queryItems: queryItems,
             session: session,
             companyID: companyID
         )
-        let envelope: MediaLibraryShareLinksEnvelope = try await perform(request)
-        return envelope.items
+        return try await perform(request)
+    }
+
+    func updateMediaLibraryShareLink(
+        session: PlannerSession,
+        companyID: Int,
+        link: PlannerMediaLibraryShareLink,
+        title: String,
+        isEnabled: Bool,
+        visibility: String
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/share-links/\(link.id)",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body: [String: Any] = [
+            "title": title.trimmingCharacters(in: .whitespacesAndNewlines),
+            "is_enabled": isEnabled,
+            "visibility": visibility,
+            "allowed_emails": link.allowedEmails,
+            "allow_comments": link.allowComments,
+            "allow_downloads": link.allowDownloads,
+            "allow_versions": link.allowVersions
+        ]
+        body["expires_at"] = link.expiresAt.map { $0 as Any } ?? NSNull()
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let _: MediaLibraryMessageEnvelope = try await perform(request)
+    }
+
+    func deleteMediaLibraryShareLink(
+        session: PlannerSession,
+        companyID: Int,
+        shareLinkID: Int
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/share-links/\(shareLinkID)",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "DELETE"
+        let _: MediaLibraryMessageEnvelope = try await perform(request)
+    }
+
+    func duplicateMediaLibraryShareLink(
+        session: PlannerSession,
+        companyID: Int,
+        shareLinkID: Int
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/share-links/\(shareLinkID)/duplicate",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        let _: MediaLibraryMessageEnvelope = try await perform(request)
     }
 
     func addMediaLibraryItemsToShareLink(

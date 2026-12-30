@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct FileLibraryShareLinksView: View {
     let api: PlannerAPI
@@ -7,78 +8,255 @@ struct FileLibraryShareLinksView: View {
 
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var links: [PlannerMediaLibraryShareLink] = []
     @State private var isLoading = true
+    @State private var isLoadingMore = false
     @State private var loadError: String?
+    @State private var loadMoreError: String?
+    @State private var actionMessage: String?
+    @State private var titleFilter = ""
+    @State private var visibilityFilter = ""
+    @State private var statusFilter = ""
+    @State private var page = 1
+    @State private var lastPage = 1
+    @State private var total = 0
+    @State private var editingLink: PlannerMediaLibraryShareLink?
+    @State private var deletingLink: PlannerMediaLibraryShareLink?
+    @State private var activeActionID: Int?
+
+    private var loadTaskID: String {
+        "\(companyID ?? 0):\(titleFilter):\(visibilityFilter):\(statusFilter)"
+    }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if isLoading {
-                    ProgressView()
-                } else if let loadError {
-                    ContentUnavailableView {
-                        Label("Share links unavailable", systemImage: "link")
-                    } description: {
-                        Text(verbatim: loadError)
-                    } actions: {
-                        Button("Try again") {
-                            Task { await loadLinks() }
+            VStack(spacing: 0) {
+                filters
+                if let actionMessage {
+                    Text(actionMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                }
+                Group {
+                    if isLoading {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let loadError {
+                        ContentUnavailableView {
+                            Label("Share links unavailable", systemImage: "link")
+                        } description: {
+                            Text(verbatim: loadError)
+                        } actions: {
+                            Button("Try again") { Task { await loadLinks() } }
                         }
-                    }
-                } else if links.isEmpty {
-                    ContentUnavailableView(
-                        "No share links",
-                        systemImage: "link",
-                        description: Text("There are no available share links.")
-                    )
-                } else {
-                    List(links) { link in
-                        HStack(spacing: 12) {
-                            Button {
-                                guard let url = link.url.flatMap(URL.init(string:)) else { return }
-                                openURL(url)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(verbatim: link.title)
-                                        .foregroundStyle(.primary)
-                                    Text(String.localizedStringWithFormat(
-                                        String(
-                                            localized: "%d files",
-                                            locale: PlannerApplicationLanguage.currentLocale
-                                        ),
-                                        link.itemCount
-                                    ))
-                                    .font(.caption)
+                    } else if links.isEmpty {
+                        ContentUnavailableView(
+                            "No share links",
+                            systemImage: "link",
+                            description: Text("There are no available share links.")
+                        )
+                    } else {
+                        List {
+                            ForEach(links) { link in
+                                shareLinkRow(link)
+                                    .onAppear {
+                                        if link.id == links.last?.id {
+                                            Task { await loadNextPage() }
+                                        }
+                                    }
+                            }
+                            if isLoadingMore {
+                                HStack {
+                                    Spacer()
+                                    ProgressView()
+                                    Spacer()
+                                }
+                            } else if let loadMoreError {
+                                Button("Try again") {
+                                    Task { await loadNextPage() }
+                                }
+                                .foregroundStyle(.red)
+                                Text(verbatim: loadMoreError)
+                                    .font(.footnote)
                                     .foregroundStyle(.secondary)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(link.url.flatMap(URL.init(string:)) == nil)
-
-                            if let url = link.url.flatMap(URL.init(string:)) {
-                                ShareLink(item: url) {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .accessibilityLabel("Share link")
                             }
                         }
+                        .listStyle(.insetGrouped)
                     }
-                    .listStyle(.insetGrouped)
                 }
             }
-            .navigationTitle("Share Links")
+            .navigationTitle("All Share Links")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
             }
-            .task { await loadLinks() }
+            .task(id: loadTaskID) { await loadLinks() }
+            .sheet(item: $editingLink) { link in
+                FileLibraryShareLinkEditor(
+                    link: link,
+                    api: api,
+                    session: session,
+                    companyID: companyID,
+                    onSaved: {
+                        editingLink = nil
+                        actionMessage = String(localized: "Share settings saved.")
+                        Task { await loadLinks() }
+                    }
+                )
+            }
+            .confirmationDialog(
+                "Delete share link?",
+                isPresented: Binding(
+                    get: { deletingLink != nil },
+                    set: { if !$0 { deletingLink = nil } }
+                ),
+                presenting: deletingLink
+            ) { link in
+                Button("Delete", role: .destructive) {
+                    Task { await delete(link) }
+                }
+                Button("Cancel", role: .cancel) { deletingLink = nil }
+            } message: { link in
+                Text("Permanently delete “\(link.title)”? Its short URL will stop working.")
+            }
         }
+    }
+
+    private var filters: some View {
+        VStack(spacing: 8) {
+            TextField("Filter title…", text: $titleFilter)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                Picker("Who can access", selection: $visibilityFilter) {
+                    Text("All").tag("")
+                    Text("Anyone with the link").tag("public")
+                    Text("Selected people").tag("restricted")
+                }
+                Picker("Status", selection: $statusFilter) {
+                    Text("All").tag("")
+                    Text("Active").tag("active")
+                    Text("Disabled").tag("disabled")
+                    Text("Expired").tag("expired")
+                }
+            }
+            .pickerStyle(.menu)
+            Text(String.localizedStringWithFormat(
+                String(localized: "%d shares", locale: PlannerApplicationLanguage.currentLocale),
+                total
+            ))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal)
+        .padding(.top, 8)
+    }
+
+    @ViewBuilder
+    private func shareLinkRow(_ link: PlannerMediaLibraryShareLink) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: link.title)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text(String.localizedStringWithFormat(
+                        String(localized: "%d files", locale: PlannerApplicationLanguage.currentLocale),
+                        link.itemCount
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer()
+                let isActive = link.isEnabled && !link.isExpired
+                let activeBadgeColors = PlannerPalette.shareLinkActiveBadgeColors(for: colorScheme)
+                HStack(spacing: 8) {
+                    Text(link.visibility == "public" ? "Anyone with the link" : "Selected people")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.secondary.opacity(0.12), in: Capsule())
+                    Text(statusTitle(for: link))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(isActive ? activeBadgeColors.content : Color.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            isActive ? activeBadgeColors.fill : Color.secondary.opacity(0.12),
+                            in: Capsule()
+                        )
+                }
+            }
+            HStack(spacing: 12) {
+                Text("Last viewed: \(link.lastViewedAt.map(shortDate) ?? "Never viewed")")
+                Text("Views: \(link.viewCount)")
+                Text("Downloads: \(link.downloadCount.map { String($0) } ?? "—")")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            Text("Created by: \(link.createdBy ?? "—") · Created on: \(link.createdAt.map(shortDate) ?? "—")")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            HStack {
+                if let url = link.url.flatMap(URL.init(string:)) {
+                    HStack(spacing: 2) {
+                        shareLinkFooterButton(
+                            title: "Open",
+                            accessibilityLabel: "Open share link",
+                            systemImage: "arrow.up.right.square",
+                            tint: PlannerPalette.primary
+                        ) {
+                            openURL(url)
+                        }
+                        shareLinkFooterButton(
+                            title: "Copy",
+                            accessibilityLabel: "Copy share link",
+                            systemImage: "doc.on.doc",
+                            tint: PlannerPalette.primary
+                        ) {
+                            copyShareLink(url)
+                        }
+                    }
+                }
+                Spacer()
+                HStack(spacing: 2) {
+                    shareLinkFooterButton(
+                        title: "Edit",
+                        accessibilityLabel: "Edit share",
+                        systemImage: "pencil",
+                        tint: PlannerPalette.shareLinkActionIconColor(for: colorScheme)
+                    ) {
+                        editingLink = link
+                    }
+                    shareLinkFooterButton(
+                        title: "Duplicate",
+                        accessibilityLabel: "Duplicate share link",
+                        systemImage: "doc.on.doc",
+                        tint: PlannerPalette.shareLinkActionIconColor(for: colorScheme)
+                    ) {
+                        Task { await duplicate(link) }
+                    }
+                    shareLinkFooterButton(
+                        title: "Delete",
+                        accessibilityLabel: "Delete share link",
+                        systemImage: "trash",
+                        tint: .red
+                    ) {
+                        deletingLink = link
+                    }
+                }
+                .disabled(activeActionID != nil)
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     @MainActor
@@ -93,16 +271,220 @@ struct FileLibraryShareLinksView: View {
         }
         isLoading = true
         loadError = nil
+        isLoadingMore = false
+        loadMoreError = nil
+        page = 1
+        lastPage = 1
+        links = []
         defer { isLoading = false }
         do {
-            links = try await api.getMediaLibraryShareLinks(
+            let result = try await api.getMediaLibraryShareLinksPage(
                 session: session,
-                companyID: companyID
+                companyID: companyID,
+                page: page,
+                titleFilter: titleFilter,
+                visibilityFilter: visibilityFilter,
+                statusFilter: statusFilter
             )
+            links = result.items
+            total = result.total
+            lastPage = max(1, result.pagination.lastPage)
+            if page != result.pagination.currentPage {
+                page = result.pagination.currentPage
+            }
         } catch is CancellationError {
             return
         } catch {
             loadError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func loadNextPage() async {
+        guard let companyID,
+              !isLoading,
+              !isLoadingMore,
+              page < lastPage else {
+            return
+        }
+        isLoadingMore = true
+        loadMoreError = nil
+        defer { isLoadingMore = false }
+        do {
+            let result = try await api.getMediaLibraryShareLinksPage(
+                session: session,
+                companyID: companyID,
+                page: page + 1,
+                titleFilter: titleFilter,
+                visibilityFilter: visibilityFilter,
+                statusFilter: statusFilter
+            )
+            var loadedIDs = Set(links.map(\.id))
+            links.append(contentsOf: result.items.filter { loadedIDs.insert($0.id).inserted })
+            page = result.pagination.currentPage
+            lastPage = max(1, result.pagination.lastPage)
+            total = result.total
+        } catch is CancellationError {
+            return
+        } catch {
+            loadMoreError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func duplicate(_ link: PlannerMediaLibraryShareLink) async {
+        guard let companyID, activeActionID == nil else { return }
+        activeActionID = link.id
+        defer { activeActionID = nil }
+        do {
+            try await api.duplicateMediaLibraryShareLink(
+                session: session,
+                companyID: companyID,
+                shareLinkID: link.id
+            )
+            actionMessage = String(localized: "Share link duplicated.")
+            await loadLinks()
+        } catch {
+            actionMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func delete(_ link: PlannerMediaLibraryShareLink) async {
+        guard let companyID, activeActionID == nil else { return }
+        activeActionID = link.id
+        defer { activeActionID = nil }
+        do {
+            try await api.deleteMediaLibraryShareLink(
+                session: session,
+                companyID: companyID,
+                shareLinkID: link.id
+            )
+            deletingLink = nil
+            actionMessage = String(localized: "Share link deleted.")
+            await loadLinks()
+        } catch {
+            actionMessage = error.localizedDescription
+        }
+    }
+
+    private func statusTitle(for link: PlannerMediaLibraryShareLink) -> String {
+        if !link.isEnabled { return String(localized: "Disabled") }
+        if link.isExpired { return String(localized: "Expired") }
+        return String(localized: "Active")
+    }
+
+    private func shortDate(_ value: String) -> String {
+        String(value.prefix(10))
+    }
+
+    private func copyShareLink(_ url: URL) {
+        UIPasteboard.general.string = url.absoluteString
+        actionMessage = String(localized: "Link copied.")
+    }
+
+    private func shareLinkFooterButton(
+        title: String,
+        accessibilityLabel: String,
+        systemImage: String,
+        tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 16, weight: .medium))
+                Text(title)
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(tint)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+private struct FileLibraryShareLinkEditor: View {
+    let link: PlannerMediaLibraryShareLink
+    let api: PlannerAPI
+    let session: PlannerSession
+    let companyID: Int?
+    let onSaved: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var isEnabled: Bool
+    @State private var visibility: String
+    @State private var isSaving = false
+    @State private var error: String?
+
+    init(
+        link: PlannerMediaLibraryShareLink,
+        api: PlannerAPI,
+        session: PlannerSession,
+        companyID: Int?,
+        onSaved: @escaping () -> Void
+    ) {
+        self.link = link
+        self.api = api
+        self.session = session
+        self.companyID = companyID
+        self.onSaved = onSaved
+        _title = State(initialValue: link.title)
+        _isEnabled = State(initialValue: link.isEnabled)
+        _visibility = State(initialValue: link.visibility)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Title", text: $title)
+                Toggle("Enabled", isOn: $isEnabled)
+                Picker("Who can access", selection: $visibility) {
+                    Text("Anyone with the link").tag("public")
+                    Text("Selected people").tag("restricted")
+                }
+                if let error {
+                    Text(verbatim: error)
+                        .foregroundStyle(.red)
+                }
+            }
+            .navigationTitle("Edit share")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(isSaving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "Saving…" : "Save") { Task { await save() } }
+                        .disabled(isSaving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func save() async {
+        guard let companyID else { return }
+        isSaving = true
+        error = nil
+        defer { isSaving = false }
+        do {
+            try await api.updateMediaLibraryShareLink(
+                session: session,
+                companyID: companyID,
+                link: link,
+                title: title,
+                isEnabled: isEnabled,
+                visibility: visibility
+            )
+            onSaved()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

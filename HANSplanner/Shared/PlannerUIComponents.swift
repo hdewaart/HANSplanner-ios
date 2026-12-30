@@ -101,6 +101,24 @@ enum PlannerPalette {
             : Color(red: 21.0 / 255.0, green: 128.0 / 255.0, blue: 61.0 / 255.0)
     }
 
+    static func shareLinkActiveBadgeColors(
+        for colorScheme: ColorScheme
+    ) -> (fill: Color, content: Color) {
+        colorScheme == .dark
+            ? (
+                Color(red: 22.0 / 255.0, green: 101.0 / 255.0, blue: 52.0 / 255.0),
+                Color(red: 220.0 / 255.0, green: 252.0 / 255.0, blue: 231.0 / 255.0)
+            )
+            : (
+                Color(red: 220.0 / 255.0, green: 252.0 / 255.0, blue: 231.0 / 255.0),
+                Color(red: 22.0 / 255.0, green: 101.0 / 255.0, blue: 52.0 / 255.0)
+            )
+    }
+
+    static func shareLinkActionIconColor(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? .white : primary
+    }
+
     static func commentInputFill(for colorScheme: ColorScheme) -> Color {
         colorScheme == .dark
             ? Color(red: 15.0 / 255.0, green: 23.0 / 255.0, blue: 42.0 / 255.0)
