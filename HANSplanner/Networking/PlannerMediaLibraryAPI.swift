@@ -66,11 +66,13 @@ struct PlannerMediaLibraryShareLink: Decodable, Identifiable {
     let id: Int
     let title: String
     let itemCount: Int
+    let url: String?
 
     private enum CodingKeys: String, CodingKey {
         case id
         case title
         case itemCount = "item_count"
+        case url
     }
 }
 

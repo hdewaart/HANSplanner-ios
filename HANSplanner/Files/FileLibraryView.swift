@@ -121,6 +121,7 @@ struct FileLibraryView: View {
     @State private var fileCardActionError: String?
     @State private var shareLinkPickerFiles: [PlannerMediaLibraryItem] = []
     @State private var isShareLinksPickerPresented = false
+    @State private var isShareLinksBrowserPresented = false
     @State private var comparisonFiles: [PlannerMediaLibraryItem]?
 
     private let api = PlannerAPI()
@@ -320,6 +321,9 @@ struct FileLibraryView: View {
                                     systemName: "ellipsis.vertical",
                                     accessibilityLabel: "More actions"
                                 ) {
+                                    Button("Share Links", systemImage: "link") {
+                                        isShareLinksBrowserPresented = true
+                                    }
                                     Button("Recently Deleted", systemImage: "trash") {
                                         isRecentlyDeletedPresented = true
                                     }
@@ -419,6 +423,13 @@ struct FileLibraryView: View {
                             page = 1
                             refreshID += 1
                         }
+                    )
+                }
+                .sheet(isPresented: $isShareLinksBrowserPresented) {
+                    FileLibraryShareLinksView(
+                        api: api,
+                        session: session,
+                        companyID: companyID
                     )
                 }
     }
