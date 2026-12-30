@@ -317,10 +317,10 @@ struct FileLibraryEditDetailsSheet: View {
     private var primaryInformationTitle: String {
         let locale = PlannerApplicationLanguage.currentLocale
         switch file.mediaType?.lowercased() ?? "" {
-        case "video": String(localized: "Video", locale: locale)
-        case "image": String(localized: "Image", locale: locale)
-        case "audio": String(localized: "Audio", locale: locale)
-        default: String(localized: "File", locale: locale)
+        case "video": return String(localized: "Video", locale: locale)
+        case "image": return String(localized: "Image", locale: locale)
+        case "audio": return String(localized: "Audio", locale: locale)
+        default: return String(localized: "File", locale: locale)
         }
     }
 
@@ -328,11 +328,11 @@ struct FileLibraryEditDetailsSheet: View {
         let locale = PlannerApplicationLanguage.currentLocale
         switch file.mediaType?.lowercased() ?? "" {
         case "video":
-            String(localized: "Real video stream information extracted from ffprobe.", locale: locale)
+            return String(localized: "Real video stream information extracted from ffprobe.", locale: locale)
         case "image":
-            String(localized: "Detected image properties and extracted media details.", locale: locale)
+            return String(localized: "Detected image properties and extracted media details.", locale: locale)
         default:
-            String(localized: "Detected media properties extracted from the original file.", locale: locale)
+            return String(localized: "Detected media properties extracted from the original file.", locale: locale)
         }
     }
 

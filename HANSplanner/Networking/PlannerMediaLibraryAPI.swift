@@ -28,7 +28,7 @@ private struct MediaLibraryRelationsEnvelope: Decodable {
     }
 }
 
-private struct AdvertiserSuggestionsEnvelope: Decodable {
+struct AdvertiserSuggestionsEnvelope: Decodable {
     struct Option: Decodable {
         let value: String
     }
@@ -1194,7 +1194,7 @@ extension PlannerAPI {
         return destination
     }
 
-    private func authenticatedMediaLibraryRequest(
+    func authenticatedMediaLibraryRequest(
         path: String,
         queryItems: [URLQueryItem] = [],
         accept: String = "application/json",
