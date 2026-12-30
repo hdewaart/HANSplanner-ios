@@ -2,21 +2,30 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
+private struct FileLibraryCompareSource: Identifiable {
+    let item: PlannerMediaLibraryItem
+    let label: String
+
+    var id: Int { item.id }
+}
+
 struct FileLibraryVersionCompareView: View {
     private enum ComparisonMode: String, CaseIterable {
         case split
         case slider
     }
 
-    let versions: [PlannerMediaLibraryVersion]
+    private let sources: [FileLibraryCompareSource]
     let api: PlannerAPI
     let session: PlannerSession
     let companyID: Int?
+    let title: LocalizedStringKey
+    let showsSourcePickers: Bool
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
-    @State private var leftVersionID: Int
-    @State private var rightVersionID: Int
+    @State private var leftSourceID: Int
+    @State private var rightSourceID: Int
     @State private var leftPreview = VersionComparePreviewState()
     @State private var rightPreview = VersionComparePreviewState()
     @State private var comparisonMode = ComparisonMode.split
@@ -28,64 +37,88 @@ struct FileLibraryVersionCompareView: View {
         session: PlannerSession,
         companyID: Int?
     ) {
-        self.versions = versions
+        let sources = versions.map {
+            FileLibraryCompareSource(item: $0.item, label: "Version \($0.version)")
+        }
+        self.sources = sources
         self.api = api
         self.session = session
         self.companyID = companyID
+        title = "Compare versions"
+        showsSourcePickers = true
         let latest = versions.first(where: \.isLatest) ?? versions.first
         let previous = versions.first(where: { $0.id != latest?.id }) ?? latest
-        _leftVersionID = State(initialValue: latest?.id ?? 0)
-        _rightVersionID = State(initialValue: previous?.id ?? 0)
+        _leftSourceID = State(initialValue: latest?.id ?? 0)
+        _rightSourceID = State(initialValue: previous?.id ?? 0)
     }
 
-    private var leftVersion: PlannerMediaLibraryVersion? {
-        versions.first { $0.id == leftVersionID }
+    init(
+        items: [PlannerMediaLibraryItem],
+        api: PlannerAPI,
+        session: PlannerSession,
+        companyID: Int?
+    ) {
+        let sources = items.map { FileLibraryCompareSource(item: $0, label: $0.title) }
+        self.sources = sources
+        self.api = api
+        self.session = session
+        self.companyID = companyID
+        title = "Compare Assets"
+        showsSourcePickers = false
+        _leftSourceID = State(initialValue: items.first?.id ?? 0)
+        _rightSourceID = State(initialValue: items.dropFirst().first?.id ?? 0)
     }
 
-    private var rightVersion: PlannerMediaLibraryVersion? {
-        versions.first { $0.id == rightVersionID }
+    private var leftSource: FileLibraryCompareSource? {
+        sources.first { $0.id == leftSourceID }
+    }
+
+    private var rightSource: FileLibraryCompareSource? {
+        sources.first { $0.id == rightSourceID }
     }
 
     private var canUseSlider: Bool {
         isVideoPair || (
-            leftVersion.map { FileLibraryPreviewKind.resolve(for: $0.item) == .image } == true
-                && rightVersion.map { FileLibraryPreviewKind.resolve(for: $0.item) == .image } == true
+            leftSource.map { FileLibraryPreviewKind.resolve(for: $0.item) == .image } == true
+                && rightSource.map { FileLibraryPreviewKind.resolve(for: $0.item) == .image } == true
         )
     }
 
     private var isVideoPair: Bool {
-        leftVersion?.item.mediaType?.lowercased() == "video"
-            && rightVersion?.item.mediaType?.lowercased() == "video"
+        leftSource?.item.mediaType?.lowercased() == "video"
+            && rightSource?.item.mediaType?.lowercased() == "video"
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
-                            versionPicker(
-                                title: "First version",
-                                selection: $leftVersionID,
-                                excluding: rightVersionID
-                            )
-                            versionPicker(
-                                title: "Second version",
-                                selection: $rightVersionID,
-                                excluding: leftVersionID
-                            )
-                        }
-                        VStack(spacing: 10) {
-                            versionPicker(
-                                title: "First version",
-                                selection: $leftVersionID,
-                                excluding: rightVersionID
-                            )
-                            versionPicker(
-                                title: "Second version",
-                                selection: $rightVersionID,
-                                excluding: leftVersionID
-                            )
+                    if showsSourcePickers {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) {
+                                sourcePicker(
+                                    title: "First version",
+                                    selection: $leftSourceID,
+                                    excluding: rightSourceID
+                                )
+                                sourcePicker(
+                                    title: "Second version",
+                                    selection: $rightSourceID,
+                                    excluding: leftSourceID
+                                )
+                            }
+                            VStack(spacing: 10) {
+                                sourcePicker(
+                                    title: "First version",
+                                    selection: $leftSourceID,
+                                    excluding: rightSourceID
+                                )
+                                sourcePicker(
+                                    title: "Second version",
+                                    selection: $rightSourceID,
+                                    excluding: leftSourceID
+                                )
+                            }
                         }
                     }
 
@@ -97,15 +130,15 @@ struct FileLibraryVersionCompareView: View {
                         .pickerStyle(.segmented)
                     }
 
-                    if let leftVersion, let rightVersion {
+                    if let leftSource, let rightSource {
                         if isVideoPair,
                            let leftRequest = leftPreview.mediaRequest,
                            let rightRequest = rightPreview.mediaRequest {
                             VersionCompareVideoComparison(
                                 leftRequest: leftRequest,
                                 rightRequest: rightRequest,
-                                leftLabel: "Version \(leftVersion.version)",
-                                rightLabel: "Version \(rightVersion.version)",
+                                leftLabel: leftSource.label,
+                                rightLabel: rightSource.label,
                                 sliderMode: comparisonMode == .slider,
                                 sliderPosition: $sliderPosition
                             )
@@ -117,24 +150,26 @@ struct FileLibraryVersionCompareView: View {
                         } else {
                             ViewThatFits(in: .horizontal) {
                                 HStack(alignment: .top, spacing: 12) {
-                                    previewColumn(version: leftVersion, state: leftPreview)
-                                    previewColumn(version: rightVersion, state: rightPreview)
+                                    previewColumn(source: leftSource, state: leftPreview)
+                                    previewColumn(source: rightSource, state: rightPreview)
                                 }
                                 VStack(spacing: 12) {
-                                    previewColumn(version: leftVersion, state: leftPreview)
-                                    previewColumn(version: rightVersion, state: rightPreview)
+                                    previewColumn(source: leftSource, state: leftPreview)
+                                    previewColumn(source: rightSource, state: rightPreview)
                                 }
                             }
                         }
                     } else {
-                        Text("Two previewable versions are needed to compare.")
+                        Text(showsSourcePickers
+                            ? "Two previewable versions are needed to compare."
+                            : "Two previewable assets are needed to compare.")
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(16)
             }
             .background(PlannerPalette.background(for: colorScheme).ignoresSafeArea())
-            .navigationTitle("Compare versions")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -142,35 +177,35 @@ struct FileLibraryVersionCompareView: View {
                 }
             }
         }
-        .task(id: leftVersionID) {
-            guard let item = leftVersion?.item else { return }
+        .task(id: leftSourceID) {
+            guard let item = leftSource?.item else { return }
             leftPreview = await loadPreview(for: item)
         }
-        .task(id: rightVersionID) {
-            guard let item = rightVersion?.item else { return }
+        .task(id: rightSourceID) {
+            guard let item = rightSource?.item else { return }
             rightPreview = await loadPreview(for: item)
         }
         .onChange(of: canUseSlider) { _, canUse in
             if !canUse { comparisonMode = .split }
         }
-        .onChange(of: leftVersionID) { _, _ in
+        .onChange(of: leftSourceID) { _, _ in
             comparisonMode = .split
             sliderPosition = 0.5
         }
-        .onChange(of: rightVersionID) { _, _ in
+        .onChange(of: rightSourceID) { _, _ in
             comparisonMode = .split
             sliderPosition = 0.5
         }
     }
 
-    private func versionPicker(
+    private func sourcePicker(
         title: LocalizedStringKey,
         selection: Binding<Int>,
         excluding versionID: Int
     ) -> some View {
         Picker(title, selection: selection) {
-            ForEach(versions.filter { $0.id != versionID }) { version in
-                Text("Version \(version.version)").tag(version.id)
+            ForEach(sources.filter { $0.id != versionID }) { source in
+                Text(source.label).tag(source.id)
             }
         }
         .pickerStyle(.menu)
@@ -185,18 +220,18 @@ struct FileLibraryVersionCompareView: View {
 
     @ViewBuilder
     private func previewColumn(
-        version: PlannerMediaLibraryVersion,
+        source: FileLibraryCompareSource,
         state: VersionComparePreviewState
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Version \(version.version)")
+            Text(source.label)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(PlannerPalette.primary)
                 .lineLimit(1)
             FileLibraryPreviewCard(
-                kind: FileLibraryPreviewKind.resolve(for: version.item),
-                title: version.item.title,
-                fileName: version.item.downloadFilename,
+                kind: FileLibraryPreviewKind.resolve(for: source.item),
+                title: source.item.title,
+                fileName: source.item.downloadFilename,
                 image: state.image,
                 document: state.document,
                 mediaRequest: state.mediaRequest,
@@ -415,8 +450,13 @@ private struct VersionCompareVideoComparison: View {
             VStack(spacing: 6) {
                 HStack {
                     Text(leftLabel)
-                    Spacer()
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Text(rightLabel)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(PlannerPalette.primary)

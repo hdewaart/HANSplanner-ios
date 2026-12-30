@@ -686,8 +686,6 @@ struct FileLibraryView: View {
     @State private var videoScrubGestureAxisIsHorizontal: Bool?
     @State private var videoThumbnailFrames: [Int: CGRect] = [:]
 
-    private var isSelectingItems: Bool { selectionCount > 0 }
-    private var selectionCount: Int { selectedItemIDs.count + activeSelectedEmptyFolderIDs.count }
     private var activeSelectedEmptyFolderIDs: Set<Int> {
         selectedEmptyFolderIDs.intersection((folders + folderBreadcrumbs).map(\.id))
     }
@@ -725,7 +723,12 @@ struct FileLibraryView: View {
     @State private var folderExportToast: String?
     @State private var downloadingFileID: Int?
     @State private var fileCardShare: SharedFile?
+    @State private var fileCardShares: SharedFiles?
     @State private var fileCardDownloadError: String?
+    @State private var fileCardActionError: String?
+    @State private var shareLinkPickerFiles: [PlannerMediaLibraryItem] = []
+    @State private var isShareLinksPickerPresented = false
+    @State private var comparisonFiles: [PlannerMediaLibraryItem]?
 
     private let api = PlannerAPI()
 
@@ -850,13 +853,8 @@ struct FileLibraryView: View {
                     libraryContent
                 }
             }
-                .safeAreaInset(edge: .bottom) {
-                    if isSelectingItems && !isRecentlyDeletedPresented {
-                        fileSelectionBar
-                    }
-                }
                 .overlay(alignment: .bottomTrailing) {
-                    if !isSelectingItems && !isRecentlyDeletedPresented {
+                    if !isRecentlyDeletedPresented {
                         Menu {
                             Button("Upload files", systemImage: "doc") {
                                 uploadPickerFoldersOnly = false
@@ -1016,6 +1014,18 @@ struct FileLibraryView: View {
                     }
                     .presentationDetents([.large])
                 }
+                .sheet(isPresented: $isShareLinksPickerPresented) {
+                    FileLibraryShareLinksPicker(
+                        api: api,
+                        session: session,
+                        companyID: companyID,
+                        itemIDs: shareLinkPickerFiles.map(\.id),
+                        onAdded: {
+                            page = 1
+                            refreshID += 1
+                        }
+                    )
+                }
     }
 
     private var libraryRoot: some View {
@@ -1035,6 +1045,9 @@ struct FileLibraryView: View {
                 .sheet(item: $fileCardShare) { shared in
                     FileLibraryShareSheet(url: shared.url)
                 }
+                .sheet(item: $fileCardShares) { shared in
+                    FileLibraryShareSheet(urls: shared.urls)
+                }
                 .alert(
                     "Could not download file",
                     isPresented: isPresentedBinding($fileCardDownloadError)
@@ -1042,6 +1055,31 @@ struct FileLibraryView: View {
                     Button("OK", role: .cancel) {}
                 } message: {
                     Text(verbatim: fileCardDownloadError ?? "")
+                }
+                .alert(
+                    "File action failed",
+                    isPresented: isPresentedBinding($fileCardActionError)
+                ) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(verbatim: fileCardActionError ?? "")
+                }
+                .sheet(
+                    isPresented: Binding(
+                        get: { comparisonFiles != nil },
+                        set: { if !$0 { comparisonFiles = nil } }
+                    )
+                ) {
+                    if let comparisonFiles {
+                        FileLibraryVersionCompareView(
+                            items: comparisonFiles,
+                            api: api,
+                            session: session,
+                            companyID: companyID
+                        )
+                        .presentationDetents([.large])
+                        .presentationDragIndicator(.visible)
+                    }
                 }
                 .overlay(alignment: .bottom) {
                     folderExportToastView
@@ -1713,7 +1751,7 @@ struct FileLibraryView: View {
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            isSelected ? PlannerPalette.mediaLibrarySelectionCardFill : Color.clear,
+            isSelected ? PlannerPalette.mediaLibrarySelectionCardFill(for: colorScheme) : Color.clear,
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
         .background {
@@ -1724,10 +1762,10 @@ struct FileLibraryView: View {
         .overlay {
             if isSelected {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(PlannerPalette.mediaLibrarySelectionAccent, lineWidth: 4)
+                    .strokeBorder(PlannerPalette.mediaLibrarySelectionCardBorder(for: colorScheme), lineWidth: 4)
             } else if isPartiallySelected {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(PlannerPalette.mediaLibrarySelectionAccent.opacity(0.8), lineWidth: 2)
+                    .strokeBorder(PlannerPalette.mediaLibrarySelectionPartialBorder(for: colorScheme), lineWidth: 2)
             } else {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(Color.primary.opacity(0.12), lineWidth: 1)
@@ -1737,13 +1775,13 @@ struct FileLibraryView: View {
         .overlay(alignment: .topLeading) {
             FileLibraryFolderTabShape()
                 .fill(isSelected || isPartiallySelected
-                    ? PlannerPalette.mediaLibrarySelectionAccent.opacity(0.45)
+                    ? PlannerPalette.mediaLibrarySelectionAccent(for: colorScheme).opacity(0.45)
                     : PlannerPalette.primary.opacity(0.22))
                 .overlay {
                     FileLibraryFolderTabShape()
                         .stroke(
                             isSelected || isPartiallySelected
-                                ? PlannerPalette.mediaLibrarySelectionAccent
+                                ? PlannerPalette.mediaLibrarySelectionAccent(for: colorScheme)
                                 : PlannerPalette.primary.opacity(0.55),
                             lineWidth: 1
                         )
@@ -1771,17 +1809,17 @@ struct FileLibraryView: View {
             ZStack {
                 Circle()
                     .fill(isFilled
-                        ? PlannerPalette.mediaLibrarySelectionAccent
+                    ? PlannerPalette.mediaLibrarySelectionAccent(for: colorScheme)
                         : PlannerPalette.mediaLibrarySelectionCheckboxIdleFill)
                 Circle()
                     .stroke(
-                        isFilled ? PlannerPalette.mediaLibrarySelectionAccent : Color.white,
+                    isFilled ? PlannerPalette.mediaLibrarySelectionAccent(for: colorScheme) : Color.white,
                         lineWidth: 2
                     )
                 if isFilled {
                     Image(systemName: isSelected ? "checkmark" : "minus")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
+                    .foregroundStyle(PlannerPalette.mediaLibrarySelectionAccentContent(for: colorScheme))
                 }
             }
             .frame(width: 24, height: 24)
@@ -1874,11 +1912,13 @@ struct FileLibraryView: View {
                                 }
                         }
                     }
-                    if !metadata.isEmpty {
-                        Text(verbatim: metadata)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    HStack(spacing: 8) {
+                        if !metadata.isEmpty {
+                            Text(verbatim: metadata)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     if let folderPath = file.folderPath?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !folderPath.isEmpty {
@@ -1928,6 +1968,7 @@ struct FileLibraryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Group {
                     HStack(spacing: 8) {
+                        fileCardActionsMenu(file)
                         NavigationLink {
                             FileLibraryDetailsView(
                                 api: api,
@@ -2009,6 +2050,139 @@ struct FileLibraryView: View {
             .overlay(alignment: .top) {
                 Divider().padding(.horizontal, 14)
             }
+        }
+    }
+
+    private func fileCardActionsMenu(_ file: PlannerMediaLibraryItem) -> some View {
+        let itemIDs = selectedItemIDs.contains(file.id)
+            ? selectedItemIDs.sorted()
+            : [file.id]
+        let menuFiles = itemIDs.compactMap { id in files.first { $0.id == id } }
+        return Menu {
+            Button(
+                itemIDs.count == 1
+                    ? String(localized: "1 selection", locale: PlannerApplicationLanguage.currentLocale)
+                    : String(
+                        format: String(localized: "%d selections", locale: PlannerApplicationLanguage.currentLocale),
+                        itemIDs.count
+                    )
+            ) {}
+            .disabled(true)
+            Button("E-Mail / Share", systemImage: "envelope") {
+                Task { await shareFilesFromCard(menuFiles) }
+            }
+            if selectedItemIDs.contains(file.id) && selectedItemIDs.count > 1 {
+                Button("Compare Assets", systemImage: "rectangle.split.2x1") {
+                    comparisonFiles = Array(menuFiles.prefix(2))
+                }
+            }
+            Button("Add to Share Links", systemImage: "folder.badge.plus") {
+                shareLinkPickerFiles = menuFiles
+                isShareLinksPickerPresented = true
+            }
+            Divider()
+            Button("Download", systemImage: "square.and.arrow.down") {
+                if menuFiles.count == 1, let menuFile = menuFiles.first {
+                    Task { await downloadFileFromCard(menuFile) }
+                } else {
+                    Task { await shareFilesFromCard(menuFiles) }
+                }
+            }
+            Button("Duplicate", systemImage: "doc.on.doc") {
+                Task { await duplicateFilesFromCard(menuFiles) }
+            }
+            Button("Copy to…", systemImage: "doc.on.doc") {
+                transferRequest = FileLibraryTransferRequest(
+                    name: menuFiles.count == 1 ? file.title : "\(menuFiles.count) selected items",
+                    subject: .selection(folderIDs: [], itemIDs: itemIDs),
+                    isCopy: true
+                )
+            }
+            Button("Move to…", systemImage: "folder") {
+                transferRequest = FileLibraryTransferRequest(
+                    name: menuFiles.count == 1 ? file.title : "\(menuFiles.count) selected items",
+                    subject: .selection(folderIDs: [], itemIDs: itemIDs),
+                    isCopy: false
+                )
+            }
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                selectedItemIDs = Set(itemIDs)
+                isBulkDeleteConfirmationPresented = true
+            }
+        } label: {
+            Image(systemName: "ellipsis.vertical")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More actions")
+        .accessibilityIdentifier("fileLibrary.cardMoreActions")
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                selectItemForActions(file.id)
+            }
+        )
+    }
+
+    @MainActor
+    private func shareFilesFromCard(_ selectedFiles: [PlannerMediaLibraryItem]) async {
+        guard let companyID else {
+            fileCardDownloadError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        guard !selectedFiles.isEmpty else { return }
+        downloadingFileID = selectedFiles.first?.id
+        fileCardDownloadError = nil
+        defer { downloadingFileID = nil }
+        do {
+            var urls: [URL] = []
+            for file in selectedFiles {
+                urls.append(try await api.downloadMediaLibraryFile(
+                    session: session,
+                    companyID: companyID,
+                    itemID: file.id,
+                    filename: file.downloadFilename
+                ))
+            }
+            guard !Task.isCancelled else { return }
+            fileCardShares = SharedFiles(urls: urls)
+        } catch is CancellationError {
+            return
+        } catch {
+            fileCardDownloadError = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func duplicateFilesFromCard(_ selectedFiles: [PlannerMediaLibraryItem]) async {
+        guard let companyID else {
+            fileCardActionError = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        do {
+            try await api.copyMediaLibraryItems(
+                session: session,
+                companyID: companyID,
+                itemIDs: selectedFiles.map(\.id),
+                destinationFolderID: folderID,
+                copyComments: false
+            )
+            page = 1
+            refreshID += 1
+            transferMessage = String(
+                localized: "The duplicate has been queued.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+        } catch {
+            fileCardActionError = error.localizedDescription
         }
     }
 
@@ -2615,13 +2789,13 @@ struct FileLibraryView: View {
             footer()
         }
         .background(
-            isSelected ? PlannerPalette.mediaLibrarySelectionCardFill : Color.clear,
+            isSelected ? PlannerPalette.mediaLibrarySelectionCardFill(for: colorScheme) : Color.clear,
             in: cardShape
         )
         .background(PlannerPalette.cardFill(for: colorScheme), in: cardShape)
         .overlay {
             if isSelected {
-                cardShape.strokeBorder(PlannerPalette.mediaLibrarySelectionAccent, lineWidth: 4)
+                cardShape.strokeBorder(PlannerPalette.mediaLibrarySelectionCardBorder(for: colorScheme), lineWidth: 4)
             }
         }
         .clipShape(cardShape)
@@ -2635,17 +2809,17 @@ struct FileLibraryView: View {
             ZStack {
                 Circle()
                     .fill(isSelected
-                        ? PlannerPalette.mediaLibrarySelectionAccent
+                        ? PlannerPalette.mediaLibrarySelectionAccent(for: colorScheme)
                         : PlannerPalette.mediaLibrarySelectionCheckboxIdleFill)
                 Circle()
                     .stroke(
-                        isSelected ? PlannerPalette.mediaLibrarySelectionAccent : Color.white,
+                        isSelected ? PlannerPalette.mediaLibrarySelectionAccent(for: colorScheme) : Color.white,
                         lineWidth: 2
                     )
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(PlannerPalette.mediaLibrarySelectionAccentContent(for: colorScheme))
                 }
             }
             .frame(width: 24, height: 24)
@@ -2661,70 +2835,8 @@ struct FileLibraryView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private var fileSelectionBar: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
-                    clearItemSelection()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 36, height: 36)
-                        .background(.secondary.opacity(0.12), in: Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear selection")
-                Text(verbatim: String(
-                    localized: "\(selectionCount) selected",
-                    locale: PlannerApplicationLanguage.currentLocale
-                ))
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .foregroundStyle(PlannerPalette.primary)
-                .background(PlannerPalette.primary.opacity(0.12), in: Capsule())
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 8) {
-                Button {
-                    presentBulkTransfer(isCopy: false)
-                } label: {
-                    Label("Move", systemImage: "folder")
-                        .frame(maxWidth: .infinity)
-                }
-                .tint(PlannerPalette.primary)
-                .buttonStyle(.bordered)
-                .disabled(!isSelectingItems || isDeletingItems)
-                Button {
-                    presentBulkTransfer(isCopy: true)
-                } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
-                        .frame(maxWidth: .infinity)
-                }
-                .tint(PlannerPalette.primary)
-                .buttonStyle(.bordered)
-                .disabled(!isSelectingItems || isDeletingItems)
-                Button(role: .destructive) {
-                    isBulkDeleteConfirmationPresented = true
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(!isSelectingItems || isDeletingItems)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity)
-        .background(PlannerPalette.surface(for: colorScheme), in: RoundedRectangle(cornerRadius: 18))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(.primary.opacity(0.08), lineWidth: 1)
-        }
-        .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
+    private func selectItemForActions(_ itemID: Int) {
+        selectedItemIDs.insert(itemID)
     }
 
     private func toggleItemSelection(_ itemID: Int) {
@@ -2753,20 +2865,6 @@ struct FileLibraryView: View {
     private func clearItemSelection() {
         selectedItemIDs = []
         selectedEmptyFolderIDs = []
-    }
-
-    private func presentBulkTransfer(isCopy: Bool) {
-        let itemIDs = selectedLooseItemIDs
-        let folderIDs = selectedFolders.map(\.id).sorted()
-        guard !itemIDs.isEmpty || !folderIDs.isEmpty else { return }
-        transferRequest = FileLibraryTransferRequest(
-            name: String(
-                localized: "\(selectionCount) selected items",
-                locale: PlannerApplicationLanguage.currentLocale
-            ),
-            subject: .selection(folderIDs: folderIDs, itemIDs: itemIDs),
-            isCopy: isCopy
-        )
     }
 
     @MainActor

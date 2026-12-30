@@ -138,6 +138,7 @@
 "Slider" = "Schuifregelaar";
 "Add version" = "Versie toevoegen";
 "Two previewable versions are needed to compare." = "Er zijn twee versies met voorbeeld nodig om te vergelijken.";
+"Two previewable assets are needed to compare." = "Er zijn twee bestanden met voorbeeld nodig om te vergelijken.";
 "An active company is required to load this preview." = "Er is een actief bedrijf nodig om dit voorbeeld te laden.";
 "This version preview could not be loaded." = "Het voorbeeld van deze versie kon niet worden geladen.";
 "Comments" = "Reacties";
@@ -542,6 +543,19 @@
 "Copy" = "Kopiëren";
 "Move" = "Verplaatsen";
 "More actions" = "Meer acties";
+"E-Mail / Share" = "E-mail / Delen";
+"Compare Assets" = "Bestanden vergelijken";
+"Add to Share Links" = "Aan gedeelde links toevoegen";
+"Duplicate" = "Dupliceren";
+"1 selection" = "1 selectie";
+"%d selections" = "%d selecties";
+"%d files" = "%d bestanden";
+"No share links" = "Geen gedeelde links";
+"There are no available share links." = "Er zijn geen gedeelde links beschikbaar.";
+"Share links unavailable" = "Gedeelde links niet beschikbaar";
+"Could not add files" = "Bestanden konden niet worden toegevoegd";
+"The duplicate has been queued." = "De duplicatie is in de wachtrij geplaatst.";
+"File action failed" = "Bestandsactie mislukt";
 "The folders could not be loaded." = "De mappen konden niet worden geladen.";
 "The file could not be moved or copied." = "Het bestand kon niet worden verplaatst of gekopieerd.";
 "The copy has been queued and will appear shortly." = "De kopie staat in de wachtrij en verschijnt zo.";

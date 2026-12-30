@@ -96,6 +96,30 @@ private struct MediaLibraryFolderTreeReply: Decodable {
     let folders: [PlannerMediaLibraryFolder]
 }
 
+struct PlannerMediaLibraryShareLink: Decodable, Identifiable {
+    let id: Int
+    let title: String
+    let itemCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case itemCount = "item_count"
+    }
+}
+
+private struct MediaLibraryShareLinksEnvelope: Decodable {
+    let items: [PlannerMediaLibraryShareLink]
+}
+
+private struct MediaLibraryShareLinkAddReply: Decodable {
+    let itemCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case itemCount = "item_count"
+    }
+}
+
 private struct MediaLibraryQueuedReply: Decodable {
     let queued: Bool
     let message: String?
@@ -1281,6 +1305,43 @@ struct PlannerAPI {
             companyID: companyID
         )
         return try await perform(request)
+    }
+
+    func getMediaLibraryShareLinks(
+        session: PlannerSession,
+        companyID: Int,
+        search: String = ""
+    ) async throws -> [PlannerMediaLibraryShareLink] {
+        let request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/share-links",
+            queryItems: [
+                URLQueryItem(name: "page", value: "1"),
+                URLQueryItem(name: "sortBy", value: "created_at"),
+                URLQueryItem(name: "sortDir", value: "desc"),
+                URLQueryItem(name: "search", value: search.trimmingCharacters(in: .whitespacesAndNewlines))
+            ],
+            session: session,
+            companyID: companyID
+        )
+        let envelope: MediaLibraryShareLinksEnvelope = try await perform(request)
+        return envelope.items
+    }
+
+    func addMediaLibraryItemsToShareLink(
+        session: PlannerSession,
+        companyID: Int,
+        shareLinkID: Int,
+        itemIDs: [Int]
+    ) async throws {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/share-links/\(shareLinkID)/items",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["item_ids": itemIDs])
+        let _: MediaLibraryShareLinkAddReply = try await perform(request)
     }
 
     func getRecentlyDeletedMediaLibraryPage(

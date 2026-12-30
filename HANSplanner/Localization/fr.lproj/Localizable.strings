@@ -138,6 +138,7 @@
 "Slider" = "Curseur";
 "Add version" = "Ajouter une version";
 "Two previewable versions are needed to compare." = "Deux versions avec aperçu sont nécessaires pour comparer.";
+"Two previewable assets are needed to compare." = "Deux fichiers avec aperçu sont nécessaires pour comparer.";
 "An active company is required to load this preview." = "Une entreprise active est requise pour charger cet aperçu.";
 "This version preview could not be loaded." = "Impossible de charger l’aperçu de cette version.";
 "Comments" = "Commentaires";
@@ -542,6 +543,19 @@
 "Copy" = "Copier";
 "Move" = "Déplacer";
 "More actions" = "Plus d’actions";
+"E-Mail / Share" = "E-mail / Partager";
+"Compare Assets" = "Comparer les fichiers";
+"Add to Share Links" = "Ajouter aux liens de partage";
+"Duplicate" = "Dupliquer";
+"1 selection" = "1 sélection";
+"%d selections" = "%d sélections";
+"%d files" = "%d fichiers";
+"No share links" = "Aucun lien de partage";
+"There are no available share links." = "Aucun lien de partage n’est disponible.";
+"Share links unavailable" = "Liens de partage indisponibles";
+"Could not add files" = "Impossible d’ajouter les fichiers";
+"The duplicate has been queued." = "La duplication a été mise en file d’attente.";
+"File action failed" = "L’action sur le fichier a échoué";
 "The folders could not be loaded." = "Les dossiers n’ont pas pu être chargés.";
 "The file could not be moved or copied." = "Le fichier n’a pas pu être déplacé ou copié.";
 "The copy has been queued and will appear shortly." = "La copie a été mise en file d’attente et apparaîtra bientôt.";
