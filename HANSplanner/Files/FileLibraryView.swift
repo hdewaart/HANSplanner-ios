@@ -1046,11 +1046,7 @@ struct FileLibraryView: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    Text(verbatim: folder.name)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    FileLibraryFolderCardTitle(name: folder.name)
                 }
             }
             .buttonStyle(.plain)
@@ -1061,12 +1057,7 @@ struct FileLibraryView: View {
                     isPartiallySelected: isPartiallySelected
                 )
             }
-            HStack(spacing: 8) {
-                Text(verbatim: countText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+            FileLibraryCardMetadataRow(text: countText) {
                 Menu {
                     Button("Move to…", systemImage: "arrow.right.doc.on.clipboard") {
                         transferRequest = FileLibraryTransferRequest(
@@ -1159,27 +1150,10 @@ struct FileLibraryView: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            isSelected ? PlannerPalette.mediaLibrarySelectionCardFill(for: colorScheme) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .fileLibraryFolderCardSurface(
+            isSelected: isSelected,
+            isPartiallySelected: isPartiallySelected
         )
-        .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(PlannerPalette.cardFill(for: colorScheme))
-                .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-        }
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(PlannerPalette.mediaLibrarySelectionCardBorder(for: colorScheme), lineWidth: 4)
-            } else if isPartiallySelected {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(PlannerPalette.mediaLibrarySelectionPartialBorder(for: colorScheme), lineWidth: 2)
-            } else {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-            }
-        }
         .padding(.top, 18)
         .overlay(alignment: .topLeading) {
             FileLibraryFolderTabShape()
@@ -1296,38 +1270,14 @@ struct FileLibraryView: View {
                     )
                 )
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 12) {
-                        Text(verbatim: file.title)
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("fileLibrary.fileTitle")
-                        Spacer(minLength: 0)
-                        if let processingLabel = file.processingLabel?
-                            .trimmingCharacters(in: .whitespacesAndNewlines),
-                           !processingLabel.isEmpty {
-                            let colors = PlannerPalette.mediaLibraryProcessingBadgeColors(
-                                for: file.processingStatus
-                            )
-                            Text(verbatim: processingLabel)
-                                .textCase(.uppercase)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(colors.content)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
-                                .background(colors.fill, in: Capsule())
-                                .overlay {
-                                    Capsule().stroke(colors.border, lineWidth: 1)
-                                }
-                        }
-                    }
-                    HStack(spacing: 8) {
-                        if !metadata.isEmpty {
-                            Text(verbatim: metadata)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                    FileLibraryItemCardTitle(
+                        title: file.title,
+                        processingLabel: file.processingLabel,
+                        processingStatus: file.processingStatus,
+                        accessibilityIdentifier: "fileLibrary.fileTitle"
+                    )
+                    FileLibraryCardMetadataRow(text: metadata) {
+                        EmptyView()
                     }
                     if let folderPath = file.folderPath?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !folderPath.isEmpty {
@@ -1602,7 +1552,6 @@ struct FileLibraryView: View {
         @ViewBuilder footer: () -> Footer
     ) -> some View {
         let isSelected = selectedItemIDs.contains(file.id)
-        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         VStack(spacing: 0) {
             NavigationLink(value: file.id) {
                 label()
@@ -1622,18 +1571,7 @@ struct FileLibraryView: View {
             }
             footer()
         }
-        .background(
-            isSelected ? PlannerPalette.mediaLibrarySelectionCardFill(for: colorScheme) : Color.clear,
-            in: cardShape
-        )
-        .background(PlannerPalette.cardFill(for: colorScheme), in: cardShape)
-        .overlay {
-            if isSelected {
-                cardShape.strokeBorder(PlannerPalette.mediaLibrarySelectionCardBorder(for: colorScheme), lineWidth: 4)
-            }
-        }
-        .clipShape(cardShape)
-        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+        .fileLibraryItemCardSurface(isSelected: isSelected)
     }
 
     private func fileSelectionCheckbox(for file: PlannerMediaLibraryItem, isSelected: Bool) -> some View {

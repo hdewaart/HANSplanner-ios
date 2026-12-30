@@ -253,8 +253,6 @@ private struct ShareLinkFolderCard: View {
     let onOpen: () -> Void
     let onRemove: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
     private var fileCount: String {
         folder.itemCount == 1 ? "1 file" : "\(folder.itemCount) files"
     }
@@ -267,16 +265,8 @@ private struct ShareLinkFolderCard: View {
                 session: session,
                 companyID: companyID
             )
-            Text(verbatim: folder.name)
-                .font(.headline)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 8) {
-                Text(verbatim: fileCount)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+            FileLibraryFolderCardTitle(name: folder.name)
+            FileLibraryCardMetadataRow(text: fileCount) {
                 removeMenu
             }
             Divider()
@@ -296,15 +286,7 @@ private struct ShareLinkFolderCard: View {
             }
         }
         .padding(8)
-        .background(
-            PlannerPalette.cardFill(for: colorScheme),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-        }
-        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+        .fileLibraryFolderCardSurface()
         .padding(.top, 18)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
@@ -323,7 +305,7 @@ private struct ShareLinkFolderCard: View {
 
     private var removeMenu: some View {
         Menu {
-            Button("Remove", systemImage: "trash", role: .destructive, action: onRemove)
+            Button("Delete", systemImage: "trash", role: .destructive, action: onRemove)
         } label: {
             Image(systemName: "ellipsis.vertical")
                 .font(.title3)
@@ -342,7 +324,6 @@ private struct ShareLinkFileCard: View {
     let companyID: Int?
     let onRemove: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
     @State private var isScrubbing = false
     @State private var isDragScrubbing = false
     @State private var scrubProgress: CGFloat = 0
@@ -366,18 +347,19 @@ private struct ShareLinkFileCard: View {
                 companyID: companyID,
                 isScrubbing: $isScrubbing,
                 isDragScrubbing: $isDragScrubbing,
-                scrubProgress: $scrubProgress
+                scrubProgress: $scrubProgress,
+                enablesDragScrubbing: true
             )
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: item.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                HStack(spacing: 8) {
-                    Text(verbatim: metadata.isEmpty ? (item.folderPath ?? "") : metadata)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
+                FileLibraryItemCardTitle(
+                    title: item.title,
+                    processingLabel: item.processingLabel,
+                    processingStatus: item.processingStatus,
+                    accessibilityIdentifier: nil
+                )
+                FileLibraryCardMetadataRow(
+                    text: metadata.isEmpty ? (item.folderPath ?? "") : metadata
+                ) {
                     removeMenu
                 }
                 Divider()
@@ -397,21 +379,12 @@ private struct ShareLinkFileCard: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(
-            PlannerPalette.cardFill(for: colorScheme),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.primary.opacity(0.12), lineWidth: 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+        .fileLibraryItemCardSurface(showsOutline: true)
     }
 
     private var removeMenu: some View {
         Menu {
-            Button("Remove", systemImage: "trash", role: .destructive, action: onRemove)
+            Button("Delete", systemImage: "trash", role: .destructive, action: onRemove)
         } label: {
             Image(systemName: "ellipsis.vertical")
                 .font(.title3)

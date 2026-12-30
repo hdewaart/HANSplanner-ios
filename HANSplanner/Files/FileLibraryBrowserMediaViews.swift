@@ -188,7 +188,9 @@ struct FileLibraryThumbnail: View {
     @Binding private var isScrubbing: Bool
     @Binding private var isDragScrubbing: Bool
     @Binding private var scrubProgress: CGFloat
+    private let enablesDragScrubbing: Bool
     @State private var previousHoverLocation: CGPoint? = nil
+    @State private var dragScrubbingAxisIsHorizontal: Bool?
     @State private var timelinePreviewTrack: [PlannerMediaLibraryTimelinePreviewCue] = []
     @State private var timelinePreviewTrackLoaded = false
     @State private var scrubPreviewImage: UIImage?
@@ -200,7 +202,8 @@ struct FileLibraryThumbnail: View {
         companyID: Int?,
         isScrubbing: Binding<Bool>,
         isDragScrubbing: Binding<Bool>,
-        scrubProgress: Binding<CGFloat>
+        scrubProgress: Binding<CGFloat>,
+        enablesDragScrubbing: Bool = false
     ) {
         self.file = file
         self.api = api
@@ -209,6 +212,7 @@ struct FileLibraryThumbnail: View {
         self._isScrubbing = isScrubbing
         self._isDragScrubbing = isDragScrubbing
         self._scrubProgress = scrubProgress
+        self.enablesDragScrubbing = enablesDragScrubbing
     }
 
     private var taskID: String {
@@ -433,6 +437,26 @@ struct FileLibraryThumbnail: View {
                         }
                     }
                 }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 12, coordinateSpace: .local)
+                        .onChanged { value in
+                            guard enablesDragScrubbing, isVideo else { return }
+                            if dragScrubbingAxisIsHorizontal == nil {
+                                dragScrubbingAxisIsHorizontal =
+                                    abs(value.translation.width) > abs(value.translation.height)
+                            }
+                            guard dragScrubbingAxisIsHorizontal == true else { return }
+                            isDragScrubbing = true
+                            updateScrub(at: value.location.x, width: geometry.size.width)
+                        }
+                        .onEnded { _ in
+                            guard enablesDragScrubbing, isVideo else { return }
+                            dragScrubbingAxisIsHorizontal = nil
+                            isDragScrubbing = false
+                            isScrubbing = false
+                        },
+                    including: enablesDragScrubbing && isVideo ? .all : .none
+                )
             }
         }
         .overlay(alignment: .topTrailing) {
