@@ -532,6 +532,8 @@
 "Create folder" = "Map maken";
 "Folder name" = "Mapnaam";
 "Rename folder" = "Map hernoemen";
+"Open in browser" = "Openen in browser";
+"Could not open this folder in a browser." = "Deze map kon niet in een browser worden geopend.";
 "Move to…" = "Verplaatsen naar…";
 "Copy to…" = "Kopiëren naar…";
 "Move or copy" = "Verplaatsen of kopiëren";
@@ -551,6 +553,7 @@
 "Duplicate" = "Dupliceren";
 "1 selection" = "1 selectie";
 "%d selections" = "%d selecties";
+"%d folders selected" = "%d mappen geselecteerd";
 "%d files" = "%d bestanden";
 "No share links" = "Geen gedeelde links";
 "There are no available share links." = "Er zijn geen gedeelde links beschikbaar.";
@@ -757,9 +760,13 @@
 "Link" = "Link";
 "Share URL" = "Deellink";
 "%d shared items" = "%d gedeelde items";
-"Files and folders" = "Bestanden en mappen";
+"Copy Asset URL" = "Asset-URL kopiëren";
+"Link copied." = "Link gekopieerd.";
+"Could not copy the link." = "De link kon niet worden gekopieerd.";
+"Search share links…" = "Zoek gedeelde links…";
+"No share links match your search." = "Geen gedeelde links gevonden.";
+"Shared files and folders" = "Gedeelde bestanden en mappen";
 "View shared link" = "Gedeelde link bekijken";
-"Search linked files and folders" = "Gedeelde bestanden en mappen zoeken";
 "No linked files or folders" = "Geen gedeelde bestanden of mappen";
 "This share link has no matching content." = "Deze gedeelde link bevat geen overeenkomende inhoud.";
 "Remove from share link?" = "Uit de gedeelde link verwijderen?";

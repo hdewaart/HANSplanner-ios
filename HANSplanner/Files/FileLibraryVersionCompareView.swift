@@ -64,7 +64,7 @@ struct FileLibraryVersionCompareView: View {
         self.session = session
         self.companyID = companyID
         title = "Compare Assets"
-        showsSourcePickers = false
+        showsSourcePickers = true
         _leftSourceID = State(initialValue: items.first?.id ?? 0)
         _rightSourceID = State(initialValue: items.dropFirst().first?.id ?? 0)
     }
@@ -98,25 +98,21 @@ struct FileLibraryVersionCompareView: View {
                             HStack(spacing: 12) {
                                 sourcePicker(
                                     title: "First version",
-                                    selection: $leftSourceID,
-                                    excluding: rightSourceID
+                                    selection: $leftSourceID
                                 )
                                 sourcePicker(
                                     title: "Second version",
-                                    selection: $rightSourceID,
-                                    excluding: leftSourceID
+                                    selection: $rightSourceID
                                 )
                             }
                             VStack(spacing: 10) {
                                 sourcePicker(
                                     title: "First version",
-                                    selection: $leftSourceID,
-                                    excluding: rightSourceID
+                                    selection: $leftSourceID
                                 )
                                 sourcePicker(
                                     title: "Second version",
-                                    selection: $rightSourceID,
-                                    excluding: leftSourceID
+                                    selection: $rightSourceID
                                 )
                             }
                         }
@@ -188,11 +184,17 @@ struct FileLibraryVersionCompareView: View {
         .onChange(of: canUseSlider) { _, canUse in
             if !canUse { comparisonMode = .split }
         }
-        .onChange(of: leftSourceID) { _, _ in
+        .onChange(of: leftSourceID) { oldSourceID, newSourceID in
+            if newSourceID == rightSourceID {
+                rightSourceID = oldSourceID
+            }
             comparisonMode = .split
             sliderPosition = 0.5
         }
-        .onChange(of: rightSourceID) { _, _ in
+        .onChange(of: rightSourceID) { oldSourceID, newSourceID in
+            if newSourceID == leftSourceID {
+                leftSourceID = oldSourceID
+            }
             comparisonMode = .split
             sliderPosition = 0.5
         }
@@ -200,11 +202,10 @@ struct FileLibraryVersionCompareView: View {
 
     private func sourcePicker(
         title: LocalizedStringKey,
-        selection: Binding<Int>,
-        excluding versionID: Int
+        selection: Binding<Int>
     ) -> some View {
         Picker(title, selection: selection) {
-            ForEach(sources.filter { $0.id != versionID }) { source in
+            ForEach(sources) { source in
                 Text(source.label).tag(source.id)
             }
         }
@@ -670,19 +671,14 @@ private struct VersionCompareVideoComparison: View {
                         .accessibilityLabel(LocalizedStringKey("Video quality"))
                     }
 
-                    Button { isFullscreen = true } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .font(.system(size: 13, weight: .medium))
-                            .frame(width: 24, height: 28)
-                    }
-                    .accessibilityLabel(LocalizedStringKey("Full screen"))
-
                     Menu {
                         Button("Standard") { timeFormat = "standard" }
                         Button("Frames") { timeFormat = "frames" }
                         Button("Timecode") { timeFormat = "timecode" }
                     } label: {
-                        Text("\(formatTime(currentTime, format: timeFormat)) / \(formatTime(duration, format: timeFormat))")
+                        Text(
+                            "\(formatTime(currentTime, format: timeFormat))\(timeFormat == "standard" ? " / " : " ")\(formatTime(duration, format: timeFormat))"
+                        )
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.white.opacity(0.85))
                             .lineLimit(1)
@@ -920,7 +916,6 @@ private struct VersionCompareVideoComparison: View {
         playbackError = nil
         let initialQuality = qualitySources.first?.quality
         selectedQuality = initialQuality
-        selectedQuality = initialQuality
         let leftItem = AVPlayerItem(asset: AVURLAsset(
             url: qualityURL(initialQuality, request: leftRequest),
             options: ["AVURLAssetHTTPHeaderFieldsKey": leftRequest.headers]
@@ -949,6 +944,7 @@ private struct VersionCompareVideoComparison: View {
             let availableDurations = [leftDuration, rightDuration].filter { $0.isFinite && $0 > 0 }
             duration = availableDurations.min() ?? 0
         } catch {
+            guard !Task.isCancelled else { return }
             playbackError = error.localizedDescription
         }
         guard !Task.isCancelled else { return }

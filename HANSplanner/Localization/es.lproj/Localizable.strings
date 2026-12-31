@@ -532,6 +532,8 @@
 "Create folder" = "Crear carpeta";
 "Folder name" = "Nombre de la carpeta";
 "Rename folder" = "Renombrar carpeta";
+"Open in browser" = "Abrir en el navegador";
+"Could not open this folder in a browser." = "No se pudo abrir esta carpeta en un navegador.";
 "Move to…" = "Mover a…";
 "Copy to…" = "Copiar a…";
 "Move or copy" = "Mover o copiar";
@@ -551,6 +553,7 @@
 "Duplicate" = "Duplicar";
 "1 selection" = "1 selección";
 "%d selections" = "%d selecciones";
+"%d folders selected" = "%d carpetas seleccionadas";
 "%d files" = "%d archivos";
 "No share links" = "No hay enlaces compartidos";
 "There are no available share links." = "No hay enlaces compartidos disponibles.";
@@ -757,9 +760,13 @@
 "Link" = "Enlace";
 "Share URL" = "Enlace para compartir";
 "%d shared items" = "%d elementos compartidos";
-"Files and folders" = "Archivos y carpetas";
+"Copy Asset URL" = "Copiar URL del recurso";
+"Link copied." = "Enlace copiado.";
+"Could not copy the link." = "No se pudo copiar el enlace.";
+"Search share links…" = "Buscar enlaces compartidos…";
+"No share links match your search." = "No se encontraron enlaces compartidos.";
+"Shared files and folders" = "Archivos y carpetas compartidos";
 "View shared link" = "Ver enlace compartido";
-"Search linked files and folders" = "Buscar archivos y carpetas compartidos";
 "No linked files or folders" = "No hay archivos ni carpetas compartidos";
 "This share link has no matching content." = "Este enlace compartido no tiene contenido coincidente.";
 "Remove from share link?" = "¿Quitar del enlace compartido?";

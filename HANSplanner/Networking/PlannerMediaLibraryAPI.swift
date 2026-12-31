@@ -362,7 +362,8 @@ extension PlannerAPI {
         session: PlannerSession,
         companyID: Int,
         shareLinkID: Int,
-        itemIDs: [Int]
+        itemIDs: [Int],
+        folderIDs: [Int] = []
     ) async throws {
         var request = try authenticatedMediaLibraryRequest(
             path: "api/v1/media-library/share-links/\(shareLinkID)/items",
@@ -371,7 +372,10 @@ extension PlannerAPI {
         )
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["item_ids": itemIDs])
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "item_ids": itemIDs,
+            "folder_ids": folderIDs
+        ])
         let _: MediaLibraryShareLinkAddReply = try await perform(request)
     }
 

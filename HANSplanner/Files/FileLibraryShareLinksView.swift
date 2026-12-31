@@ -488,38 +488,6 @@ private struct FileLibraryShareLinkEditor: View {
                             .buttonStyle(.borderless)
                         }
                     }
-                    HStack(spacing: 8) {
-                        NavigationLink {
-                            FileLibraryShareLinkContentsView(
-                                api: api,
-                                session: session,
-                                companyID: companyID,
-                                shareLinkID: link.id,
-                                itemCount: $itemCount,
-                                onContentChanged: onContentChanged
-                            )
-                        } label: {
-                            HStack {
-                                Label("Files and folders", systemImage: "folder")
-                                Spacer()
-                                Text(String.localizedStringWithFormat(
-                                    String(localized: "%d shared items", locale: PlannerApplicationLanguage.currentLocale),
-                                    itemCount
-                                ))
-                                .foregroundStyle(.secondary)
-                            }
-                        }
-                        Button {
-                            if let url = link.url.flatMap(URL.init(string:)) {
-                                openURL(url)
-                            }
-                        } label: {
-                            Image(systemName: "eye")
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(link.url.flatMap(URL.init(string:)) == nil)
-                        .accessibilityLabel("View shared link")
-                    }
                 }
 
                 Section("Visibility") {
@@ -570,7 +538,20 @@ private struct FileLibraryShareLinkEditor: View {
         .navigationTitle("Edit share")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
+            ToolbarItemGroup(placement: .confirmationAction) {
+                NavigationLink {
+                    FileLibraryShareLinkContentsView(
+                        api: api,
+                        session: session,
+                        companyID: companyID,
+                        shareLinkID: link.id,
+                        itemCount: $itemCount,
+                        onContentChanged: onContentChanged
+                    )
+                } label: {
+                    Image(systemName: "eye")
+                }
+                .accessibilityLabel("Files and folders")
                 Button(isSaving ? "Saving…" : "Save") { Task { await save() } }
                     .disabled(isSaving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }

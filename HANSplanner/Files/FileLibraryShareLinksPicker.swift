@@ -5,10 +5,12 @@ struct FileLibraryShareLinksPicker: View {
     let session: PlannerSession
     let companyID: Int?
     let itemIDs: [Int]
+    let folderIDs: [Int]
     let onAdded: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var links: [PlannerMediaLibraryShareLink] = []
+    @State private var searchQuery = ""
     @State private var isLoading = true
     @State private var isAdding = false
     @State private var errorMessage: String?
@@ -36,37 +38,47 @@ struct FileLibraryShareLinksPicker: View {
                         description: Text("There are no available share links.")
                     )
                 } else {
-                    List(links) { link in
-                        Button {
-                            Task { await addItems(to: link) }
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(verbatim: link.title)
-                                        .foregroundStyle(.primary)
-                                    Text(String.localizedStringWithFormat(
-                                        String(
-                                            localized: "%d files",
-                                            locale: PlannerApplicationLanguage.currentLocale
-                                        ),
-                                        link.itemCount
-                                    ))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                    List {
+                        if filteredLinks.isEmpty {
+                            ContentUnavailableView(
+                                "No share links match your search.",
+                                systemImage: "magnifyingglass"
+                            )
+                        } else {
+                            ForEach(filteredLinks) { link in
+                                Button {
+                                    Task { await addItems(to: link) }
+                                } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(verbatim: link.title)
+                                                .foregroundStyle(.primary)
+                                            Text(String.localizedStringWithFormat(
+                                                String(
+                                                    localized: "%d files",
+                                                    locale: PlannerApplicationLanguage.currentLocale
+                                                ),
+                                                link.itemCount
+                                            ))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if isAdding {
+                                            ProgressView()
+                                        } else {
+                                            Image(systemName: "chevron.right")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    }
                                 }
-                                Spacer()
-                                if isAdding {
-                                    ProgressView()
-                                } else {
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
-                                }
+                                .disabled(isAdding)
                             }
                         }
-                        .disabled(isAdding)
                     }
                     .listStyle(.insetGrouped)
+                    .searchable(text: $searchQuery, prompt: "Search share links…")
                 }
             }
             .navigationTitle("Add to Share Links")
@@ -90,6 +102,12 @@ struct FileLibraryShareLinksPicker: View {
                 Text(verbatim: addErrorMessage ?? "")
             }
         }
+    }
+
+    private var filteredLinks: [PlannerMediaLibraryShareLink] {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return links }
+        return links.filter { $0.title.localizedCaseInsensitiveContains(query) }
     }
 
     @MainActor
@@ -134,7 +152,8 @@ struct FileLibraryShareLinksPicker: View {
                 session: session,
                 companyID: companyID,
                 shareLinkID: link.id,
-                itemIDs: itemIDs
+                itemIDs: itemIDs,
+                folderIDs: folderIDs
             )
             onAdded()
             dismiss()

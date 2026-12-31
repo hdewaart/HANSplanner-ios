@@ -14,6 +14,7 @@ struct FileLibraryView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var search = ""
     @State private var detailsHeaderTitle: LocalizedStringKey?
@@ -103,6 +104,11 @@ struct FileLibraryView: View {
         }
     }
 
+    private var selectedFolderCount: Int {
+        let visibleSelectedFolderIDs = Set(selectedFolders.map(\.id))
+        return selectedFolders.count + selectedEmptyFolderIDs.subtracting(visibleSelectedFolderIDs).count
+    }
+
     // Items of selected folders travel with their folder, so actions only send the remaining items.
     private var selectedLooseItemIDs: [Int] {
         let folderItemIDs = Set(selectedFolders.flatMap(\.descendantItemIDs))
@@ -120,6 +126,7 @@ struct FileLibraryView: View {
     @State private var fileCardDownloadError: String?
     @State private var fileCardActionError: String?
     @State private var shareLinkPickerFiles: [PlannerMediaLibraryItem] = []
+    @State private var shareLinkPickerFolderIDs: [Int] = []
     @State private var isShareLinksPickerPresented = false
     @State private var isShareLinksBrowserPresented = false
     @State private var comparisonFiles: [PlannerMediaLibraryItem]?
@@ -419,6 +426,7 @@ struct FileLibraryView: View {
                         session: session,
                         companyID: companyID,
                         itemIDs: shareLinkPickerFiles.map(\.id),
+                        folderIDs: shareLinkPickerFolderIDs,
                         onAdded: {
                             page = 1
                             refreshID += 1
@@ -1024,6 +1032,9 @@ struct FileLibraryView: View {
         let selection = folderSelection(folder)
         let isSelected = selection == .selected
         let isPartiallySelected = selection == .partial
+        let selectedFilesForComparison = selectedItemIDs.sorted().compactMap { selectedID in
+            files.first { $0.id == selectedID }
+        }
 
         return VStack(alignment: .leading, spacing: 8) {
             Button {
@@ -1059,12 +1070,60 @@ struct FileLibraryView: View {
             }
             FileLibraryCardMetadataRow(text: countText) {
                 Menu {
-                    Button("Move to…", systemImage: "arrow.right.doc.on.clipboard") {
-                        transferRequest = FileLibraryTransferRequest(
-                            name: folder.name,
-                            subject: .folder(folder.id),
-                            isCopy: false
-                        )
+                    Button {} label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(
+                                selectedFolderCount > 1
+                                    ? String.localizedStringWithFormat(
+                                        String(
+                                            localized: "%d folders selected",
+                                            locale: PlannerApplicationLanguage.currentLocale
+                                        ),
+                                        selectedFolderCount
+                                    )
+                                    : String(
+                                        localized: "1 selection",
+                                        locale: PlannerApplicationLanguage.currentLocale
+                                    )
+                            )
+                            .foregroundStyle(PlannerPalette.mediaLibrarySelectionAccent(for: colorScheme))
+                            if selectedFolderCount > 1 {
+                                Text(folder.name)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                    .disabled(true)
+                    Divider()
+                    Button("E-Mail / Share", systemImage: "envelope") {
+                        Task { await downloadFolder(folder) }
+                    }
+                    if selectedFilesForComparison.count > 1 {
+                        Button("Compare Assets", systemImage: "rectangle.split.2x1") {
+                            comparisonFiles = selectedFilesForComparison
+                        }
+                    }
+                    Button("Add to Share Links", systemImage: "folder.badge.plus") {
+                        shareLinkPickerFiles = []
+                        shareLinkPickerFolderIDs = [folder.id]
+                        isShareLinksPickerPresented = true
+                    }
+                    Button("Open in browser", systemImage: "safari") {
+                        openFolderInBrowser(folder)
+                    }
+                    Divider()
+                    Button("Rename folder", systemImage: "pencil") {
+                        folderRenameName = folder.name
+                        folderRenameError = nil
+                        renamingFolder = folder
+                    }
+                    Button("Download", systemImage: "square.and.arrow.down") {
+                        Task { await downloadFolder(folder) }
+                    }
+                    Button("Duplicate", systemImage: "doc.on.doc") {
+                        Task { await duplicateFolder(folder) }
                     }
                     Button("Copy to…", systemImage: "doc.on.doc") {
                         transferRequest = FileLibraryTransferRequest(
@@ -1073,6 +1132,17 @@ struct FileLibraryView: View {
                             isCopy: true
                         )
                     }
+                    Button("Move to…", systemImage: "arrow.right.doc.on.clipboard") {
+                        transferRequest = FileLibraryTransferRequest(
+                            name: folder.name,
+                            subject: .folder(folder.id),
+                            isCopy: false
+                        )
+                    }
+                    Button("Copy Asset URL", systemImage: "link") {
+                        copyFolderAssetURL(folder)
+                    }
+                    Divider()
                     Button("Delete folder", systemImage: "trash", role: .destructive) {
                         folderPendingDeletion = folder
                         folderDeleteError = nil
@@ -1085,6 +1155,7 @@ struct FileLibraryView: View {
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
                 }
+                .controlSize(.mini)
                 .accessibilityLabel("More actions")
                 .disabled(isRenamingFolder || isDeletingFolder)
             }
@@ -1418,25 +1489,29 @@ struct FileLibraryView: View {
             : [file.id]
         let menuFiles = itemIDs.compactMap { id in files.first { $0.id == id } }
         return Menu {
-            Button(
-                itemIDs.count == 1
-                    ? String(localized: "1 selection", locale: PlannerApplicationLanguage.currentLocale)
-                    : String(
-                        format: String(localized: "%d selections", locale: PlannerApplicationLanguage.currentLocale),
-                        itemIDs.count
-                    )
-            ) {}
+            Button {} label: {
+                Text(
+                    itemIDs.count == 1
+                        ? String(localized: "1 selection", locale: PlannerApplicationLanguage.currentLocale)
+                        : String(
+                            format: String(localized: "%d selections", locale: PlannerApplicationLanguage.currentLocale),
+                            itemIDs.count
+                        )
+                )
+                .foregroundStyle(PlannerPalette.mediaLibrarySelectionAccent(for: colorScheme))
+            }
             .disabled(true)
             Button("E-Mail / Share", systemImage: "envelope") {
                 Task { await shareFilesFromCard(menuFiles) }
             }
             if selectedItemIDs.contains(file.id) && selectedItemIDs.count > 1 {
                 Button("Compare Assets", systemImage: "rectangle.split.2x1") {
-                    comparisonFiles = Array(menuFiles.prefix(2))
+                    comparisonFiles = menuFiles
                 }
             }
             Button("Add to Share Links", systemImage: "folder.badge.plus") {
                 shareLinkPickerFiles = menuFiles
+                shareLinkPickerFolderIDs = []
                 isShareLinksPickerPresented = true
             }
             Divider()
@@ -1476,6 +1551,7 @@ struct FileLibraryView: View {
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }
+        .controlSize(.mini)
         .accessibilityLabel("More actions")
         .accessibilityIdentifier("fileLibrary.cardMoreActions")
         .simultaneousGesture(
@@ -1743,6 +1819,71 @@ struct FileLibraryView: View {
                 locale: PlannerApplicationLanguage.currentLocale
             )
         }
+    }
+
+    @MainActor
+    private func duplicateFolder(_ folder: PlannerMediaLibraryFolder) async {
+        guard let companyID else {
+            folderExportToast = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        do {
+            try await api.copyMediaLibraryFolder(
+                session: session,
+                companyID: companyID,
+                folderID: folder.id,
+                destinationFolderID: folder.parentID,
+                copyComments: false
+            )
+            page = 1
+            refreshID += 1
+            folderExportToast = String(
+                localized: "The duplicate has been queued.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            folderExportToast = error.localizedDescription
+        }
+    }
+
+    private func folderAssetURL(_ folder: PlannerMediaLibraryFolder) -> URL? {
+        guard var components = URLComponents(
+            url: api.baseURL.appendingPathComponent("media-library"),
+            resolvingAgainstBaseURL: false
+        ) else { return nil }
+        components.queryItems = [URLQueryItem(name: "folder_id", value: String(folder.id))]
+        return components.url
+    }
+
+    private func openFolderInBrowser(_ folder: PlannerMediaLibraryFolder) {
+        guard let url = folderAssetURL(folder) else {
+            folderExportToast = String(
+                localized: "Could not open this folder in a browser.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        openURL(url)
+    }
+
+    private func copyFolderAssetURL(_ folder: PlannerMediaLibraryFolder) {
+        guard let url = folderAssetURL(folder) else {
+            folderExportToast = String(
+                localized: "Could not copy the link.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
+        UIPasteboard.general.url = url
+        folderExportToast = String(
+            localized: "Link copied.",
+            locale: PlannerApplicationLanguage.currentLocale
+        )
     }
 
     @MainActor

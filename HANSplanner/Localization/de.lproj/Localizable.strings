@@ -532,6 +532,8 @@
 "Create folder" = "Ordner erstellen";
 "Folder name" = "Ordnername";
 "Rename folder" = "Ordner umbenennen";
+"Open in browser" = "Im Browser öffnen";
+"Could not open this folder in a browser." = "Dieser Ordner konnte nicht im Browser geöffnet werden.";
 "Move to…" = "Verschieben nach…";
 "Copy to…" = "Kopieren nach…";
 "Move or copy" = "Verschieben oder kopieren";
@@ -551,6 +553,7 @@
 "Duplicate" = "Duplizieren";
 "1 selection" = "1 Auswahl";
 "%d selections" = "%d Auswahlen";
+"%d folders selected" = "%d Ordner ausgewählt";
 "%d files" = "%d Dateien";
 "No share links" = "Keine Freigabelinks";
 "There are no available share links." = "Es sind keine Freigabelinks verfügbar.";
@@ -757,9 +760,13 @@
 "Link" = "Link";
 "Share URL" = "Freigabelink";
 "%d shared items" = "%d freigegebene Elemente";
-"Files and folders" = "Dateien und Ordner";
+"Copy Asset URL" = "Asset-URL kopieren";
+"Link copied." = "Link kopiert.";
+"Could not copy the link." = "Der Link konnte nicht kopiert werden.";
+"Search share links…" = "Freigabelinks suchen…";
+"No share links match your search." = "Keine passenden Freigabelinks gefunden.";
+"Shared files and folders" = "Geteilte Dateien und Ordner";
 "View shared link" = "Freigabelink ansehen";
-"Search linked files and folders" = "Freigegebene Dateien und Ordner suchen";
 "No linked files or folders" = "Keine freigegebenen Dateien oder Ordner";
 "This share link has no matching content." = "Dieser Freigabelink enthält keine passenden Inhalte.";
 "Remove from share link?" = "Aus dem Freigabelink entfernen?";

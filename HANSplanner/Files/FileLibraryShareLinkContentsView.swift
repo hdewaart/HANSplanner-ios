@@ -9,7 +9,6 @@ struct FileLibraryShareLinkContentsView: View {
     let onContentChanged: () -> Void
 
     @State private var contents: PlannerMediaLibraryShareLinkContents?
-    @State private var search = ""
     @State private var currentFolderPath = ""
     @State private var isLoading = true
     @State private var isRemoving = false
@@ -17,7 +16,6 @@ struct FileLibraryShareLinkContentsView: View {
     @State private var pendingRemoval: ShareLinkContentRemoval?
 
     private var filteredFolders: [PlannerMediaLibraryFolder] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let allPaths = Set(contents?.folderPaths ?? [])
         let rootPaths: Set<String>
         if let explicitRootPaths = contents?.rootFolderPaths, !explicitRootPaths.isEmpty {
@@ -34,22 +32,13 @@ struct FileLibraryShareLinkContentsView: View {
             let isAtCurrentLevel = currentFolderPath.isEmpty
                 ? rootPaths.contains(path)
                 : parent == currentFolderPath
-            return isAtCurrentLevel && (
-                query.isEmpty
-                    || folder.name.localizedCaseInsensitiveContains(query)
-                    || path.localizedCaseInsensitiveContains(query)
-            )
+            return isAtCurrentLevel
         }
     }
 
     private var filteredFiles: [PlannerMediaLibraryItem] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return (contents?.items ?? []).filter {
-            ($0.folderPath ?? "") == currentFolderPath && (
-                query.isEmpty ||
-                    $0.title.localizedCaseInsensitiveContains(query) ||
-                    ($0.folderPath ?? "").localizedCaseInsensitiveContains(query)
-            )
+            ($0.folderPath ?? "") == currentFolderPath
         }
     }
 
@@ -148,8 +137,7 @@ struct FileLibraryShareLinkContentsView: View {
             }
             .padding(16)
         }
-        .searchable(text: $search, prompt: "Search linked files and folders")
-        .navigationTitle("Files and folders")
+        .navigationTitle("Shared files and folders")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
