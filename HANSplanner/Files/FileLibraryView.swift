@@ -2,6 +2,21 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+private struct AddToShareLinksIcon: View {
+    var body: some View {
+        Image(systemName: "arrow.up.right.square")
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: "plus")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 13, height: 13)
+                    .background(Color(uiColor: .systemBackground), in: Circle())
+                    .overlay(Circle().strokeBorder(Color(uiColor: .separator), lineWidth: 0.75))
+                    .offset(x: 3, y: 3)
+            }
+    }
+}
+
 struct FileLibraryView: View {
     let session: PlannerSession
     let isVisible: Bool
@@ -14,7 +29,6 @@ struct FileLibraryView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.openURL) private var openURL
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var search = ""
     @State private var detailsHeaderTitle: LocalizedStringKey?
@@ -127,6 +141,8 @@ struct FileLibraryView: View {
     @State private var fileCardActionError: String?
     @State private var shareLinkPickerFiles: [PlannerMediaLibraryItem] = []
     @State private var shareLinkPickerFolderIDs: [Int] = []
+    @State private var shareLinkPickerInitialTitle = ""
+    @State private var createShareLinkImmediately = false
     @State private var isShareLinksPickerPresented = false
     @State private var isShareLinksBrowserPresented = false
     @State private var comparisonFiles: [PlannerMediaLibraryItem]?
@@ -427,6 +443,8 @@ struct FileLibraryView: View {
                         companyID: companyID,
                         itemIDs: shareLinkPickerFiles.map(\.id),
                         folderIDs: shareLinkPickerFolderIDs,
+                        initialTitle: shareLinkPickerInitialTitle,
+                        createImmediately: createShareLinkImmediately,
                         onAdded: {
                             page = 1
                             refreshID += 1
@@ -1100,18 +1118,33 @@ struct FileLibraryView: View {
                     Button("E-Mail / Share", systemImage: "envelope") {
                         Task { await downloadFolder(folder) }
                     }
+                    Button {
+                        shareLinkPickerFiles = []
+                        shareLinkPickerFolderIDs = [folder.id]
+                        shareLinkPickerInitialTitle = folder.name
+                        createShareLinkImmediately = true
+                        isShareLinksPickerPresented = true
+                    } label: {
+                        Label("Create Share Link", systemImage: "arrow.up.right.square")
+                    }
+                    Button {
+                        shareLinkPickerFiles = []
+                        shareLinkPickerFolderIDs = [folder.id]
+                        shareLinkPickerInitialTitle = folder.name
+                        createShareLinkImmediately = false
+                        isShareLinksPickerPresented = true
+                    } label: {
+                        Label("Add to Share Links", icon: { AddToShareLinksIcon() })
+                            .imageScale(.large)
+                    }
+                    Divider()
                     if selectedFilesForComparison.count > 1 {
                         Button("Compare Assets", systemImage: "rectangle.split.2x1") {
                             comparisonFiles = selectedFilesForComparison
                         }
                     }
-                    Button("Add to Share Links", systemImage: "folder.badge.plus") {
-                        shareLinkPickerFiles = []
-                        shareLinkPickerFolderIDs = [folder.id]
-                        isShareLinksPickerPresented = true
-                    }
-                    Button("Open in browser", systemImage: "safari") {
-                        openFolderInBrowser(folder)
+                    Button("Copy Asset URL", systemImage: "link") {
+                        copyFolderAssetURL(folder)
                     }
                     Divider()
                     Button("Rename folder", systemImage: "pencil") {
@@ -1138,9 +1171,6 @@ struct FileLibraryView: View {
                             subject: .folder(folder.id),
                             isCopy: false
                         )
-                    }
-                    Button("Copy Asset URL", systemImage: "link") {
-                        copyFolderAssetURL(folder)
                     }
                     Divider()
                     Button("Delete folder", systemImage: "trash", role: .destructive) {
@@ -1504,17 +1534,38 @@ struct FileLibraryView: View {
             Button("E-Mail / Share", systemImage: "envelope") {
                 Task { await shareFilesFromCard(menuFiles) }
             }
+            Button {
+                shareLinkPickerFiles = menuFiles
+                shareLinkPickerFolderIDs = []
+                shareLinkPickerInitialTitle = menuFiles.count == 1
+                    ? (menuFiles.first?.title ?? "")
+                    : ""
+                createShareLinkImmediately = true
+                isShareLinksPickerPresented = true
+            } label: {
+                Label("Create Share Link", systemImage: "arrow.up.right.square")
+            }
+            Button {
+                shareLinkPickerFiles = menuFiles
+                shareLinkPickerFolderIDs = []
+                shareLinkPickerInitialTitle = menuFiles.count == 1
+                    ? (menuFiles.first?.title ?? "")
+                    : ""
+                createShareLinkImmediately = false
+                isShareLinksPickerPresented = true
+            } label: {
+                Label("Add to Share Links", icon: { AddToShareLinksIcon() })
+                    .imageScale(.large)
+            }
             if selectedItemIDs.contains(file.id) && selectedItemIDs.count > 1 {
+                Divider()
                 Button("Compare Assets", systemImage: "rectangle.split.2x1") {
                     comparisonFiles = menuFiles
                 }
+                Divider()
+            } else {
+                Divider()
             }
-            Button("Add to Share Links", systemImage: "folder.badge.plus") {
-                shareLinkPickerFiles = menuFiles
-                shareLinkPickerFolderIDs = []
-                isShareLinksPickerPresented = true
-            }
-            Divider()
             Button("Download", systemImage: "square.and.arrow.down") {
                 if menuFiles.count == 1, let menuFile = menuFiles.first {
                     Task { await downloadFileFromCard(menuFile) }
@@ -1858,17 +1909,6 @@ struct FileLibraryView: View {
         ) else { return nil }
         components.queryItems = [URLQueryItem(name: "folder_id", value: String(folder.id))]
         return components.url
-    }
-
-    private func openFolderInBrowser(_ folder: PlannerMediaLibraryFolder) {
-        guard let url = folderAssetURL(folder) else {
-            folderExportToast = String(
-                localized: "Could not open this folder in a browser.",
-                locale: PlannerApplicationLanguage.currentLocale
-            )
-            return
-        }
-        openURL(url)
     }
 
     private func copyFolderAssetURL(_ folder: PlannerMediaLibraryFolder) {

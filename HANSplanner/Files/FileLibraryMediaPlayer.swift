@@ -191,6 +191,7 @@ struct FileLibraryMediaPlayer: View {
     let onAnnotationDraftRequestConsumed: (UUID) -> Void
     let onAnnotationDraftSaved: (Double, [PlannerMediaLibraryCommentAnnotation]) -> Void
     let onAnnotationDraftCancelled: (Double) -> Void
+    let showsCommentControls: Bool
 
     @Environment(\.locale) private var locale
     @State private var player: AVPlayer?
@@ -481,7 +482,7 @@ struct FileLibraryMediaPlayer: View {
                         .frame(width: videoWidth, height: videoHeight)
                         .background(Color.black)
                         .overlay {
-                            if annotationEditRequest == nil {
+                            if showsCommentControls, annotationEditRequest == nil {
                                 FileLibraryCommentAnnotationOverlay(
                                     player: player,
                                     comments: comments,
@@ -528,7 +529,9 @@ struct FileLibraryMediaPlayer: View {
                             }
                         }
                         .overlay {
-                            annotationEditorOverlay(player)
+                            if showsCommentControls {
+                                annotationEditorOverlay(player)
+                            }
                         }
                     Group {
                         if isLandscape {
@@ -623,7 +626,7 @@ struct FileLibraryMediaPlayer: View {
             if let player {
                 FileLibraryFullscreenMediaPlayer(
                     player: player,
-                    comments: comments,
+                    comments: showsCommentControls ? comments : [],
                     selectedCommentID: selectedTimelineCommentID,
                     annotationEditorVisible: annotationEditRequest != nil,
                     controlsVisible: playbackControlsVisible,
@@ -647,7 +650,9 @@ struct FileLibraryMediaPlayer: View {
                     .animation(.easeInOut(duration: 0.25), value: playbackControlsVisible)
                 }
                 .overlay {
-                    annotationEditorOverlay(player)
+                    if showsCommentControls {
+                        annotationEditorOverlay(player)
+                    }
                 }
             }
         }
@@ -1128,24 +1133,26 @@ struct FileLibraryMediaPlayer: View {
                     Spacer(minLength: 0)
 
                     HStack(spacing: 0) {
-                        Button {
-                            player.pause()
-                            addComment(at: isSeeking ? seekPosition : playbackPosition(player))
-                        } label: {
-                            ZStack(alignment: .bottomTrailing) {
-                                Image(systemName: "text.bubble")
-                                    .font(.system(size: 18, weight: .regular))
-                                    .foregroundStyle(.white)
-                                Image(systemName: "plus")
-                                    .font(.system(size: 7, weight: .bold))
-                                    .foregroundStyle(.black)
-                                    .frame(width: 10, height: 10)
-                                    .background(.white, in: Circle())
-                                    .offset(x: 2, y: 1)
-                            }
+                        if showsCommentControls {
+                            Button {
+                                player.pause()
+                                addComment(at: isSeeking ? seekPosition : playbackPosition(player))
+                            } label: {
+                                ZStack(alignment: .bottomTrailing) {
+                                    Image(systemName: "text.bubble")
+                                        .font(.system(size: 18, weight: .regular))
+                                        .foregroundStyle(.white)
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 7, weight: .bold))
+                                        .foregroundStyle(.black)
+                                        .frame(width: 10, height: 10)
+                                        .background(.white, in: Circle())
+                                        .offset(x: 2, y: 1)
+                                }
                                 .frame(width: 32, height: 32)
+                            }
+                            .accessibilityLabel(LocalizedStringKey("Add comment"))
                         }
-                        .accessibilityLabel(LocalizedStringKey("Add comment"))
 
                         Button {
                             player.pause()

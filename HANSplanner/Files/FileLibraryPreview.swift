@@ -193,6 +193,7 @@ struct FileLibraryPreviewCard: View {
     var onAnnotationDraftSaved: (Double, [PlannerMediaLibraryCommentAnnotation]) -> Void = { _, _ in }
     var onAnnotationDraftCancelled: (Double) -> Void = { _ in }
     var onImageTap: () -> Void = {}
+    var showsCommentControls = true
 
     @Environment(\.locale) private var locale
 
@@ -241,7 +242,8 @@ struct FileLibraryPreviewCard: View {
                 annotationDraftRequest: annotationDraftRequest,
                 onAnnotationDraftRequestConsumed: onAnnotationDraftRequestConsumed,
                 onAnnotationDraftSaved: onAnnotationDraftSaved,
-                onAnnotationDraftCancelled: onAnnotationDraftCancelled
+                onAnnotationDraftCancelled: onAnnotationDraftCancelled,
+                showsCommentControls: showsCommentControls
             )
                 .accessibilityIdentifier("fileLibrary.preview.ready")
         } else if let image {

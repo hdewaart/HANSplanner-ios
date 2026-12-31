@@ -93,7 +93,10 @@ struct FileLibraryShareLinksView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                    Button("Close") {
+                        actionMessage = nil
+                        dismiss()
+                    }
                 }
             }
             .task(id: loadTaskID) { await loadLinks() }
@@ -112,7 +115,7 @@ struct FileLibraryShareLinksView: View {
                         onContentChanged: { Task { await loadLinks() } },
                         onSaved: {
                             editingLink = nil
-                            actionMessage = String(localized: "Share settings saved.")
+                            actionMessage = nil
                             Task { await loadLinks() }
                         }
                     )
@@ -215,7 +218,7 @@ struct FileLibraryShareLinksView: View {
                 .lineLimit(1)
             HStack {
                 if let url = link.url.flatMap(URL.init(string:)) {
-                    HStack(spacing: 2) {
+                    HStack(spacing: 8) {
                         shareLinkFooterButton(
                             title: "Open",
                             accessibilityLabel: "Open share link",
@@ -225,7 +228,7 @@ struct FileLibraryShareLinksView: View {
                             openURL(url)
                         }
                         shareLinkFooterButton(
-                            title: "Copy",
+                            title: "Copy link",
                             accessibilityLabel: "Copy share link",
                             systemImage: "doc.on.doc",
                             tint: PlannerPalette.primary
@@ -235,7 +238,7 @@ struct FileLibraryShareLinksView: View {
                     }
                 }
                 Spacer()
-                HStack(spacing: 2) {
+                HStack(spacing: 8) {
                     shareLinkFooterButton(
                         title: "Edit",
                         accessibilityLabel: "Edit share",
@@ -361,6 +364,7 @@ struct FileLibraryShareLinksView: View {
     private func delete(_ link: PlannerMediaLibraryShareLink) async {
         guard let companyID, activeActionID == nil else { return }
         activeActionID = link.id
+        actionMessage = nil
         defer { activeActionID = nil }
         do {
             try await api.deleteMediaLibraryShareLink(
@@ -369,7 +373,6 @@ struct FileLibraryShareLinksView: View {
                 shareLinkID: link.id
             )
             deletingLink = nil
-            actionMessage = String(localized: "Share link deleted.")
             await loadLinks()
         } catch {
             actionMessage = error.localizedDescription
@@ -415,11 +418,14 @@ struct FileLibraryShareLinksView: View {
     }
 }
 
-private struct FileLibraryShareLinkEditor: View {
-    let link: PlannerMediaLibraryShareLink
+struct FileLibraryShareLinkEditor: View {
+    let link: PlannerMediaLibraryShareLink?
     let api: PlannerAPI
     let session: PlannerSession
     let companyID: Int?
+    let isNewShare: Bool
+    let creationItemIDs: [Int]
+    let creationFolderIDs: [Int]
     let onContentChanged: () -> Void
     let onSaved: () -> Void
 
@@ -442,10 +448,14 @@ private struct FileLibraryShareLinkEditor: View {
     @Environment(\.openURL) private var openURL
 
     init(
-        link: PlannerMediaLibraryShareLink,
+        link: PlannerMediaLibraryShareLink?,
         api: PlannerAPI,
         session: PlannerSession,
         companyID: Int?,
+        isNewShare: Bool = false,
+        creationItemIDs: [Int] = [],
+        creationFolderIDs: [Int] = [],
+        initialTitle: String = "",
         onContentChanged: @escaping () -> Void,
         onSaved: @escaping () -> Void
     ) {
@@ -453,22 +463,25 @@ private struct FileLibraryShareLinkEditor: View {
         self.api = api
         self.session = session
         self.companyID = companyID
+        self.isNewShare = isNewShare
+        self.creationItemIDs = creationItemIDs
+        self.creationFolderIDs = creationFolderIDs
         self.onContentChanged = onContentChanged
         self.onSaved = onSaved
-        _title = State(initialValue: link.title)
-        _isEnabled = State(initialValue: link.isEnabled)
-        _visibility = State(initialValue: link.visibility)
-        _allowedEmails = State(initialValue: link.allowedEmails.joined(separator: "\n"))
-        _notifyDownload = State(initialValue: link.notifyDownload)
-        _notifyRead = State(initialValue: link.notifyRead)
-        _notifyComment = State(initialValue: link.notifyComment)
-        _allowComments = State(initialValue: link.allowComments)
-        _allowDownloads = State(initialValue: link.allowDownloads)
-        _allowVersions = State(initialValue: link.allowVersions)
-        let expiration = link.expiresAt.flatMap(Self.date(from:))
+        _title = State(initialValue: initialTitle.isEmpty ? (link?.title ?? "") : initialTitle)
+        _isEnabled = State(initialValue: link?.isEnabled ?? true)
+        _visibility = State(initialValue: link?.visibility ?? "public")
+        _allowedEmails = State(initialValue: link?.allowedEmails.joined(separator: "\n") ?? "")
+        _notifyDownload = State(initialValue: link?.notifyDownload ?? false)
+        _notifyRead = State(initialValue: link?.notifyRead ?? false)
+        _notifyComment = State(initialValue: link?.notifyComment ?? false)
+        _allowComments = State(initialValue: link?.allowComments ?? true)
+        _allowDownloads = State(initialValue: link?.allowDownloads ?? true)
+        _allowVersions = State(initialValue: link?.allowVersions ?? true)
+        let expiration = link?.expiresAt.flatMap(Self.date(from:))
         _hasExpiration = State(initialValue: expiration != nil)
         _expirationDate = State(initialValue: expiration ?? Date())
-        _itemCount = State(initialValue: link.itemCount)
+        _itemCount = State(initialValue: link?.itemCount ?? creationItemIDs.count)
     }
 
     var body: some View {
@@ -476,17 +489,11 @@ private struct FileLibraryShareLinkEditor: View {
                 Section("Link") {
                     TextField("Title", text: $title)
                     Toggle("Enabled", isOn: $isEnabled)
-                    if let url = link.url, !url.isEmpty {
-                        HStack(spacing: 12) {
-                            TextField("Share URL", text: .constant(url))
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .textSelection(.enabled)
-                            Button("Copy") {
-                                UIPasteboard.general.string = url
-                            }
-                            .buttonStyle(.borderless)
-                        }
+                    if let url = link?.url, !url.isEmpty {
+                        TextField("Share URL", text: .constant(url))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .textSelection(.enabled)
                     }
                 }
 
@@ -535,23 +542,31 @@ private struct FileLibraryShareLinkEditor: View {
                     }
                 }
         }
-        .navigationTitle("Edit share")
+        .navigationTitle(isNewShare ? "Create share" : "Edit share")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .confirmationAction) {
-                NavigationLink {
-                    FileLibraryShareLinkContentsView(
-                        api: api,
-                        session: session,
-                        companyID: companyID,
-                        shareLinkID: link.id,
-                        itemCount: $itemCount,
-                        onContentChanged: onContentChanged
-                    )
-                } label: {
-                    Image(systemName: "eye")
+                if !isNewShare, let link {
+                    NavigationLink {
+                        FileLibraryShareLinkContentsView(
+                            api: api,
+                            session: session,
+                            companyID: companyID,
+                            shareLinkID: link.id,
+                            itemCount: $itemCount,
+                            onContentChanged: onContentChanged
+                        )
+                    } label: {
+                        Image(systemName: "eye")
+                    }
+                    .accessibilityLabel("Files and folders")
                 }
-                .accessibilityLabel("Files and folders")
+                if let url = link?.url, !url.isEmpty {
+                    Button("Copy Link") {
+                        UIPasteboard.general.string = url
+                    }
+                    .disabled(isSaving)
+                }
                 Button(isSaving ? "Saving…" : "Save") { Task { await save() } }
                     .disabled(isSaving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -560,27 +575,56 @@ private struct FileLibraryShareLinkEditor: View {
 
     @MainActor
     private func save() async {
-        guard let companyID else { return }
+        guard let companyID else {
+            error = String(
+                localized: "Your account has no available company.",
+                locale: PlannerApplicationLanguage.currentLocale
+            )
+            return
+        }
         isSaving = true
         error = nil
         defer { isSaving = false }
         do {
-            try await api.updateMediaLibraryShareLink(
-                session: session,
-                companyID: companyID,
-                link: link,
-                title: title,
-                isEnabled: isEnabled,
-                visibility: visibility,
-                allowedEmails: parsedAllowedEmails,
-                notifyDownload: notifyDownload,
-                notifyRead: notifyRead,
-                notifyComment: notifyComment,
-                allowComments: allowComments,
-                allowDownloads: allowDownloads,
-                allowVersions: allowVersions,
-                expiresAt: hasExpiration ? Self.string(from: expirationDate) : nil
-            )
+            if isNewShare {
+                _ = try await api.createMediaLibraryShareLink(
+                    session: session,
+                    companyID: companyID,
+                    itemIDs: creationItemIDs,
+                    folderIDs: creationFolderIDs,
+                    title: title,
+                    isEnabled: isEnabled,
+                    visibility: visibility,
+                    allowedEmails: parsedAllowedEmails,
+                    notifyDownload: notifyDownload,
+                    notifyRead: notifyRead,
+                    notifyComment: notifyComment,
+                    allowComments: allowComments,
+                    allowDownloads: allowDownloads,
+                    allowVersions: allowVersions,
+                    expiresAt: hasExpiration ? Self.string(from: expirationDate) : nil
+                )
+            } else {
+                guard let link else {
+                    throw PlannerAPIError.invalidResponse("The share-link draft is unavailable.")
+                }
+                try await api.updateMediaLibraryShareLink(
+                    session: session,
+                    companyID: companyID,
+                    link: link,
+                    title: title,
+                    isEnabled: isEnabled,
+                    visibility: visibility,
+                    allowedEmails: parsedAllowedEmails,
+                    notifyDownload: notifyDownload,
+                    notifyRead: notifyRead,
+                    notifyComment: notifyComment,
+                    allowComments: allowComments,
+                    allowDownloads: allowDownloads,
+                    allowVersions: allowVersions,
+                    expiresAt: hasExpiration ? Self.string(from: expirationDate) : nil
+                )
+            }
             onSaved()
         } catch {
             self.error = error.localizedDescription

@@ -543,11 +543,16 @@
 "Copy to folder" = "Kopiëren naar map";
 "Move to folder" = "Verplaatsen naar map";
 "Copy" = "Kopiëren";
+"Copy link" = "Link kopiëren";
 "Move" = "Verplaatsen";
 "More actions" = "Meer acties";
 "E-Mail / Share" = "E-mail / Delen";
 "Compare Assets" = "Bestanden vergelijken";
+"Create Share Link" = "Gedeelde link maken";
 "Add to Share Links" = "Aan gedeelde links toevoegen";
+"Existing Share Links" = "Bestaande gedeelde links";
+"Share Link Error" = "Fout bij gedeelde link";
+"The new share link could not be loaded." = "De nieuwe gedeelde link kon niet worden geladen.";
 "Share Links" = "Gedeelde links";
 "Share link" = "Link delen";
 "Duplicate" = "Dupliceren";

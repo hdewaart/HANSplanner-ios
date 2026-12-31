@@ -543,11 +543,16 @@
 "Copy to folder" = "Copiar a la carpeta";
 "Move to folder" = "Mover a la carpeta";
 "Copy" = "Copiar";
+"Copy link" = "Copiar enlace";
 "Move" = "Mover";
 "More actions" = "Más acciones";
 "E-Mail / Share" = "Correo / Compartir";
 "Compare Assets" = "Comparar archivos";
+"Create Share Link" = "Crear enlace compartido";
 "Add to Share Links" = "Añadir a enlaces compartidos";
+"Existing Share Links" = "Enlaces compartidos existentes";
+"Share Link Error" = "Error del enlace compartido";
+"The new share link could not be loaded." = "No se pudo cargar el nuevo enlace compartido.";
 "Share Links" = "Enlaces compartidos";
 "Share link" = "Compartir enlace";
 "Duplicate" = "Duplicar";

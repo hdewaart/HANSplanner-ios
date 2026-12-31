@@ -62,6 +62,14 @@ private struct MediaLibraryFolderTreeReply: Decodable {
     let folders: [PlannerMediaLibraryFolder]
 }
 
+private struct MediaLibraryShareLinkCreateReply: Decodable {
+    let shareLinkID: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case shareLinkID = "share_link_id"
+    }
+}
+
 struct PlannerMediaLibraryShareLink: Decodable, Identifiable {
     let id: Int
     let title: String
@@ -253,6 +261,56 @@ extension PlannerAPI {
             search: search
         )
         return page.items
+    }
+
+    func createMediaLibraryShareLink(
+        session: PlannerSession,
+        companyID: Int,
+        itemIDs: [Int],
+        folderIDs: [Int],
+        title: String,
+        isEnabled: Bool,
+        visibility: String,
+        allowedEmails: [String],
+        notifyDownload: Bool,
+        notifyRead: Bool,
+        notifyComment: Bool,
+        allowComments: Bool,
+        allowDownloads: Bool,
+        allowVersions: Bool,
+        expiresAt: String?
+    ) async throws -> Int {
+        var request = try authenticatedMediaLibraryRequest(
+            path: "api/v1/media-library/share-link",
+            session: session,
+            companyID: companyID
+        )
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var payload: [String: Any] = [:]
+        if !itemIDs.isEmpty {
+            payload["item_ids"] = itemIDs
+        }
+        if !folderIDs.isEmpty {
+            payload["folder_ids"] = folderIDs
+        }
+        payload["title"] = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        payload["is_enabled"] = isEnabled
+        payload["visibility"] = visibility
+        payload["allowed_emails"] = allowedEmails
+        payload["notify_download"] = notifyDownload
+        payload["notify_read"] = notifyRead
+        payload["notify_comment"] = notifyComment
+        payload["allow_comments"] = allowComments
+        payload["allow_downloads"] = allowDownloads
+        payload["allow_versions"] = allowVersions
+        payload["expires_at"] = expiresAt.map { $0 as Any } ?? NSNull()
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let reply: MediaLibraryShareLinkCreateReply = try await perform(request)
+        guard reply.shareLinkID > 0 else {
+            throw PlannerAPIError.invalidResponse("The new share-link response did not contain a valid link ID.")
+        }
+        return reply.shareLinkID
     }
 
     func getMediaLibraryShareLinksPage(

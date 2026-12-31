@@ -543,11 +543,16 @@
 "Copy to folder" = "In Ordner kopieren";
 "Move to folder" = "In Ordner verschieben";
 "Copy" = "Kopieren";
+"Copy link" = "Link kopieren";
 "Move" = "Verschieben";
 "More actions" = "Weitere Aktionen";
 "E-Mail / Share" = "E-Mail / Teilen";
 "Compare Assets" = "Dateien vergleichen";
+"Create Share Link" = "Freigabelink erstellen";
 "Add to Share Links" = "Zu Freigabelinks hinzufügen";
+"Existing Share Links" = "Vorhandene Freigabelinks";
+"Share Link Error" = "Fehler beim Freigabelink";
+"The new share link could not be loaded." = "Der neue Freigabelink konnte nicht geladen werden.";
 "Share Links" = "Freigabelinks";
 "Share link" = "Freigabelink teilen";
 "Duplicate" = "Duplizieren";

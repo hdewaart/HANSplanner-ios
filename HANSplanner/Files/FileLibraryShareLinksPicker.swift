@@ -6,6 +6,8 @@ struct FileLibraryShareLinksPicker: View {
     let companyID: Int?
     let itemIDs: [Int]
     let folderIDs: [Int]
+    let initialTitle: String
+    let createImmediately: Bool
     let onAdded: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -15,31 +17,45 @@ struct FileLibraryShareLinksPicker: View {
     @State private var isAdding = false
     @State private var errorMessage: String?
     @State private var addErrorMessage: String?
+    @State private var creationDraft: ShareLinkCreationDraft?
 
     var body: some View {
         NavigationStack {
-            Group {
-                if isLoading {
-                    ProgressView()
-                } else if let errorMessage {
-                    ContentUnavailableView {
-                        Label("Share links unavailable", systemImage: "link")
-                    } description: {
-                        Text(verbatim: errorMessage)
-                    } actions: {
-                        Button("Try again") {
-                            Task { await loadLinks() }
-                        }
+            VStack(spacing: 0) {
+                Button {
+                    beginCreateLink()
+                } label: {
+                    HStack {
+                        PlannerAddIcon(color: .white)
+                        Text("Create Share Link")
                     }
-                } else if links.isEmpty {
-                    ContentUnavailableView(
-                        "No share links",
-                        systemImage: "link",
-                        description: Text("There are no available share links.")
-                    )
-                } else {
-                    List {
-                        if filteredLinks.isEmpty {
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(PlannerPalette.primary)
+                .padding(.horizontal)
+                .padding(.top, 8)
+                .disabled(isAdding)
+
+                List {
+                    Section("Existing Share Links") {
+                        if isLoading {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                        } else if let errorMessage {
+                            ContentUnavailableView {
+                                Label("Share links unavailable", systemImage: "link")
+                            } description: {
+                                Text(verbatim: errorMessage)
+                            } actions: {
+                                Button("Try again") {
+                                    Task { await loadLinks() }
+                                }
+                            }
+                        } else if links.isEmpty {
+                            Text("There are no available share links.")
+                                .foregroundStyle(.secondary)
+                        } else if filteredLinks.isEmpty {
                             ContentUnavailableView(
                                 "No share links match your search.",
                                 systemImage: "magnifyingglass"
@@ -50,6 +66,9 @@ struct FileLibraryShareLinksPicker: View {
                                     Task { await addItems(to: link) }
                                 } label: {
                                     HStack {
+                                        Image(systemName: "arrow.up.right.square")
+                                            .font(.system(size: 16))
+                                            .foregroundStyle(.secondary)
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(verbatim: link.title)
                                                 .foregroundStyle(.primary)
@@ -77,27 +96,64 @@ struct FileLibraryShareLinksPicker: View {
                             }
                         }
                     }
-                    .listStyle(.insetGrouped)
-                    .searchable(text: $searchQuery, prompt: "Search share links…")
                 }
+                .listStyle(.insetGrouped)
+                .searchable(text: $searchQuery, prompt: "Search share links…")
             }
             .navigationTitle("Add to Share Links")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(isAdding)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .disabled(isAdding)
                 }
             }
-            .task { await loadLinks() }
-            .alert(
-                "Could not add files",
+            .task {
+                if createImmediately {
+                    beginCreateLink()
+                }
+                await loadLinks()
+            }
+            .navigationDestination(
                 isPresented: Binding(
-                    get: { addErrorMessage != nil },
-                    set: { if !$0 { addErrorMessage = nil } }
+                    get: { creationDraft != nil },
+                    set: { if !$0 { creationDraft = nil } }
                 )
             ) {
-                Button("OK", role: .cancel) { addErrorMessage = nil }
+                if let creationDraft {
+                    FileLibraryShareLinkEditor(
+                        link: nil,
+                        api: api,
+                        session: session,
+                        companyID: companyID,
+                        isNewShare: true,
+                        creationItemIDs: creationDraft.itemIDs,
+                        creationFolderIDs: creationDraft.folderIDs,
+                        initialTitle: creationDraft.title,
+                        onContentChanged: { Task { await loadLinks() } },
+                        onSaved: {
+                            onAdded()
+                            self.creationDraft = nil
+                            dismiss()
+                        }
+                    )
+                }
+            }
+            .alert(
+                "Share Link Error",
+                isPresented: Binding(
+                    get: { addErrorMessage != nil },
+                    set: {
+                        if !$0 {
+                            addErrorMessage = nil
+                        }
+                    }
+                )
+            ) {
+                Button("OK", role: .cancel) {
+                    addErrorMessage = nil
+                }
             } message: {
                 Text(verbatim: addErrorMessage ?? "")
             }
@@ -163,4 +219,20 @@ struct FileLibraryShareLinksPicker: View {
             addErrorMessage = error.localizedDescription
         }
     }
+
+    private func beginCreateLink() {
+        let trimmedTitle = initialTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        creationDraft = ShareLinkCreationDraft(
+            itemIDs: itemIDs,
+            folderIDs: folderIDs,
+            title: trimmedTitle.isEmpty ? String(localized: "Share link") : trimmedTitle
+        )
+    }
+}
+
+private struct ShareLinkCreationDraft: Identifiable {
+    let id = UUID()
+    let itemIDs: [Int]
+    let folderIDs: [Int]
+    let title: String
 }
