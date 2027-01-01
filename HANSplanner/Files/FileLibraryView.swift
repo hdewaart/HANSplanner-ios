@@ -298,7 +298,7 @@ struct FileLibraryView: View {
                                 .shadow(color: .black.opacity(0.2), radius: 6, x: 0, y: 3)
                         }
                         .accessibilityLabel("Add")
-                        .padding(.trailing, 16)
+                        .padding(.trailing, 20)
                         .padding(.bottom, 16)
                     }
                 }
